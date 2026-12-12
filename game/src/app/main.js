@@ -1,0 +1,73 @@
+/*
+ * Bonhomme: a snowman runner. https://github.com/gre/bonhomme
+ * Copyright (C) 2014-2026 @greweb
+ *
+ * This program is free software: you can redistribute it and/or modify it under the terms of the
+ * GNU General Public License as published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version. See LICENSE.
+ */
+
+// Boot: the renderer (WebGL 2, else a message), the backend (local), the inputs, then the home screen
+// over the village of the hour and the frame loop.
+import { Input } from '../input/input.js';
+import { Pockets } from '../input/pockets.js';
+import { mountIcons } from '../ui/icons.js';
+import { createObjets } from '../ui/objects.js';
+import { drawObjet3D } from '../render3d/renderer.js';
+import { audio } from '../audio/audio.js';
+import { createBackend } from '../backend/index.js';
+import { readText } from '../local/storage.js';
+import { app, ctx } from './state.js';
+import { $ } from './dom.js';
+import { createRenderer } from './quality.js';
+import { setPlaying } from './hud.js';
+import { show } from './screens.js';
+import { menuSim } from './menu-bg.js';
+import { bindControls, ECHO_KEY } from './controls.js';
+import { startLoop } from './loop.js';
+
+const LIGHT_LOOK = 'reve'; // the game's fixed light look (render3d/light.js)
+
+/** The pictures of the collectibles (hint bubbles, the flight to the counters) come from a second WebGL
+ *  context: drawn ahead, one per idle moment while no run is on (they are cached). */
+function warmPictures() {
+  const kinds = ['gold', 'scarf', 'magnet', 'cocoa', 'flake', 'mound'];
+  const idle = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 3000 }) : setTimeout(f, 300));
+  const next = () => {
+    if (!kinds.length) return;
+    if (app.mode !== 'menu') return void setTimeout(() => idle(next), 1500);
+    try {
+      drawObjet3D(kinds[0]);
+    } catch {} // no picture (WebGL lost…): the hints use the icon disc
+    kinds.shift();
+    idle(next);
+  };
+  setTimeout(() => idle(next), 1200);
+}
+
+function boot() {
+  mountIcons();
+  const canvas = $('game');
+  const renderer = createRenderer(canvas, LIGHT_LOOK);
+  if (!renderer) {
+    $('screen-home').hidden = true;
+    $('settings').hidden = true;
+    $('no-webgl').hidden = false;
+    return;
+  }
+  ctx.renderer = renderer;
+  ctx.backend = createBackend();
+  ctx.input = new Input(canvas);
+  ctx.pockets = new Pockets({ hud: $('hud'), audio, kind: () => app.lastInputKind });
+  ctx.objets = createObjets({ renderer, picture: drawObjet3D, isPlaying: () => app.mode === 'playing' });
+  app.showEcho = readText(ECHO_KEY, '1') !== '0';
+  app.village = ctx.backend.village();
+  bindControls();
+  setPlaying(false);
+  menuSim(true);
+  show('home');
+  warmPictures();
+  startLoop();
+}
+
+boot();

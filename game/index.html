@@ -1,0 +1,244 @@
+<!doctype html>
+<!--
+  Bonhomme: a snowman runner. https://github.com/gre/bonhomme
+  Copyright (C) 2014-2026 @greweb. GPL-3.0-or-later, see LICENSE.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#2f6fdf" />
+    <meta
+      name="description"
+      content="Bonhomme: guide a snowman as far as you can through a new snowy village every hour. Christmas Experiments 2026 edition by @greweb."
+    />
+    <title>Bonhomme</title>
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="icon.png" type="image/png" />
+    <link rel="preload" href="assets/fonts/luckiest-guy.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="styles/style.css" />
+  </head>
+  <body class="menu">
+    <canvas id="game" aria-label="Playing field"></canvas>
+    <div id="danger-vignette" aria-hidden="true"></div>
+
+    <!-- in-run HUD -->
+    <div id="hud" hidden>
+      <div class="hud-left">
+        <div id="hud-dist">0<small> m</small></div>
+        <div id="hud-rank"></div>
+      </div>
+      <div class="hud-size" title="Snowman size">
+        <span class="flake" data-icon="snow" data-size="20"></span>
+        <div class="bar"><i id="hud-bar"></i></div>
+        <b id="hud-size">2.0</b>
+      </div>
+      <button id="btn-pause" class="hud-btn" aria-label="Pause"><span data-icon="pause"></span></button>
+      <div class="hud-loot">
+        <span id="hud-flakes" class="chip gold" hidden title="Golden snowflakes: for the merchant"
+          ><span data-icon="flake" data-size="18"></span><b>0</b><i class="next"></i
+        ></span>
+        <span id="hud-gold" class="chip gold" hidden title="Golden carrots"><span data-icon="carrot" data-size="18"></span><b>0/3</b></span>
+        <span id="hud-power" class="chip power" hidden><span class="ic"></span><b></b><i></i></span>
+        <span id="hud-roll" class="chip roll" hidden title="The roll is recharging"
+          ><span class="ring"><span data-icon="dash" data-size="16"></span></span><b></b
+        ></span>
+      </div>
+      <button id="btn-dash" class="dash-btn" aria-label="Roll (costs snow, recharges in 30 s)" hidden>
+        <i class="cd-ring" aria-hidden="true"></i><span data-icon="dash" data-size="34"></span><small>Roll</small><b class="cd-s" aria-hidden="true"></b>
+      </button>
+      <button id="btn-jump" class="dash-btn jump-btn" aria-label="Jump" hidden><span data-icon="jump" data-size="30"></span><small>Jump</small></button>
+    </div>
+    <div id="hint" hidden></div>
+    <div id="stick" hidden><i></i></div>
+    <div id="vignette"></div>
+    <div id="banner" aria-live="polite"></div>
+    <div id="veil" aria-hidden="true"></div>
+    <div id="toast" role="status"></div>
+
+    <!-- device settings, at the top right (home, pause and in the run) -->
+    <div id="settings" class="settings" role="group" aria-label="Settings">
+      <button id="btn-mute" class="set-btn"></button>
+      <button id="btn-echo" class="set-btn"></button>
+      <button id="btn-quality" class="set-btn"></button>
+      <button id="btn-help" class="set-btn" aria-label="Help: controls and objects" title="Help: controls and objects">
+        <span data-icon="help" data-size="20"></span><small>Help</small>
+      </button>
+    </div>
+
+    <!-- home -->
+    <section id="screen-home" class="screen home-d">
+      <p class="home-credit"><a href="https://github.com/gre/bonhomme" target="_blank" rel="noopener">Bonhomme by @greweb</a> • XMASXP 2026 Edition</p>
+      <div class="home-bar">
+        <div id="home-drawer" class="home-drawer" hidden>
+          <div class="dr-head"><span>This hour, on this device</span></div>
+          <ol id="home-scores" class="hs-list"></ol>
+          <p id="home-alltime" class="hs-all"></p>
+        </div>
+        <div class="bar-row">
+          <div class="bar-title">
+            <h1>Bonhomme</h1>
+            <span class="bar-by">by <a href="https://greweb.me" target="_blank" rel="noopener">@greweb</a></span>
+          </div>
+          <span class="bar-sep" aria-hidden="true"></span>
+          <div class="bar-village">
+            <b class="js-village">…</b>
+            <span>new village in <b class="js-countdown num">–</b></span>
+          </div>
+          <button id="btn-scores" class="scores-btn" aria-expanded="false" aria-controls="home-drawer">
+            <span data-icon="trophy" data-size="18"></span><span>Scores</span><span class="chev" aria-hidden="true">▴</span>
+          </button>
+          <button id="btn-play" class="play-btn"><span data-icon="play" data-size="22"></span><span>Play</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- help: the controls, then what each object does (drawn as in the game) -->
+    <section id="screen-help" class="screen" hidden>
+      <div class="howto">
+        <div class="howto-head">
+          <button class="icon-btn" data-back aria-label="Back"><span data-icon="back"></span></button>
+          <h2>How to play</h2>
+        </div>
+        <div class="rules">
+          <div class="rule">
+            <span class="rule-ico grow" data-icon="grow" data-size="22"></span>
+            <h3>Grow</h3>
+            <p>Snowballs, sled runs, fir trees and the plow’s wave make you bigger.</p>
+          </div>
+          <div class="rule">
+            <span class="rule-ico melt" data-icon="flame" data-size="22"></span>
+            <h3>Don’t melt</h3>
+            <p>Fire, sun, salt, rivers and lava melt you. Go as far as you can before you do.</p>
+          </div>
+          <div class="rule">
+            <span class="rule-ico squash" data-icon="car" data-size="22"></span>
+            <h3>Don’t get squashed</h3>
+            <p>Cars, trains and the plow’s blade. The bigger you are, the easier you get hit.</p>
+          </div>
+        </div>
+        <div class="ctl ctl-keys">
+          <div class="kg">
+            <div class="arrows"><kbd class="kc up">↑</kbd><kbd class="kc">←</kbd><kbd class="kc">↓</kbd><kbd class="kc">→</kbd></div>
+            <span>Move</span>
+          </div>
+          <div class="kg"><kbd class="kc wide">Space</kbd><span>Jump</span></div>
+          <div class="kg"><kbd class="kc">C</kbd><span>Roll</span></div>
+          <div class="kg">
+            <div class="row"><kbd class="kc">V</kbd><kbd class="kc">B</kbd><kbd class="kc">N</kbd></div>
+            <span>Items</span>
+          </div>
+          <div class="kg"><kbd class="kc">Esc</kbd><span>Pause</span></div>
+        </div>
+        <p class="ctl ctl-keys ctl-pad">Gamepad: left stick to move · A jump · B roll · LB, Y, RB items · Start pause</p>
+        <div class="ctl ctl-touch">
+          <p class="touch-steer"><span data-icon="slide" data-size="22"></span><b>Swipe or drag to steer</b></p>
+          <div class="touch-btns">
+            <span class="tb jump"><span data-icon="jump" data-size="20"></span>Jump</span>
+            <span class="tb roll"><span data-icon="dash" data-size="20"></span>Roll</span>
+            <p>Bottom right. Rolling costs snow and recharges in 30 s.</p>
+          </div>
+        </div>
+        <p class="howto-more">
+          Every hour, a new village, the same for everybody. Your runs are kept on this device, and the echo of your best one runs beside you.
+        </p>
+        <div class="howto-foot">
+          <button id="btn-legend" class="ghost-pill">Everything you can meet in the village <span aria-hidden="true">›</span></button>
+          <span class="howto-links"
+            ><button id="btn-credits" class="linkish">Credits</button> ·
+            <a href="https://github.com/gre/bonhomme" target="_blank" rel="noopener">Source (GPL-3.0)</a></span
+          >
+        </div>
+        <p class="edition-note">Christmas Experiments 2026 edition: alpha demo, Dec 12th 2026, local version, in active development.</p>
+      </div>
+    </section>
+
+    <section id="screen-legend" class="screen" hidden>
+      <div class="card wide objets dark">
+        <div class="card-head">
+          <button class="btn ghost back-btn" data-back aria-label="Back"><span data-icon="back"></span></button>
+          <h2>In the village</h2>
+        </div>
+        <div class="ob-cols">
+          <div>
+            <h3 class="ob-h">To pick up</h3>
+            <ul id="ob-pick" class="ob-list"></ul>
+          </div>
+          <div>
+            <h3 class="ob-h">On the way</h3>
+            <ul id="ob-road" class="ob-list"></ul>
+          </div>
+          <div>
+            <h3 class="ob-h">At the merchant</h3>
+            <ul id="ob-shop" class="ob-list"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- credits -->
+    <section id="screen-credits" class="screen" hidden>
+      <div class="card dark">
+        <div class="card-head">
+          <button class="btn ghost back-btn" data-back aria-label="Back"><span data-icon="back"></span></button>
+          <h2>Credits</h2>
+        </div>
+        <div class="credits">
+          <p>
+            <b>Bonhomme</b> by <a href="https://greweb.me" target="_blank" rel="noopener">@greweb</a>. First made for Ludum Dare 31 (December 2014), reborn for
+            the Christmas Experiments 2026.
+          </p>
+          <p>
+            Music: <a href="https://opengameart.org/content/snow-city-theme" target="_blank" rel="noopener">“Snow City Theme”</a> by Tarush Singhal and
+            <a href="https://opengameart.org/content/icy-heights" target="_blank" rel="noopener">“Icy Heights”</a> by Écrivain, both CC0, from OpenGameArt.
+          </p>
+          <p>Font: Luckiest Guy by Astigmatic (Apache License 2.0).</p>
+          <p>3D: <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT).</p>
+          <p>Code and pictures: GPL-3.0-or-later. <a href="https://github.com/gre/bonhomme" target="_blank" rel="noopener">github.com/gre/bonhomme</a></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- pause -->
+    <section id="screen-pause" class="screen" hidden>
+      <div class="card narrow dark">
+        <h2 class="center">Pause</h2>
+        <button id="btn-resume" class="btn big primary"><span data-icon="play"></span><span>Resume</span></button>
+        <button id="btn-quit" class="btn">Stop this run</button>
+        <p id="pause-quality" class="pause-note" hidden></p>
+      </div>
+    </section>
+
+    <!-- end of a run: the result, then the local hourly score -->
+    <section id="screen-dead" class="screen" hidden>
+      <div class="card narrow dead dark">
+        <div class="dead-head">
+          <div id="dead-title" class="dead-title">Melted!</div>
+          <div class="dead-score"><span id="dead-dist">0</span><small> m</small></div>
+        </div>
+        <div id="dead-badges" class="badges"></div>
+        <div id="dead-board" class="day-board">
+          <div class="db-head"><span>Local hourly score</span><b id="dead-rank"></b></div>
+          <ol id="dead-list" class="db-list"></ol>
+        </div>
+        <div id="dead-info" class="dead-info"></div>
+        <div class="dead-actions">
+          <button id="btn-again" class="btn big primary"><span data-icon="again"></span><span>Play again</span></button>
+          <button id="btn-menu" class="btn">Menu</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- no WebGL 2 -->
+    <section id="no-webgl" class="screen" hidden>
+      <div class="card narrow">
+        <h2>Bonhomme</h2>
+        <p class="sub">
+          This game needs WebGL 2, which this browser or device does not offer. Try a recent Chrome, Firefox or Safari, with hardware acceleration on.
+        </p>
+      </div>
+    </section>
+
+    <script type="module" src="src/app/main.js"></script>
+  </body>
+</html>
