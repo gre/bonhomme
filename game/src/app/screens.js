@@ -1,0 +1,139 @@
+/*
+ * Bonhomme: a snowman runner. https://github.com/gre/bonhomme
+ * Copyright (C) 2014-2026 @greweb
+ *
+ * This program is free software: you can redistribute it and/or modify it under the terms of the
+ * GNU General Public License as published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version. See LICENSE.
+ */
+
+// The screens over the world: home (village of the hour, its clock, the local hourly score), help,
+// credits, pause and the end of a run. Plus the settings icons at the top right.
+import { gamepad } from '../input/gamepad.js';
+import { renderShopLegend } from '../input/pockets.js';
+import { audio } from '../audio/audio.js';
+import { icon } from '../ui/icons.js';
+import { app, ctx } from './state.js';
+import { $, esc, fmt, clockText } from './dom.js';
+import { manualLevel, qualityText } from './quality.js';
+
+const SCREENS = ['home', 'help', 'legend', 'credits', 'pause', 'dead'];
+
+export function show(name) {
+  app.screen = name;
+  document.body.dataset.screen = name || '';
+  for (const s of SCREENS) $('screen-' + s).hidden = s !== name;
+  if (name === 'home') renderHome();
+  if (name === 'legend') renderHelp();
+  renderSettings();
+  if (name && (gamepad.connected || app.lastInputKind === 'pad'))
+    $('screen-' + name)
+      .querySelector('.btn.primary:not(:disabled), .btn:not(:disabled)')
+      ?.focus({ preventScroll: true });
+}
+
+// ── home ──
+const rankBadge = (i) => `<span class="rk rk${i < 3 ? i + 1 : 'n'}">${i + 1}</span>`;
+const runRow = (r, i, mine) =>
+  `<li class="${mine ? 'me' : ''}">${rankBadge(i)}<span class="nm">${clockText(r.at)}</span><span class="sc">${fmt(r.score)} m</span></li>`;
+
+export function renderHome() {
+  const v = app.village;
+  if (!v) return;
+  for (const e of document.querySelectorAll('.js-village')) e.textContent = v.name;
+  // the « Scores » drawer: my runs of the hour on this device (top 5) and the all-time best
+  const runs = ctx.backend.hourRuns(v.key);
+  $('home-scores').innerHTML = runs.length
+    ? runs
+        .slice(0, 5)
+        .map((r, i) => runRow(r, i, false))
+        .join('')
+    : '<li class="empty">No run yet this hour · your turn!</li>';
+  const all = ctx.backend.allTimeBest();
+  $('home-alltime').innerHTML = all > 0 ? `${icon('star', { size: 16 })}<span>All-time best on this device</span><b>${fmt(all)} m</b>` : '';
+  renderClock();
+}
+
+/** The countdown to the next village (called every second on the home screen). */
+export function renderClock() {
+  const v = app.village;
+  if (!v) return;
+  const left = Math.max(0, v.end - ctx.backend.now());
+  const m = Math.floor(left / 60000);
+  const s = Math.floor((left % 60000) / 1000);
+  for (const e of document.querySelectorAll('.js-countdown')) e.textContent = `${m}:${String(s).padStart(2, '0')}`;
+}
+
+// ── help ──
+let helpDone = false;
+function renderHelp() {
+  if (helpDone) return;
+  helpDone = true;
+  ctx.objets.renderLegend($('ob-pick'), $('ob-road'));
+  renderShopLegend($('ob-shop'));
+}
+
+// ── end of a run ──
+export function renderDead() {
+  const r = app.run;
+  const res = r?.result;
+  $('dead-title').textContent = app.cause || 'Melted!';
+  $('dead-dist').textContent = fmt(r?.score ?? app.sim.score);
+  const badges = [];
+  if (res?.newAllTime) badges.push(`<span class="badge gold">${icon('star', { size: 16 })}New all-time best!</span>`);
+  else if (res?.newHourBest) badges.push(`<span class="badge gold">${icon('trophy', { size: 16 })}Best of the hour!</span>`);
+  $('dead-badges').innerHTML = badges.join('');
+  // the local hourly score of this run's village, this run highlighted
+  const runs = r ? ctx.backend.hourRuns(r.key) : [];
+  const mine = res?.at ? runs.findIndex((x) => x.at === res.at) : -1;
+  const rows = runs.slice(0, 5).map((x, i) => runRow(x, i, i === mine));
+  if (mine >= 5) rows.push('<li class="gap" aria-hidden="true">…</li>', runRow(runs[mine], mine, true));
+  $('dead-list').innerHTML = rows.join('');
+  $('dead-rank').textContent = r?.village?.name || '';
+  const st = r?.stats;
+  const it = (ic, txt, label) => `<span class="stat" title="${label}">${icon(ic, { size: 15, label })}${txt}</span>`;
+  $('dead-info').innerHTML = st
+    ? [
+        st.gold ? it('carrot', `${st.gold}/3`, 'Golden carrots') : '',
+        it('snow', st.snow, 'Snowballs'),
+        it('flame', st.fire, 'Fireballs'),
+        it('car', st.cars, 'Cars'),
+        it('road', st.roads, 'Roads crossed'),
+      ].join('')
+    : '';
+  if ((gamepad.connected || app.lastInputKind === 'keys') && !$('screen-dead').contains(document.activeElement)) $('btn-again').focus({ preventScroll: true });
+}
+
+// ── settings: top-right icons, the state in the icon (struck out when off) and in the tooltip ──
+export function renderSettings() {
+  const set = (id, ic, label, text = '') => {
+    const b = $(id);
+    b.innerHTML = `${icon(ic, { size: 20 })}${text ? `<small>${esc(text)}</small>` : ''}`;
+    b.title = label;
+    b.setAttribute('aria-label', label);
+  };
+  set('btn-mute', audio.muted ? 'mute' : 'sound', audio.muted ? 'Sound off' : 'Sound on');
+  $('btn-mute').classList.toggle('off', audio.muted);
+  set('btn-echo', 'ghost', app.showEcho ? 'Echo of my best run: shown' : 'Echo of my best run: hidden');
+  $('btn-echo').classList.toggle('off', !app.showEcho);
+  renderQualityBtn();
+}
+
+let qualityShown = '';
+/** The quality button (#186): « Auto · high » over « 900p », or the level picked by hand; during a run, the
+ *  change waiting for its end (« → medium », also on the pause screen). */
+export function renderQualityBtn() {
+  const b = $('btn-quality');
+  const l = qualityText();
+  const html = `${icon('eye', { size: 20 })}<span class="q-txt"><b>${esc(l.main)}</b>${l.next ? `<i class="q-next">→ ${esc(l.next)}</i>` : l.res ? `<i>${esc(l.res)}</i>` : ''}</span>`;
+  if (html + l.title !== qualityShown) {
+    qualityShown = html + l.title;
+    b.innerHTML = html;
+    b.title = l.title;
+    b.setAttribute('aria-label', l.title);
+    b.classList.toggle('q-auto', !manualLevel());
+  }
+  const note = $('pause-quality');
+  note.hidden = !l.nextLong;
+  note.textContent = l.nextLong ? `Picture quality: ${l.nextLong}.` : '';
+}

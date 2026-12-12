@@ -1,0 +1,203 @@
+/*
+ * Bonhomme: a snowman runner. https://github.com/gre/bonhomme
+ * Copyright (C) 2014-2026 @greweb
+ *
+ * This program is free software: you can redistribute it and/or modify it under the terms of the
+ * GNU General Public License as published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version. See LICENSE.
+ */
+
+// A run on the village of the hour: start, one world tick at a time, pause (the world goes on: the
+// snowman is frozen and safe, then a 3-2-1 countdown), the end (melted, or 20 minutes), the result
+// kept by the backend (local hourly score, echo of the best run).
+import { Sim, MAX_TICKS, PAUSE, DASH, JUMP, dashMin } from '../sim/sim.js';
+import { audio } from '../audio/audio.js';
+import { app, ctx, inRunMode } from './state.js';
+import { $, banner } from './dom.js';
+import { setPlaying, showHint, updateHint, renderLoot } from './hud.js';
+import { feelEvent } from './run-events.js';
+import { menuSim } from './menu-bg.js';
+import { show, renderDead, renderHome } from './screens.js';
+
+const RESUME_TICKS = 180; // 3 s countdown after a pause
+
+/** « Play »: a run on the village of the hour, as soon as the 3D view is warmed up (at most 8 s). */
+export function startRun() {
+  audio.unlock();
+  if (inRunMode()) return;
+  if (ctx.renderer.ready === false) return whenReady(startRun);
+  app.village = ctx.backend.village(); // the hour may have changed while on the end screen
+  beginRun(ctx.backend.startRun(app.village));
+}
+
+let readyWait = null;
+function whenReady(go) {
+  if (readyWait) return;
+  const label = $('btn-play').lastElementChild;
+  const was = label.textContent;
+  const mode = app.mode;
+  const t0 = performance.now();
+  label.textContent = 'Getting ready…';
+  readyWait = setInterval(() => {
+    if (ctx.renderer.ready === false && performance.now() - t0 < 8000) return;
+    clearInterval(readyWait);
+    readyWait = null;
+    label.textContent = was;
+    if (app.mode === mode) go();
+  }, 50);
+}
+
+function beginRun({ key, seed, epoch, startTick, rules }) {
+  app.run = { key, seed, epoch, result: null, recorded: false, village: app.village };
+  app.epoch = epoch;
+  app.sim = new Sim(seed, { startTick, rules, track: true });
+  app.echo = ctx.backend.echo(key);
+  app.bestAtStart = ctx.backend.hourBest(key);
+  Object.assign(app, { milestone: 0, recordShown: false, whooshed: new Set(), face: -Math.PI / 2, deadAt: 0, deathScreen: null, lastHit: null, cause: null });
+  ctx.renderer.clearFx();
+  app.mode = 'playing';
+  show(null);
+  setPlaying(true);
+  ctx.renderer.follow(app.sim.p, 16, true);
+  audio.play('start');
+  showHint();
+}
+
+/** One world tick of our run. */
+export function stepRun() {
+  const { sim, input, pockets } = { sim: app.sim, input: ctx.input, pockets: ctx.pockets };
+  const frozen = app.mode === 'paused' || app.mode === 'resuming';
+  // read every queued press each tick; frozen (pause, countdown), they are dropped rather than kept for « Go! »
+  const dash = input.takeDash();
+  const jump = input.takeJump();
+  const act = pockets.takeAction(sim);
+  const d = frozen ? PAUSE : input.dir() | (dash ? DASH : 0) | (jump && sim.rules >= 3 ? JUMP : 0) | act;
+  sim.step(d);
+  const p = sim.p;
+  app.framePath.push(p.x, p.y, p.w, p.life);
+  app.frameDash.push(p.dash > 0 ? 1 : 0);
+  $('btn-dash').classList.toggle('cool', p.dashCd > 0);
+  $('btn-dash').classList.toggle('too-small', p.life <= dashMin(sim.rules));
+  $('btn-jump').classList.toggle('cool', p.air > 0 || p.jumpCd > 0);
+  for (const e of sim.events) {
+    pockets.onEvent(e); // purchases, objects used, cars and trains broken on a stone
+    feelEvent(e, sim);
+    if (e.k === 'pick') {
+      renderLoot();
+      ctx.objets.picked(e, { flakes: $('hud-flakes'), gold: $('hud-gold'), power: $('hud-power'), size: document.querySelector('.hud-size') });
+    }
+  }
+  ctx.renderer.onEvents(sim.events, sim);
+  if (sim.tick >= MAX_TICKS && !p.dead) return finish(false);
+  if (p.dead) return onDeath();
+
+  const score = sim.score;
+  updateHint(score);
+  const m = Math.floor(score / 100);
+  if (m > app.milestone) {
+    app.milestone = m;
+    if (m % 5 === 0) banner(`${m * 100} m!`); // every 500 m (the chime stays every 100 m)
+    audio.play('milestone');
+  }
+  if (app.bestAtStart >= 10 && score > app.bestAtStart && !app.recordShown) {
+    app.recordShown = true;
+    banner('Best of the hour!', 'gold');
+    audio.play('record');
+  }
+}
+
+/** The run is over: kept by the backend (once). */
+function record() {
+  const r = app.run;
+  if (!r || r.recorded) return r?.result;
+  r.recorded = true;
+  const sim = app.sim;
+  r.score = sim.score;
+  r.stats = sim.runStats;
+  r.result = ctx.backend.endRun({ key: r.key, score: sim.score, x: sim.p.x, y: sim.p.y, track: sim.track });
+  return r.result;
+}
+
+function onDeath() {
+  app.mode = 'dead';
+  app.deadAt = performance.now();
+  record();
+  $('hint').hidden = true;
+  const sim = app.sim;
+  const h = app.lastHit && sim.tick - app.lastHit.tick < 40 ? app.lastHit.k : 'melt';
+  app.cause = h === 'car' ? 'Squashed!' : h === 'fire' ? 'Burnt!' : 'Melted!';
+  ctx.renderer.text(sim.p.x, sim.p.y - 30, app.cause, '#2f6fdf', 1.6);
+  // the end screen waits for the death animation; any key, tap or button after 0.5 s shows it at once
+  const cause = sim.lastCause?.cause;
+  const wait = cause === 'car' || cause === 'train' || cause === 'plow' ? 2000 : cause === 'fire' ? 2300 : 2400;
+  const run = app.run;
+  app.deathScreen = () => {
+    app.deathScreen = null;
+    if (app.mode !== 'dead' || app.run !== run || app.screen === 'dead') return;
+    setPlaying(false);
+    show('dead');
+    renderDead();
+  };
+  setTimeout(() => app.deathScreen?.(), wait);
+}
+
+/** Skip the rest of the death animation (key, tap, gamepad button), not in the first 0.5 s. */
+export function skipDeath() {
+  if (app.deathScreen && performance.now() - app.deadAt > 500) app.deathScreen();
+}
+
+/** The end without melting: 20 minutes on the clock. */
+function finish() {
+  app.mode = 'dead';
+  app.cause = 'Time’s up!';
+  record();
+  $('hint').hidden = true;
+  setPlaying(false);
+  show('dead');
+  renderDead();
+}
+
+export function pause() {
+  if (app.mode !== 'playing' && app.mode !== 'resuming') return;
+  app.mode = 'paused';
+  setPlaying(false);
+  show('pause');
+}
+
+export function resume() {
+  if (app.mode !== 'paused') return;
+  app.mode = 'resuming';
+  app.resumeAt = Math.max(app.sim.w, Math.floor(ctx.backend.worldTick(app.epoch))) + RESUME_TICKS; // on the world clock: the sim may be catching up
+  app.lastCount = 0;
+  show(null);
+  setPlaying(true);
+}
+
+/** The 3-2-1 after a pause (called each frame while resuming). */
+export function resumeCountdown() {
+  if (app.mode !== 'resuming') return;
+  if (app.sim.w >= app.resumeAt) {
+    app.mode = 'playing';
+    banner('Go!', 'gold');
+    return;
+  }
+  const c = Math.ceil((app.resumeAt - app.sim.w) / 60);
+  if (c !== app.lastCount && c > 0 && c <= 3) {
+    app.lastCount = c;
+    banner(String(c), 'count');
+    audio.play('count', 1);
+  }
+}
+
+/** Back to the home screen (a run left halfway still counts, as far as he went). */
+export function toMenu() {
+  if (inRunMode()) record();
+  app.mode = 'menu';
+  app.village = ctx.backend.village();
+  setPlaying(false);
+  $('hint').hidden = true;
+  menuSim(true);
+  ctx.renderer.clearFx();
+  show('home');
+  renderHome();
+}

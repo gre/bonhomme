@@ -1,0 +1,83 @@
+/*
+ * Bonhomme: a snowman runner. https://github.com/gre/bonhomme
+ * Copyright (C) 2014-2026 @greweb
+ *
+ * This program is free software: you can redistribute it and/or modify it under the terms of the
+ * GNU General Public License as published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version. See LICENSE.
+ */
+
+// What the world shows besides our snowman, from the backend: the echo of my best run of the hour
+// (a translucent snowman replayed from the start of the run), carrots where I melted this hour, the
+// line of the hour's best, the in-world slate of the local hourly score and the crowd's placards.
+import { app, ctx, inRunMode } from './state.js';
+import { fmt, clockText } from './dom.js';
+
+const ECHO_COLOR = '#7fb2ff';
+
+function lerpAngle(a, b, t) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+export { lerpAngle };
+
+/** The echo, at our run's tick (it lived in another moment of the world: it does not see our cars). */
+export function echoes() {
+  const g = app.echo;
+  if (!g || !app.showEcho || !inRunMode()) return [];
+  const t = g.track;
+  const f = Math.max(0, app.sim.tick / g.every - 1); // sample i: the position after tick (i + 1) × every
+  const i = Math.floor(f);
+  if ((i + 2) * 3 > t.length) return [];
+  const k = f - i;
+  const dx = t[i * 3 + 3] - t[i * 3];
+  const dy = t[i * 3 + 4] - t[i * 3 + 1];
+  const moving = dx * dx + dy * dy > 0.5;
+  g.face = moving ? lerpAngle(g.face ?? -Math.PI / 2, Math.atan2(dy, dx), 0.2) : (g.face ?? -Math.PI / 2);
+  g.walk = (g.walk || 0) + (moving ? 0.25 : 0);
+  return [
+    {
+      id: 'echo',
+      echo: true,
+      x: t[i * 3] + dx * k,
+      y: t[i * 3 + 1] + dy * k,
+      life: t[i * 3 + 2],
+      name: 'My best of the hour',
+      color: ECHO_COLOR,
+      skin: 'classique',
+      alpha: 0.38,
+      face: g.face,
+      walk: g.walk,
+    },
+  ];
+}
+
+/** The key of the village shown (the run's while a run is on, else the hour's). */
+const shownKey = () => (app.mode === 'menu' ? app.village?.key : app.run?.key || app.village?.key);
+
+let cache = { key: null, rev: -1, carrots: [], board: null };
+/** Refreshed only when the scores change. */
+function refresh() {
+  const key = shownKey();
+  if (!key) return cache;
+  const rev = ctx.backend.scoresRev();
+  if (cache.key === key && cache.rev === rev) return cache;
+  const runs = ctx.backend.hourRuns(key);
+  const carrots = ctx.backend.carrots(key);
+  const best = runs[0];
+  const rows = runs.slice(0, 5).map((r, i) => ({ name: clockText(r.at), score: r.score, rank: i + 1, me: r === best, color: '#ff7b00' }));
+  cache = { key, rev, carrots, board: { rows, flags: [] } };
+  return cache;
+}
+
+export const worldCarrots = () => refresh().carrots;
+export const worldBoard = () => refresh().board;
+
+/** The hour's best as a line across the field (where it was when the run started). */
+export function worldLines() {
+  const key = shownKey();
+  const best = app.mode === 'menu' ? ctx.backend.hourBest(key) : app.bestAtStart;
+  return best >= 5 ? [{ y: -best * 10, label: `Best of the hour ${fmt(best)} m`, color: '#ff7b00' }] : [];
+}
