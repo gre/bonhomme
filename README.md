@@ -8,7 +8,7 @@ A snowman runner: walk your snowman as far as you can through a snowy village be
 >
 > **One world, in sync, with no server**: the village runs on the clock. Every car, train and fireball is at the same place at the same moment on every screen.
 
-[![Bonhomme: lava, crossroads, a UFO, the start line and its crowd, a sled run](docs/screenshots/bonhomme.jpg)](https://gre.github.io/bonhomme/game/)
+[![Bonhomme](docs/screenshots/key-art.jpg)](https://gre.github.io/bonhomme/game/)
 
 ## History
 
@@ -35,6 +35,8 @@ Rules:
 - Cars squash him.
 - The merchant sells items for golden snowflakes. Items go in your pockets and are used with V B N.
 - Each village hides 3 golden carrots.
+
+![In the game: lava, crossroads, a UFO, the start line and its crowd, a sled run](docs/screenshots/bonhomme.jpg)
 
 ## Run locally
 
