@@ -30,6 +30,8 @@ export function setPlaying(on) {
   ctx.setPadUI?.(!on);
   $('btn-dash').hidden = !on || !touchUI();
   $('btn-jump').hidden = !on || !touchUI();
+  // in an iframe (Christmas Experiments calendar): its top-left return button hides during a run
+  if (window.parent !== window) window.parent.postMessage(on ? 'hideLogo' : 'showLogo', '*');
 }
 
 // ── distance and size ──
