@@ -169,30 +169,6 @@ h2 {
   flex: none;
   display: block;
 }
-/* my snowman opens the wardrobe: a small pencil says it {
-  position: relative;
-  flex: none;
-  border: 0;
-  padding: 0;
-  margin: -4px;
-  border-radius: 20px;
-  background: transparent;
-  cursor: pointer;
-  touch-action: manipulation;
-  transition:
-    background 0.15s,
-    transform 0.08s;
-}
-
-.village {
-  font-family: var(--display);
-  font-size: 21px;
-  font-weight: 400;
-  letter-spacing: 0.02em;
-  line-height: 1.2;
-  margin-top: 2px;
-}
-
 /* ── buttons ── */
 .btn {
   font: inherit;
@@ -1146,13 +1122,7 @@ body.playing .jeux-badge {
   margin-bottom: -6px;
 }
 
-/* ── v1.3: wardrobe,
-achievements,
-album {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
+/* ── v1.3: badges and loot ── */
 
 .badge.medal {
   background: #fff6dc;
