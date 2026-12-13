@@ -504,8 +504,8 @@ export function createOnlineBackend(host, { code = null } = {}) {
       const mine = local.carrots(key);
       if (st.kind !== 'online') return mine;
       const me = st.id;
-      const shared = st.board?.key === key ? st.board.carrots.filter((c) => !c.u.startsWith(`${me}:`)).map((c) => ({ ...c, named: true })) : [];
-      const live = st.liveCarrots.filter((c) => c.key === key).map((c) => ({ ...c, named: true }));
+      const shared = st.board?.key === key ? st.board.carrots.filter((c) => !c.u.startsWith(`${me}:`)) : [];
+      const live = st.liveCarrots.filter((c) => c.key === key);
       return [...mine, ...shared, ...live];
     },
 

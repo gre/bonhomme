@@ -50,7 +50,7 @@ export function createLocalBackend() {
     /** The echo of my best run of the hour, or null. */
     echo: (key) => loadEcho(key),
     /** Carrots where I melted during this hour. */
-    carrots: (key) => hourRuns(key).map((r, i) => ({ x: r.x, y: r.y, score: r.score, skin: r.skin, u: `me:${r.at || i}`, named: false })),
+    carrots: (key) => hourRuns(key).map((r, i) => ({ x: r.x, y: r.y, score: r.score, skin: r.skin, u: `me:${r.at || i}` })),
     /** The crowd's placards: the same draw for 5 minutes. */
     fans: (ms = now()) => ({ pool: CHEERS, win: fanSlot(ms) }),
     /** Live players: nobody, locally. */
