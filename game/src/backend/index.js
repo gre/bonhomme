@@ -18,21 +18,23 @@
 //   hourRuns(key), hourBest(key), allTimeBest(), scoresRev(), echo(key), carrots(key), fans(ms), others()
 //   publicEcho(key), board(key), room(), setRoom(code), name(), setName(name), needName(), skipName(), kind
 //
-// Online when ONLINE_HOST is set (or the page is opened with ?online=<host>, e.g. ?online=localhost:8787,
-// on a plain http page only: on a real site, a link with ?online=evil.com would hand the player's secret id to
-// another server), unless the page is opened with ?offline. ?room=CODE joins a private room.
+// Online on a real site (https) with ONLINE_HOST; on a plain http page (local development, the tests) only
+// with ?online=<host>, e.g. ?online=localhost:8787 (never on https: a link with ?online=evil.com would hand
+// the player's secret id to another server). Not with ?offline. ?room=CODE joins a private room.
 import { createLocalBackend } from './local.js';
 import { createOnlineBackend } from './online.js';
 
 /** The server of the online version ('' = local only). Set once the Worker is deployed (spec, milestone 6). */
-export const ONLINE_HOST = '';
+export const ONLINE_HOST = 'bonhomme.gre-bonhomme.workers.dev';
 
 export function createBackend(
   search = typeof location === 'object' ? location.search : '',
   protocol = typeof location === 'object' ? location.protocol : 'http:',
 ) {
   const q = new URLSearchParams(search);
-  const host = (protocol === 'http:' && q.get('online')) || ONLINE_HOST;
+  // a plain http page (this machine, the local network, the tests): online only with ?online=, never the real
+  // server by default; a real site (https): the real server, never another one
+  const host = protocol === 'http:' ? q.get('online') : ONLINE_HOST;
   if (!host || q.has('offline') || !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) return createLocalBackend();
   return createOnlineBackend(host.toLowerCase(), { code: (q.get('room') || '').toUpperCase() || null });
 }
