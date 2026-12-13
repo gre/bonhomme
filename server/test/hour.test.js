@@ -6,7 +6,7 @@ import { runInDurableObject, runDurableObjectAlarm } from 'cloudflare:test';
 import { getServerByName } from 'partyserver';
 import { RULES, TICK_MS } from '../../game/src/sim/sim.js';
 import { villageAt, hourStart } from '../../game/src/local/hourly.js';
-import { ROOM_FILL, TOP_N, KEEP_MS } from '../../game/src/backend/protocol.js';
+import { ROOM_FILL, TOP_N, KEEP_MS, RUNS_KEPT } from '../../game/src/backend/protocol.js';
 import melt15 from './fixtures/melt-15.json';
 import melt00 from './fixtures/melt-00.json';
 
@@ -69,6 +69,26 @@ describe('end of a run', () => {
     // the carrot is where the replay ended, not where he says (160, -100)
     expect(s.carrots[0]).toMatchObject({ x: v1.x, y: v1.y, score: melt15.score, name: 'TESTER' });
     expect([v1.x, v1.y]).not.toEqual([160, -100]);
+  });
+
+  test('a player keeps his best runs of the hour', async () => {
+    const h = await hour();
+    const me = P(90);
+    expect(await play(h, me, 'kept-best', melt15)).toMatchObject({ status: 'verified' });
+    for (let i = 0; i < RUNS_KEPT + 4; i++) {
+      const f = { ...melt15, startTick: melt15.startTick + 200 * (i + 1) };
+      expect(await play(h, me, `kept-low-${i}`, f, { score: 10 + i })).toMatchObject({ status: 'unranked' });
+    }
+    const s = await h.snapshot();
+    const mine = s.carrots.filter((c) => c.u.startsWith(me.slice(0, 8)));
+    expect(mine.map((c) => c.score).sort((a, b) => b - a)).toEqual([melt15.score, ...Array.from({ length: RUNS_KEPT - 1 }, (_, i) => 23 - i)]);
+    expect(s.top.find((t) => t.id === me.slice(0, 8))).toMatchObject({ score: melt15.score });
+    // as many later runs as good as his best (unranked): his verified best stays, and his ranking
+    for (let i = 0; i < RUNS_KEPT; i++) {
+      const f = { ...melt15, startTick: melt15.startTick + 200 * (RUNS_KEPT + 5 + i) };
+      expect(await play(h, me, `kept-tie-${i}`, f)).toMatchObject({ status: 'unranked' });
+    }
+    expect((await h.snapshot()).top.find((t) => t.id === me.slice(0, 8))).toMatchObject({ score: melt15.score });
   });
 
   test('a ticket is used once, by its player', async () => {

@@ -57,6 +57,8 @@ export const CLOSE_REFUSED = 4003;
 /** Top of the hour, carrots kept, echo samples at most. */
 export const TOP_N = 50;
 export const CARROTS_N = 200;
+/** Each player keeps his RUNS_KEPT best runs of the hour (his carrots): the others are deleted. */
+export const RUNS_KEPT = 10;
 /** Server data of an hour is dropped this long after its end (local/scores.js KEEP_MS). */
 export const KEEP_MS = 48 * 3_600_000;
 
@@ -75,7 +77,7 @@ export function parseRoom(name) {
   return m ? { key: m[1], shard: m[2] != null ? +m[2] : null, code: m[3] || null } : null;
 }
 
-/** Names: 3 to 12 characters among A-Z, 0-9 and the space, in capitals (as the crowd's placards). */
+/** Names: 1 to 12 characters among A-Z, 0-9 and the space, in capitals (as the crowd's placards). */
 export const DEFAULT_NAME = 'BONHOMME';
 export function cleanName(s) {
   return String(s ?? '')
@@ -88,4 +90,4 @@ export function cleanName(s) {
     .slice(0, 12)
     .trim();
 }
-export const nameShape = (s) => /^[A-Z0-9 ]{3,12}$/.test(s) && s === s.trim();
+export const nameShape = (s) => /^[A-Z0-9 ]{1,12}$/.test(s) && s === s.trim();

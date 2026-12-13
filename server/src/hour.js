@@ -23,6 +23,7 @@ import {
   END_GRACE_MS,
   TOP_N,
   CARROTS_N,
+  RUNS_KEPT,
   KEEP_MS,
   publicRoom,
   privateRoom,
@@ -278,6 +279,15 @@ export class Hour extends Server {
         now,
         status,
         typeof skin === 'string' ? skin.slice(0, 64) : '',
+      ),
+      // his RUNS_KEPT best runs of the hour stay (mismatches last; at a tie, the verified one first: his
+      // ranking), the others go: the base, the snapshot and
+      // the carrots stay bounded, and each player is shown by his best runs
+      this.#sql(
+        "DELETE FROM runs WHERE player = ? AND run_id NOT IN (SELECT run_id FROM runs WHERE player = ? ORDER BY status = 'mismatch', score DESC, status = 'verified' DESC, at DESC LIMIT ?)",
+        player,
+        player,
+        RUNS_KEPT,
       )
     );
     // only the runs that can change the ranking (the player's best of the hour) are replayed

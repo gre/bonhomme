@@ -15,6 +15,7 @@ import { fanSlot } from '../sim/fans.js';
 import { villageAt } from '../local/hourly.js';
 import { hourRuns, hourBest, allTimeBest, recordRun, loadEcho, saveEcho, scoresRev } from '../local/scores.js';
 import { mySkin } from '../local/scarf.js';
+import { RUNS_KEPT } from './protocol.js';
 
 /** A run starts a few ticks after it is asked for (as the server did): the world is ahead of the input. */
 const START_LEAD_TICKS = 6;
@@ -50,7 +51,12 @@ export function createLocalBackend() {
     /** The echo of my best run of the hour, or null. */
     echo: (key) => loadEcho(key),
     /** Carrots where I melted during this hour. */
-    carrots: (key) => hourRuns(key).map((r, i) => ({ x: r.x, y: r.y, score: r.score, skin: r.skin, u: `me:${r.at || i}`, named: false })),
+    // my RUNS_KEPT best runs of the hour, as the server keeps for each player
+    carrots: (key) =>
+      hourRuns(key)
+        .map((r, i) => ({ x: r.x, y: r.y, score: r.score, skin: r.skin, u: `me:${r.at || i}` }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, RUNS_KEPT),
     /** The crowd's placards: the same draw for 5 minutes. */
     fans: (ms = now()) => ({ pool: CHEERS, win: fanSlot(ms) }),
     /** Live players: nobody, locally. */

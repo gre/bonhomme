@@ -504,9 +504,10 @@ function slab(w, d, h, r, bevel = 2) {
 /** Text label as a sprite (cached textures). */
 const labelCache = new Map();
 function labelTexture(text, color = '#ffffff', bg = 'rgba(18,28,48,0.72)', size = 40) {
-  const key = text + '|' + color + '|' + bg + '|' + size;
+  const key = text + '|' + (bg === OUTLINED ? '' : color) + '|' + bg + '|' + size;
   let e = labelCache.get(key);
   if (e) return e;
+  if (bg === OUTLINED) return cacheLabel(key, outlinedLabel(text, size));
   const c = document.createElement('canvas');
   const ctx = c.getContext('2d');
   ctx.font = `800 ${size}px ${FONT}`;
@@ -537,7 +538,9 @@ function labelTexture(text, color = '#ffffff', bg = 'rgba(18,28,48,0.72)', size 
   ctx.fillText(text, w / 2, h / 2 + 1);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  e = { tex: t, aspect: w / (h + 6) };
+  return cacheLabel(key, { tex: t, aspect: w / (h + 6) });
+}
+function cacheLabel(key, e) {
   labelCache.set(key, e);
   if (labelCache.size > 200) {
     const [k, v] = labelCache.entries().next().value;
@@ -545,6 +548,33 @@ function labelTexture(text, color = '#ffffff', bg = 'rgba(18,28,48,0.72)', size 
     labelCache.delete(k);
   }
   return e;
+}
+/** The name over another player: no plate, white letters in a soft dark outline (part of the scene). */
+const OUTLINED = 'outlined';
+function outlinedLabel(text, size) {
+  const c = document.createElement('canvas');
+  const ctx = c.getContext('2d');
+  ctx.font = `800 ${size}px ${FONT}`;
+  const w = Math.ceil(ctx.measureText(text).width + size * 1.2);
+  const h = Math.ceil(size * 1.6);
+  c.width = w;
+  c.height = h;
+  ctx.font = `800 ${size}px ${FONT}`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.shadowColor = 'rgba(10,20,40,0.55)';
+  ctx.shadowBlur = size * 0.25;
+  ctx.shadowOffsetY = size * 0.06;
+  ctx.lineWidth = size * 0.16;
+  ctx.strokeStyle = 'rgba(20,32,56,0.8)';
+  ctx.strokeText(text, w / 2, h / 2 - 2); // a little high: room for the shadow below
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = '#fff';
+  ctx.fillText(text, w / 2, h / 2 - 2);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return { tex: t, aspect: w / h };
 }
 function makeLabel(height = 15) {
   const m = new THREE.SpriteMaterial({ depthTest: false, depthWrite: false, transparent: true });
@@ -2354,7 +2384,7 @@ function groundScarf(kit, root, color, r) {
 }
 
 /** A fall marker (see Renderer3D#updateCarrots). Deterministic: no Math.random. Its meshes are baked
- *  into `parts` (fallbatch.js: drawn with the other markers, a few calls in all); `g` keeps the label. */
+ *  into `parts` (fallbatch.js: drawn with the other markers, a few calls in all); no name, no distance. */
 function* buildFallMarker(kit, c, seed) {
   const r = rngInt(hashStr(`fall|${seed}|${c.u || c.name}|${c.score}`));
   const skin = lookOf(c.skin || 'classique');
@@ -2408,12 +2438,8 @@ function* buildFallMarker(kit, c, seed) {
   yield* G2.mergeStaticSteps(root);
   for (const m of own) if (!m.parent) m.geometry.dispose(); // merged into another: its own geometry goes
   yield;
-  const label = makeLabel(11);
-  label.position.y = 32;
-  g.add(label);
-  yield;
   const parts = bakeMarker(g);
-  return { g, label, parts };
+  return { parts };
 }
 /** For the build-cost bench (tests/build-bench.mjs): the builders of the map pieces, without a GPU. */
 export const builders = { makeKit, buildZone, buildZoneSteps, buildHazard, buildPickup, buildFallMarker };
@@ -5574,16 +5600,8 @@ export class Renderer3D {
       seen ? inView++ : ahead++;
       want.add(key);
       batch.push({ id: key, parts: v.parts, seen });
-      if (!v.g.parent) this.scene.add(v.g); // its label
-      v.label.visible = Boolean(c.named);
-      if (c.named) setLabel(v.label, `${c.name} · ${c.score} m`, c.color, undefined, 34);
-      v.label.material.opacity = 1;
     }
-    for (const [key, v] of this.carrotViews) {
-      if (want.has(key)) continue;
-      if (v.g.parent) this.scene.remove(v.g);
-      if (this.carrotViews.size > 80) this.carrotViews.delete(key); // (its geometries went into the batch)
-    }
+    for (const key of this.carrotViews.keys()) if (!want.has(key) && this.carrotViews.size > 80) this.carrotViews.delete(key); // (its geometries went into the batch)
     this.#falls().sync(batch, this.jobs, zTop);
   }
 
@@ -5904,7 +5922,7 @@ export class Renderer3D {
       }
       v.root.visible = true;
       v.label.visible = true;
-      setLabel(v.label, o.name, o.color, o.echo ? 'rgba(40,80,140,0.55)' : undefined, 40);
+      setLabel(v.label, o.name, o.color, o.echo ? 'rgba(40,80,140,0.55)' : OUTLINED, 40);
       v.label.position.set(o.x, R * 2.9 + 6 + (v.root.position.y || 0), o.y);
       v.label.material.opacity = o.echo ? 1 : (o.alpha ?? 1); // his name fades with him
       // Live players dig the snow too, but lighter than us (ours stays the most visible); echoes
