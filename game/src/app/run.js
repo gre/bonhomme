@@ -47,8 +47,9 @@ function whenReady(go) {
   }, 50);
 }
 
-function beginRun({ key, seed, epoch, startTick, rules }) {
-  app.run = { key, seed, epoch, result: null, recorded: false, village: app.village };
+function beginRun({ key, seed, epoch, startTick, rules, runId }) {
+  // inputs: one per tick, PAUSE included (the server replays them to verify the run)
+  app.run = { key, seed, epoch, runId, result: null, recorded: false, village: app.village, inputs: [] };
   app.epoch = epoch;
   app.sim = new Sim(seed, { startTick, rules, track: true });
   app.echo = ctx.backend.echo(key);
@@ -73,6 +74,8 @@ export function stepRun() {
   const act = pockets.takeAction(sim);
   const d = frozen ? PAUSE : input.dir() | (dash ? DASH : 0) | (jump && sim.rules >= 3 ? JUMP : 0) | act;
   sim.step(d);
+  app.run.inputs.push(d);
+  ctx.backend.onTick(sim, d);
   const p = sim.p;
   app.framePath.push(p.x, p.y, p.w, p.life);
   app.frameDash.push(p.dash > 0 ? 1 : 0);
@@ -114,7 +117,7 @@ function record() {
   const sim = app.sim;
   r.score = sim.score;
   r.stats = sim.runStats;
-  r.result = ctx.backend.endRun({ key: r.key, score: sim.score, x: sim.p.x, y: sim.p.y, track: sim.track });
+  r.result = ctx.backend.endRun({ key: r.key, score: sim.score, x: sim.p.x, y: sim.p.y, track: sim.track, inputs: r.inputs });
   return r.result;
 }
 

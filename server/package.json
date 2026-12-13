@@ -1,0 +1,20 @@
+{
+  "name": "bonhomme-server",
+  "private": true,
+  "description": "Bonhomme online: the shared hourly ranking (runs replayed with game/src/sim), live players and rooms. One Cloudflare Worker (partyserver).",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "partyserver": "0.5.10"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.11.3",
+    "@cloudflare/workers-types": "^5.20260815.1",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.173.1"
+  }
+}

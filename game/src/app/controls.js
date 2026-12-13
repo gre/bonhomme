@@ -17,13 +17,17 @@ import { startRun, pause, resume, toMenu, skipDeath } from './run.js';
 import { show, renderSettings, renderQualityBtn } from './screens.js';
 import { cycleQuality, qualityText } from './quality.js';
 import { writeText } from '../local/storage.js';
+import { SCARVES, myScarf, setScarf } from '../local/scarf.js';
 
 export const ECHO_KEY = 'bonhomme:echo-shown';
-const SUB_SCREENS = ['help', 'legend', 'credits'];
+const SUB_SCREENS = ['help', 'legend', 'credits', 'privacy'];
+/** Where the privacy page was opened from: back goes there. */
+let privacyFrom = 'help';
 
 function back() {
   if (app.mode === 'paused') return resume();
   if (app.mode === 'dead' && app.screen === 'dead') return toMenu();
+  if (app.screen === 'privacy') return show(privacyFrom);
   if (app.screen === 'legend' || app.screen === 'credits') return show('help');
   if (SUB_SCREENS.includes(app.screen)) return show('home');
 }
@@ -39,11 +43,39 @@ export function bindControls() {
   click('btn-play', () => startRun());
   click('btn-help', () => show('help'));
   click('btn-credits', () => show('credits'));
+  // the scarf: four colours, on my snowman, my carrots and what the others see of me
+  const scarves = SCARVES.map((s) => {
+    const b = document.createElement('button');
+    b.className = 'swatch';
+    b.style.setProperty('--c', s.color);
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-label', s.name);
+    b.title = s.name;
+    b.addEventListener('click', () => (setScarf(s.id), showScarf()));
+    $('home-scarf').append(b);
+    return b;
+  });
+  const showScarf = () => {
+    SCARVES.forEach((s, i) => scarves[i].setAttribute('aria-checked', String(s.id === myScarf())));
+    $('btn-me').style.setProperty('--scarf', SCARVES.find((s) => s.id === myScarf()).color);
+  };
+  showScarf();
+  // the mini snowman left of the title: its drawer (one drawer open at a time)
+  const drawer = (id, btn, other, otherBtn) => () => {
+    const d = $(id);
+    d.hidden = !d.hidden;
+    $(btn).setAttribute('aria-expanded', String(!d.hidden));
+    if (!d.hidden) (($(other).hidden = true), $(otherBtn).setAttribute('aria-expanded', 'false'));
+  };
+  click('btn-me', drawer('me-drawer', 'btn-me', 'home-drawer', 'btn-scores'));
+  click('btn-privacy', () => ((privacyFrom = 'help'), show('privacy')));
+  click('btn-privacy-scores', () => ((privacyFrom = 'home'), show('privacy')));
   click('btn-legend', () => show('legend'));
   click('btn-scores', () => {
     const d = $('home-drawer');
     d.hidden = !d.hidden;
     $('btn-scores').setAttribute('aria-expanded', String(!d.hidden));
+    if (!d.hidden) (($('me-drawer').hidden = true), $('btn-me').setAttribute('aria-expanded', 'false'));
   });
   click('btn-pause', () => pause());
   click('btn-resume', () => resume());
@@ -89,6 +121,7 @@ export function bindControls() {
 
   // keyboard. Escape pauses but is never preventDefault-ed (it must still leave fullscreen, an iframe…)
   addEventListener('keydown', (e) => {
+    if (e.target.closest?.('input, textarea')) return; // typing a name: keys are letters, not commands
     if (e.code.startsWith('Arrow') || ['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(e.code)) app.lastInputKind = 'keys';
     if (e.repeat) return;
     skipDeath();

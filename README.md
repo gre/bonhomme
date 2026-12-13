@@ -48,6 +48,30 @@ npx serve .
 
 Then open `/game/` on the address it prints. Opening `game/index.html` from `file://` does not work, because the game uses native ES modules.
 
+### Online, locally
+
+The online part (rooms, the ranking of the hour, runs verified by the server) is a Cloudflare Worker in `server/`. It runs on your machine with `wrangler dev`, with no Cloudflare account:
+
+```sh
+pnpm install
+pnpm dev:server   # the Worker on http://localhost:8787
+pnpm dev:game     # the game on http://localhost:4173
+```
+
+Then open `http://localhost:4173/game/index.html?online=localhost:8787`. Two browsers (or a private window) are two players. `&room=CODE` joins a private room, and `?offline` plays without the server. Without the `online` parameter, the game uses the host set in `game/src/backend/index.js` (none yet: local only). If the server can't be reached, the game plays locally.
+
+### Tests
+
+```sh
+pnpm test:sim        # the simulation: old rules still replay as recorded
+pnpm test:server     # the Worker's Durable Objects, in workerd (Vitest)
+pnpm test:protocol   # scripted players against a local wrangler dev
+pnpm test:e2e        # the browsers: same simulation in Chromium, Firefox, WebKit; the online game
+pnpm bench           # what replaying a run costs the server
+```
+
+`pnpm exec playwright install` fetches the browsers once.
+
 ## Architecture
 
 ```
@@ -57,12 +81,15 @@ game/
     sim/        pure deterministic simulation (no DOM, no three.js)
     render3d/   three.js rendering
     app/        boot, loop, screens, run
-    backend/    the local backend; an online one could implement the same interface later
+    backend/    local.js (this device), online.js (the server's), net.js, protocol.js (shared with server/)
     local/      hourly seed, scores and echo in localStorage
     audio/      music, sound effects, wind
     input/      keyboard, touch, gamepad, pockets
     ui/         icons and objects
   styles/  assets/  vendor/three/
+server/          the Worker (partyserver): Room (a relay, one per room), Hour (SQLite: tickets, replay,
+                 ranking, carrots, echo); it replays runs with game/src/sim, imported as it is
+test/            simulation, protocol and browser tests
 ```
 
 Layers: `sim/` ← `render3d/` ← `app/`. The renderer reads the simulation and never writes it; `app/` wires everything. `backend/`, `local/`, `audio/`, `input/` and `ui/` are leaves.
