@@ -71,7 +71,6 @@ async function cached(request, ctx, maxAge, make) {
   if (!res || stale) {
     const body = await make();
     res = new Response(body == null ? 'null' : JSON.stringify(body), {
-      status: body == null ? 404 : 200,
       headers: {
         'Content-Type': 'application/json',
         'Cache-Control': `public, max-age=${maxAge}`,
