@@ -27,7 +27,7 @@
 // everybody; generateChunk (sim.js) adds { rocks, rockPath } to the chunk only when there are some, so the
 // chunks of older rules, and those without rocks, are unchanged. rochers3d.js draws them into the chunk's
 // merged decor mesh (no extra draw call), render.js as plain stones (2D).
-import { W, CHUNK, ROAD_H, rngInt, hashStr, barExt, PICKUP_R, dsin, dcos } from './sim.js';
+import { W, CHUNK, ROAD_H, rngInt, hashStr, barExt, PICKUP_R, dsin, dcos, RULES_DMATH } from './sim.js';
 import { rockyAt, weightsOf, ROCK_STYLES } from './rocks.js';
 
 export const TRACK_ROCK_RULES = 45;
@@ -122,6 +122,8 @@ export function trackRocks(seed, c, opt = {}) {
   }
   // the formations, from the bottom of the chunk up
   const r = rngInt(hashStr(`rochers-piste-morceau|${seed}|${i}`));
+  // rules ≥ RULES_DMATH: t^1.5 as t × sqrt(t) (exact on every engine), Math.pow before
+  const pow15 = (opt.rules ?? 0) >= RULES_DMATH ? (t) => t * Math.sqrt(t) : (t) => t ** 1.5;
   const dom = rockyAt(seed, i, true).style || 'B';
   const w = weightsOf(c.zone?.kind || 'none');
   const styleOf = (y) => (opt.styleAt ? opt.styleAt(y) : r() < 0.85 ? dom : pickW(r, w));
@@ -144,7 +146,7 @@ export function trackRocks(seed, c, opt = {}) {
       const dy = row ? (row % 2 ? -1 : 1) * (14 + 9 * row + r() * 6) : 0;
       const k = row ? 0.55 : 1;
       for (let x = x0 + (row ? r() * 12 : 0); x < x1;) {
-        const rad = (12 + 20 * r() ** 1.5 * (0.6 + 0.4 * v)) * k;
+        const rad = (12 + 20 * pow15(r()) * (0.6 + 0.4 * v)) * k;
         x += rad * 0.8;
         put(x, y + dy + slant * (x - W / 2) + (r() - 0.5) * 12, rad);
         x += rad * 0.8 + r() * 8 * (1 - v);

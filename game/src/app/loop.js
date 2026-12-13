@@ -10,16 +10,18 @@
 // The frame loop. The world runs on the clock: its current tick is (now − epoch) / TICK_MS, and the
 // simulation is stepped until it gets there, so the cars and the cannons are where they would be for
 // anyone playing this village at this moment.
-import { DIR_X, DIR_Y, trainAt } from '../sim/sim.js';
+import { DIR_X, DIR_Y, trainAt, smoothstep } from '../sim/sim.js';
 import { audio } from '../audio/audio.js';
 import { app, ctx, inRunMode } from './state.js';
 import { $ } from './dom.js';
-import { menuSim, menuBg, bgPaint, bgMeasure, paintedScreen, paintStill, stepBot, BG_FPS } from './menu-bg.js';
+import { menuSim, menuBg, bgPaint, bgMeasure, paintedScreen, paintStill, stepCamera, camPoint, camAtStart, BG_FPS } from './menu-bg.js';
 import { stepRun, resumeCountdown } from './run.js';
 import { updateHud, renderLoot, dangerTick } from './hud.js';
 import { renderSettings, renderQualityBtn, renderClock, renderHome } from './screens.js';
 import { adaptFrame, applyPending, qualityPending } from './quality.js';
 import { echoes, worldCarrots, worldBoard, worldLines, lerpAngle } from './world-view.js';
+import { renderNetInfo } from './online-ui.js';
+import { mySkin } from '../local/scarf.js';
 
 let last = performance.now();
 let clockAt = 0;
@@ -62,6 +64,7 @@ let swapping = false;
 function tickClock(now) {
   if (now - clockAt < 1000 || swapping) return;
   clockAt = now;
+  renderNetInfo();
   if (app.mode !== 'menu') return;
   const v = ctx.backend.village();
   if (v.key === app.village?.key) return void (app.screen === 'home' && renderClock());
@@ -116,10 +119,10 @@ function sounds(sim, p) {
   audio.setWind(windLevel(sim, p));
 }
 
-/** Facing, walk cycle and footprints of our snowman (and of the menu's bot). */
-function cosmetics(p, dt, bg, now) {
+/** Facing, walk cycle and footprints of our snowman. */
+function cosmetics(p, dt, now) {
   const r = ctx.renderer;
-  if ((app.mode === 'playing' || bg === 'live') && p.dir && (p.vx || p.vy) && !p.dead) {
+  if (app.mode === 'playing' && p.dir && (p.vx || p.vy) && !p.dead) {
     app.face = lerpAngle(app.face, Math.atan2(DIR_Y[p.dir], DIR_X[p.dir]), 1 - Math.pow(0.8, dt / 16.7));
     app.walk += dt * 0.018;
     app.footAcc += dt;
@@ -131,7 +134,7 @@ function cosmetics(p, dt, bg, now) {
     }
     if (app.stepAcc > 290) {
       app.stepAcc = 0;
-      if (app.mode === 'playing') audio.play('step');
+      audio.play('step');
     }
   }
   app.squash = Math.max(0, app.squash - dt * 0.004);
@@ -139,6 +142,17 @@ function cosmetics(p, dt, bg, now) {
     app.sizzleAt = now; // he keeps sizzling on the lava
     audio.play('sizzle', 0.45);
   }
+}
+
+/** In a run, the other players fade out as I cross them (2014's curve: from 40 units + my width away, down
+ *  to 10 % when they overlap me), so that they never hide what is in front of me. */
+function crossFade(others, p) {
+  if (!inRunMode() || p.dead) return others;
+  for (const o of others) {
+    const d = Math.hypot(o.x - p.x, o.y - p.y);
+    o.alpha = 1 - 0.9 * smoothstep(40 + p.w, p.w / 2, d);
+  }
+  return others;
 }
 
 function frame(now) {
@@ -170,21 +184,22 @@ function frame(now) {
       resumeCountdown();
     }
     resumeCountdown();
-  } else if (bg === 'live') stepBot(target);
+  } else if (bg === 'live') stepCamera(target);
   else if (bg === 'still') {
-    if (app.bot?.t) menuSim(true); // the world stands still behind the menu
+    if (!camAtStart()) menuSim(true); // the world stands still behind the menu
   } else if (app.mode === 'menu' && target - app.sim.w > 600) menuSim(true);
 
   const sim = app.sim;
   const p = sim.p;
-  cosmetics(p, dt, bg, now);
+  cosmetics(p, dt, now);
   sounds(sim, p);
   r.update(dt);
   if ((app.lootN = (app.lootN || 0) + 1) % 6 === 0) renderLoot();
   ctx.pockets.render(sim, inRunMode());
   trainBell(now);
   ctx.objets.update(sim, now);
-  if (app.mode !== 'dead' || now - app.deadAt < 3000) r.follow(p, dt, false, app.mode === 'dead' && app.screen !== 'dead');
+  if (app.mode === 'menu') r.follow(camPoint(), dt);
+  else if (app.mode !== 'dead' || now - app.deadAt < 3000) r.follow(p, dt, false, app.mode === 'dead' && app.screen !== 'dead');
   // menus and pause: the build jobs of the coming pieces get more time per frame
   r.idle = app.mode === 'menu' || app.mode === 'paused';
   r.draw({
@@ -193,16 +208,19 @@ function frame(now) {
     wtime: sim.t, // the world clock: what moves in the world moves the same on every device
     serverNow: ctx.backend.now(),
     fans: ctx.backend.fans(),
-    me: {
-      face: app.face,
-      walk: app.walk,
-      skin: 'classique',
-      squash: app.squash,
-      frozen: app.mode === 'paused' || app.mode === 'resuming',
-      path: app.framePath,
-      dashPath: app.frameDash,
-    },
-    others: echoes(),
+    me:
+      app.mode === 'menu'
+        ? null
+        : {
+            face: app.face,
+            walk: app.walk,
+            skin: mySkin(),
+            squash: app.squash,
+            frozen: app.mode === 'paused' || app.mode === 'resuming',
+            path: app.framePath,
+            dashPath: app.frameDash,
+          },
+    others: [...echoes(), ...crossFade(ctx.backend.others(), p)], // in the menu too: the players of my room in their runs
     carrots: worldCarrots(),
     lines: worldLines(),
     board: worldBoard(),

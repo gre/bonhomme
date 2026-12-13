@@ -52,6 +52,7 @@ const MOVE_SPEED = 0.25; // px/ms
 const MELT = 0.0025; // life/ms once the run has started
 const CAR_DAMAGE = 100;
 const CAR_DAMAGE_FRAC = 0.55; // rules ≥ 43: proportional car damage so 2 hits = KO regardless of size
+const CAR_DAMAGE_MIN = 250; // rules ≥ CAR_KILL_RULES: a car takes at least this much: one hit kills, unless very big
 const CAR_HW = 33.6; // car hit box half width (84 * 0.8 / 2)
 const CAR_HH = 22;
 const CAR_ROOF_HW = 14; // rules ≥ 11: while jumping, only the cabin (doors and roof) hits; hood and trunk pass under
@@ -169,7 +170,23 @@ const UP_DIR = 25; // direction index of -π/2 (up the map)
 //      spring go through; from ROCK_CRUSH_LIFE of snow he crushes them (ROCK_CRUSH_COST snow each).
 //      Chunks get { rocks, rockPath } only when they have some: the others are the same as under rules 44.
 //      The practice village gets a 19th chunk, « Le biome rocheux », before its end
-export const RULES = 45;
+//  46: one simulation on every engine (RULES_DMATH, for runs replayed by the server): the size of the rocks
+//      on the field no longer uses Math.pow (r ** 1.5 → r × sqrt(r), sqrt being exact everywhere), the last
+//      call of the rules whose result could differ by a bit between V8, JavaScriptCore and SpiderMonkey.
+//      Same map otherwise (a rock may be one unit wider or narrower where the last bit rounded the other way)
+//  47: the fence closing the start area can no longer be passed with a roll (START_FLOOR_RULES): before the
+//      run, the snowman stops above the rail (his body never reaches it), as when walking. Before, a roll
+//      down took his centre onto the rail, the rail then pushed him out below it, and he was stuck there
+//  48: a car hurts more (CAR_KILL_RULES): at least CAR_DAMAGE_MIN of snow, still at least 55% of the life
+//      before the first hit. A snowman of 250 or less (about 7 hits in 10 for the attract bot) melts at the
+//      first hit; a bigger one survives it, not the next
+export const RULES = 48;
+/** Rules ≥ CAR_KILL_RULES: a car takes at least CAR_DAMAGE_MIN (see 48 above). */
+export const CAR_KILL_RULES = 48;
+/** Rules ≥ START_FLOOR_RULES: the floor of the start area keeps his body above the start rail. */
+export const START_FLOOR_RULES = 47;
+/** Rules ≥ RULES_DMATH: nothing but + − × ÷ sqrt floor round min max in the rules (see 46 above). */
+export const RULES_DMATH = 46;
 export { TRACK_ROCK_RULES };
 export const RULES_43 = 43;
 export const VILLAGE_CANNON_RULES = 44;
@@ -192,6 +209,7 @@ export const CROSS_RULES = 23;
 /** The low fence closing the start area at the bottom (rules ≥ START_GATE.rules): a rail the snowman
  *  cannot cross (upstream jeux had a gap there leading down to a practice village; not in this version). */
 export const START_GATE = { rules: 16, y: 520 };
+const START_GATE_H = 6; // the rail's thickness (a solid)
 const CAR_SPREAD = 1.7; // rules ≥ 6: distance between two cars of a row ×1.7 (holes shortened to keep the rhythm)
 const FIRE_MULT = 1.5; // rules ≥ 6: fireball damage
 const BURN_TICKS = 90; // rules ≥ 6: 1.5 s of burning after a fireball…
@@ -351,7 +369,7 @@ export function startSolids(seed, rules = RULES) {
       out.push({ kind: 'post', id: k, x, y: ts.y, w: 5, h: 5 });
   }
   // the low fence closing the start area (render3d/start-fence.js)
-  if (rules >= START_GATE.rules) out.push({ kind: 'rail', id: 3, x: W / 2, y: START_GATE.y, w: W, h: 6 });
+  if (rules >= START_GATE.rules) out.push({ kind: 'rail', id: 3, x: W / 2, y: START_GATE.y, w: W, h: START_GATE_H });
   return out;
 }
 /** The « Bienvenue à » sign over the track (rules ≥ 12; drawn by the renderers). */
@@ -826,6 +844,7 @@ export function generateChunk(seed, i, rules = RULES, noRocks = false) {
       out.barriers = [];
     }
     const tr = trackRocks(seed, out, {
+      rules,
       bobTop: () => bobTopOver(seed, i, y0, rules),
       // the barriers of the chunks next to it (a fence just past the edge: the rocks leave room to go around it)
       near: () => [i - 1, i + 1].flatMap((k) => generateChunk(seed, k, rules, true).barriers),
@@ -2269,6 +2288,8 @@ export class Sim {
     this.t = this.w * TICK_MS;
     this.chunkCache = new Map();
     this.active = new Map(); // chunk i -> ChunkWorld
+    /** The menu's camera (y): the chunks alive are around it rather than around him. Never set in a run. */
+    this.watchY = null;
     this.cars = [];
     this.own = []; // snow lost by this snowman (car hits): his own balls
     this.events = [];
@@ -2486,7 +2507,13 @@ export class Sim {
       if (p.maxProgress < 0) p.life -= dt * MELT;
       if (this.rules >= 8) {
         // rules ≥ START_GATE.rules: before the run starts, he may walk down to the fence closing the start area
-        const floor = this.rules >= START_GATE.rules && p.maxProgress >= 0 ? START_GATE.y : H - 20;
+        // (rules ≥ START_FLOOR_RULES: his body stays above the rail, START_GATE_H high, as #collidePlayer sees it)
+        const floor =
+          this.rules >= START_GATE.rules && p.maxProgress >= 0
+            ? this.rules >= START_FLOOR_RULES
+              ? START_GATE.y - START_GATE_H / 2 - p.h * 0.3 - 1
+              : START_GATE.y
+            : H - 20;
         if (p.y > floor) p.y = floor;
       } else if (p.y > p.maxProgress + MAX_MOVE_BACK) {
         p.y = p.maxProgress + MAX_MOVE_BACK;
@@ -3028,8 +3055,10 @@ export class Sim {
   }
 
   #manageChunks() {
-    const pMax = -this.p.maxProgress;
-    const pCur = this.rules >= 8 ? -this.p.y : pMax;
+    // watchY (the menu's camera only, never a run): the world is alive around that point instead of him
+    const watch = this.watchY;
+    const pMax = watch != null ? -watch : -this.p.maxProgress;
+    const pCur = watch != null ? -watch : this.rules >= 8 ? -this.p.y : pMax;
     const lo = Math.max(1, Math.floor((Math.min(pMax, pCur) - MAX_MOVE_BACK - 700) / CHUNK) + 1);
     const hi = Math.floor((Math.max(pMax, pCur) + 1000) / CHUNK) + 1;
     for (const i of [...this.active.keys()]) if (i < lo || i > hi) this.active.delete(i);
@@ -3748,13 +3777,15 @@ export class Sim {
     return this.p.stone > 0 || (this.rules >= 33 && this.p.dash > 0 && Boolean(this.shops));
   }
 
-  /** Rules ≥ 43 (Kanban #148): car hit deals >= 55% of pre-hit life (memorised across hits) so 2 hits = KO at any size. */
+  /** Rules ≥ 43 (Kanban #148): car hit deals >= 55% of pre-hit life (memorised across hits) so 2 hits = KO at any size;
+   *  rules ≥ 48: and at least CAR_DAMAGE_MIN (one hit kills most snowmen). */
   #carDamage() {
     if (this.rules < RULES_43) return CAR_DAMAGE;
     const p = this.p;
     const ref = Math.max(p.life, p.carHitRef || 0);
     p.carHitRef = ref;
-    return Math.ceil(ref * CAR_DAMAGE_FRAC);
+    const d = Math.ceil(ref * CAR_DAMAGE_FRAC);
+    return this.rules >= CAR_KILL_RULES ? Math.max(d, CAR_DAMAGE_MIN) : d;
   }
 
   /** Hit by a moving car of a road crossing (rules ≥ 23): like a car of a road, thrown along its way. */

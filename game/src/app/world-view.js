@@ -12,8 +12,10 @@
 // line of the hour's best, the in-world slate of the local hourly score and the crowd's placards.
 import { app, ctx, inRunMode } from './state.js';
 import { fmt, clockText } from './dom.js';
+import { publicShown } from './online-ui.js';
 
 const ECHO_COLOR = '#7fb2ff';
+const PUBLIC_ECHO_COLOR = '#ffb347';
 
 function lerpAngle(a, b, t) {
   let d = b - a;
@@ -25,33 +27,43 @@ export { lerpAngle };
 
 /** The echo, at our run's tick (it lived in another moment of the world: it does not see our cars). */
 export function echoes() {
-  const g = app.echo;
-  if (!g || !app.showEcho || !inRunMode()) return [];
+  if (!app.showEcho || !inRunMode()) return [];
+  const out = [];
+  const mine = ghost(app.echo, 'echo', 'My best of the hour', ECHO_COLOR);
+  if (mine) out.push(mine);
+  // online: the hour's best run, replayed by the server, when it beats mine
+  const pub = ctx.backend.publicEcho(app.run?.key);
+  const best = pub && ghost(pub, 'echo-public', `${pub.name} · best of the hour`, PUBLIC_ECHO_COLOR);
+  if (best) out.push(best);
+  return out;
+}
+
+/** A ghost on a trace { track: [x, y, life, …], every }, at our run's tick. */
+function ghost(g, id, name, color) {
+  if (!g?.track) return null;
   const t = g.track;
   const f = Math.max(0, app.sim.tick / g.every - 1); // sample i: the position after tick (i + 1) × every
   const i = Math.floor(f);
-  if ((i + 2) * 3 > t.length) return [];
+  if ((i + 2) * 3 > t.length) return null;
   const k = f - i;
   const dx = t[i * 3 + 3] - t[i * 3];
   const dy = t[i * 3 + 4] - t[i * 3 + 1];
   const moving = dx * dx + dy * dy > 0.5;
   g.face = moving ? lerpAngle(g.face ?? -Math.PI / 2, Math.atan2(dy, dx), 0.2) : (g.face ?? -Math.PI / 2);
   g.walk = (g.walk || 0) + (moving ? 0.25 : 0);
-  return [
-    {
-      id: 'echo',
-      echo: true,
-      x: t[i * 3] + dx * k,
-      y: t[i * 3 + 1] + dy * k,
-      life: t[i * 3 + 2],
-      name: 'My best of the hour',
-      color: ECHO_COLOR,
-      skin: 'classique',
-      alpha: 0.38,
-      face: g.face,
-      walk: g.walk,
-    },
-  ];
+  return {
+    id,
+    echo: true,
+    x: t[i * 3] + dx * k,
+    y: t[i * 3 + 1] + dy * k,
+    life: t[i * 3 + 2],
+    name,
+    color,
+    skin: 'classique',
+    alpha: 0.38,
+    face: g.face,
+    walk: g.walk,
+  };
 }
 
 /** The key of the village shown (the run's while a run is on, else the hour's). */
@@ -63,12 +75,22 @@ function refresh() {
   const key = shownKey();
   if (!key) return cache;
   const rev = ctx.backend.scoresRev();
-  if (cache.key === key && cache.rev === rev) return cache;
-  const runs = ctx.backend.hourRuns(key);
+  if (cache.key === key && cache.rev === rev && cache.top === (publicShown() && ctx.backend.status() === 'online')) return cache;
   const carrots = ctx.backend.carrots(key);
-  const best = runs[0];
-  const rows = runs.slice(0, 5).map((r, i) => ({ name: clockText(r.at), score: r.score, rank: i + 1, me: r === best, color: '#ff7b00' }));
-  cache = { key, rev, carrots, board: { rows, flags: [] } };
+  // public scores: the ranking of the hour (the server's) on the chalkboard; else my runs on this device
+  const want = publicShown() && ctx.backend.status() === 'online';
+  const top = want ? ctx.backend.board(key) : null;
+  let board;
+  if (top) {
+    const rows = top.slice(0, 5).map((t, i) => ({ name: t.name, score: t.score, rank: i + 1, me: t.me, color: t.me ? '#ff7b00' : '#7fb2ff' }));
+    board = { rows, flags: [], title: ['Hourly', 'ranking'] };
+  } else {
+    const runs = ctx.backend.hourRuns(key);
+    const best = runs[0];
+    const rows = runs.slice(0, 5).map((r, i) => ({ name: clockText(r.at), score: r.score, rank: i + 1, me: r === best, color: '#ff7b00' }));
+    board = { rows, flags: [] };
+  }
+  cache = { key, rev, top: want, carrots, board };
   return cache;
 }
 

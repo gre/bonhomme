@@ -52,7 +52,7 @@ export function recordRun(key, run, now = Date.now()) {
   const h = (d.hours[key] ||= { runs: [] });
   const prevHour = h.runs.reduce((m, r) => Math.max(m, r.score), 0);
   const prevAll = d.allTime || 0;
-  h.runs.push({ score: run.score, at: now, x: Math.round(run.x), y: Math.round(run.y) });
+  h.runs.push({ score: run.score, at: now, x: Math.round(run.x), y: Math.round(run.y), ...(run.skin ? { skin: run.skin } : {}) });
   while (h.runs.length > MAX_RUNS) {
     // the oldest run goes, never the best of the hour
     const best = h.runs.reduce((b, r) => (r.score > b.score ? r : b));

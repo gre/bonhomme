@@ -21,7 +21,8 @@ import { app, ctx } from './state.js';
 import { $ } from './dom.js';
 import { createRenderer } from './quality.js';
 import { setPlaying } from './hud.js';
-import { show } from './screens.js';
+import { show, renderHome, renderDead } from './screens.js';
+import { bindOnlineUI } from './online-ui.js';
 import { menuSim } from './menu-bg.js';
 import { bindControls, ECHO_KEY } from './controls.js';
 import { startLoop } from './loop.js';
@@ -63,6 +64,7 @@ function boot() {
   app.showEcho = readText(ECHO_KEY, '1') !== '0';
   app.village = ctx.backend.village();
   bindControls();
+  bindOnlineUI({ renderHome, renderDead });
   setPlaying(false);
   menuSim(true);
   show('home');

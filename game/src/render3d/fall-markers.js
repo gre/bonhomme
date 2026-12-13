@@ -8,13 +8,13 @@
  */
 
 // Fall markers in one batch (render3d.js #updateCarrots). Each marker (nose planted in a snow mound,
-// hat or scarf beside it, puddle) used to be its own group: ~7 draw calls, ~5 of them in the shadow pass,
+// hat or scarf beside it) used to be its own group: ~7 draw calls, ~5 of them in the shadow pass,
 // up to 40 on screen where the family falls again and again. Now each built marker is baked once into
 // world-space arrays, sorted by material « look », and the markers on screen are drawn as a few merged
 // meshes, one per look; those that cast a shadow still do, a few calls in the shadow pass in all. A look = a standard material without its colour, roughness,
 // metalness and emission: those go into the vertices (colour attribute, and two of our own read by a
 // small shader patch), so a hat, a scarf, a nose and a snow mound share one draw call; the knitted
-// scarves (texture) and the puddles (transparent) have theirs. Same picture otherwise: same triangles,
+// scarves (texture) have theirs. Same picture otherwise: same triangles,
 // the same values per pixel as the uniforms they replace, still receiving the scene's shadows.
 import * as THREE from '../../vendor/three/three.module.min.js';
 
@@ -63,6 +63,28 @@ function perVertexPbr(shader) {
     .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = vEmi;')
     .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRM.x;')
     .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRM.y;');
+}
+
+/** What lies flat on the snow (the scarves, below FLAT_Y) goes under the snowmen's trails: where one went
+ *  by, it is covered with the same packed snow as the ground (trails.js: the same texture, read the same way). */
+const FLAT_Y = 2.6;
+function underTrails(shader, trails) {
+  Object.assign(shader.uniforms, { uTrail: trails.uniforms.uTrail, uTrailMap: trails.uniforms.uTrailMap });
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vFallWPos;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFallWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vFallWPos;\nuniform sampler2D uTrail; uniform vec4 uTrailMap;')
+    .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      if (vFallWPos.y < ${FLAT_Y.toFixed(1)}) {
+        float tu = (vFallWPos.x - uTrailMap.x) / uTrailMap.y;
+        vec4 tr = texture2D(uTrail, vec2(tu, mod(vFallWPos.z, uTrailMap.z) / uTrailMap.z));
+        tr *= smoothstep(0.0, 0.02, tu) * (1.0 - smoothstep(0.98, 1.0, tu));
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), clamp(tr.r * 1.2 + tr.g * (1.0 - tr.r) * 0.5, 0.0, 1.0));
+      }`,
+    );
 }
 
 const nm = new THREE.Matrix3();
@@ -181,8 +203,9 @@ function withPbr(geo, c) {
  *  rebuilt at once when a marker on screen is missing from it (or none is wanted any more), otherwise
  *  at most every `lazyFrames` frames (markers coming in ahead of the view, or gone out of it). */
 export class FallBatch {
-  constructor(scene, lazyFrames = 30) {
+  constructor(scene, lazyFrames = 30, trails = null) {
     this.scene = scene;
+    this.trails = trails; // the snow trails (trails.js): drawn over what lies flat on the ground (the scarves)
     this.lazy = lazyFrames;
     this.mats = new Map(); // look key → material of the batch (shared: one program per look)
     this.meshes = [];
@@ -223,8 +246,9 @@ export class FallBatch {
         m = p.mat.clone();
         m.color.set(0xffffff);
         m.vertexColors = true;
-        m.onBeforeCompile = perVertexPbr;
-        m.customProgramCacheKey = () => 'fallbatch';
+        const trails = this.trails;
+        m.onBeforeCompile = trails ? (shader) => (perVertexPbr(shader), underTrails(shader, trails)) : perVertexPbr;
+        m.customProgramCacheKey = () => (trails ? 'fallbatch-trails' : 'fallbatch');
       } else m = p.mat;
       this.mats.set(p.key, m);
     }

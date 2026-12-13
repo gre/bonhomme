@@ -692,7 +692,7 @@ function std(color, o = {}) {
 /** `merge` (the snowmen of the run, not the previews nor the giant, which pick parts by name): the
  *  still parts are merged per material (~38 meshes → ~12; a ghost's own translucent copies are shared
  *  per source material for that). Same picture: the body moves as a whole, arms and scarf tail stay apart. */
-function buildSnowman(kit, skinId, echo = false, merge = false, lite = false) {
+function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fade = false) {
   const skin = lookOf(skinId);
   const g = kit.geo;
   const root = new THREE.Group();
@@ -712,6 +712,13 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false) {
       if (m.color) m.color.lerp(ECHO_COLOR, 0.55);
       m.emissive = new THREE.Color(0x1c3d66);
       m.emissiveIntensity = 0.6;
+    } else if (fade) {
+      // another live player: his own copy of each material, so that he can fade when we cross him
+      if (echoOf.has(m)) return echoOf.get(m);
+      const src = m;
+      m = m.clone();
+      echoOf.set(src, m);
+      m.transparent = true;
     }
     mats.push(m);
     return m;
@@ -1076,7 +1083,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false) {
     }
   }
   body.rotation.order = 'YXZ'; // yaw (facing) first, then the roll around its own side axis
-  return { root, body, arms, tail, mats: mats2, skin: skinId, echo, lite };
+  return { root, body, arms, tail, mats: mats2, skin: skinId, echo, lite, fade };
 }
 
 // ── car model (length along x, facing +x) ────────────────────────────────
@@ -2252,6 +2259,99 @@ class PointBuffer {
   }
 }
 
+/** The ways a scarf lies in the snow (marker units, the carrot's foot at the origin, a mound of radius ~7):
+ *  points of its middle line, x/z. */
+const SCARF_LIES = [
+  // dropped: a lazy S beside the mound
+  (r) => [
+    [-16, 9],
+    [-8, 11 + r() * 3],
+    [0, 8],
+    [8, 11 - r() * 3],
+    [16, 7],
+  ],
+  // curled half around the mound, one end running off
+  (r) => {
+    const pts = [];
+    const a0 = r() * 0.6;
+    for (let i = 0; i <= 6; i++) pts.push([Math.cos(a0 + i * 0.55) * 10, Math.sin(a0 + i * 0.55) * 10]);
+    const [x, z] = pts[pts.length - 1];
+    pts.push([x * 1.7, z * 1.7 + 4]);
+    return pts;
+  },
+  // the loop it was around his neck, open, its two ends crossing
+  (r) => {
+    const pts = [[-4, 18]];
+    for (let i = 0; i <= 7; i++) {
+      const a = Math.PI * 0.75 + i * 0.8;
+      pts.push([12 + Math.cos(a) * 7, 4 + Math.sin(a) * 5.5]);
+    }
+    pts.push([24 + r() * 4, 14]);
+    return pts;
+  },
+  // thrown down: crumpled, zigzag
+  (r) => [
+    [-14, -12],
+    [-6, -14 + r() * 4],
+    [-2, -8],
+    [6, -13 + r() * 3],
+    [10, -6],
+    [18, -9],
+  ],
+  // draped over the mound, across the carrot's foot
+  (r) => [
+    [-17, -6],
+    [-9, -3 + r() * 2],
+    [0, 1],
+    [9, 3 - r() * 2],
+    [16, 8],
+    [20, 4],
+  ],
+];
+/** The snow mound at the carrot's foot (buildFallMarker: a sphere scaled 7.5 × 3.2 × 6.5): its height. */
+const moundAt = (x, z) => 3.2 * Math.sqrt(Math.max(0, 1 - (x / 7.5) ** 2 - (z / 6.5) ** 2));
+
+/** His scarf spread in the snow, added to `root`: a flat knitted ribbon along one of SCARF_LIES (turned,
+ *  bent a little by `r`), fringes at both ends. The meshes whose geometry is its own are returned. */
+function groundScarf(kit, root, color, r) {
+  const mat = ((kit.groundScarves ||= {})[color] ||= std(color, {
+    roughness: 0.85,
+    ...(color === '#f2b705' ? { metalness: 0.35, roughness: 0.45, emissive: 0x4a3000, emissiveIntensity: 0.35 } : gfx('man') ? { map: G2.knitTex() } : {}),
+  }));
+  const lie = SCARF_LIES[Math.floor(r() * SCARF_LIES.length)](r);
+  const turn = r() * TAU;
+  const cs = Math.cos(turn);
+  const sn = Math.sin(turn);
+  // a little crumpled: it rises and sinks along its length
+  const raw = new THREE.CatmullRomCurve3(lie.map(([x, z]) => new THREE.Vector3(x * cs - z * sn + (r() - 0.5) * 2, 0, x * sn + z * cs + (r() - 0.5) * 2)));
+  // on top of the snow that holds the carrot, never through it (the tube is flattened ×0.35 below: its
+  // middle line goes higher by as much)
+  const pts = raw.getSpacedPoints(36).map((v, i) => v.setY(Math.max(0.9 + 0.4 * Math.sin(i * 0.9), moundAt(v.x, v.z) + 1.2) / 0.35));
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 60, 2.2, 6, false), mat);
+  tube.scale.y = 0.35; // flat: knitted wool lying down
+  tube.castShadow = true;
+  tube.receiveShadow = true;
+  tube.userData.ownGeo = true;
+  root.add(tube);
+  // fringes at both ends, along the scarf
+  for (const t of [0, 1]) {
+    const p = curve.getPointAt(t);
+    const d = curve.getTangentAt(t).multiplyScalar(t ? 1 : -1);
+    const side = new THREE.Vector3(-d.z, 0, d.x);
+    for (let i = 0; i < 4; i++) {
+      const f = new THREE.Mesh(kit.geo.box, mat);
+      const o = (i - 1.5) * 0.9;
+      f.position.set(p.x + side.x * o * 1.2 + d.x * 1.6, p.y * 0.35 - 0.3, p.z + side.z * o * 1.2 + d.z * 1.6);
+      f.rotation.y = Math.atan2(d.x, d.z);
+      f.scale.set(0.35, 0.3, 2.4);
+      f.castShadow = true;
+      root.add(f);
+    }
+  }
+  return [tube];
+}
+
 /** A fall marker (see Renderer3D#updateCarrots). Deterministic: no Math.random. Its meshes are baked
  *  into `parts` (fallbatch.js: drawn with the other markers, a few calls in all); `g` keeps the label. */
 function* buildFallMarker(kit, c, seed) {
@@ -2281,50 +2381,35 @@ function* buildFallMarker(kit, c, seed) {
   else nose.add(part(geo.cone, kit.carrot, 0, 8, 0, 3, 16, 3));
   // a little mound of snow pushed up around its foot
   root.add(part(geo.sphereLo, kit.snowSmooth, 0, 0, 0, 7.5, 3.2, 6.5));
-  // the item: the hat tipped over (if there is one) or the scarf, lying in the snow
-  const item = skin.hat && r() < 0.6 ? 'hat' : 'scarf';
-  yield;
-  const v = buildSnowman(kit, c.skin || 'classique');
-  const keep = v.body.children.filter((o) => o.userData.part === item);
-  if (keep.length) {
-    const piece = new THREE.Group();
-    const inner = new THREE.Group();
-    for (const o of keep) inner.add(o);
-    piece.add(inner);
-    const a = r() * TAU;
-    const d = 12 + r() * 4;
-    if (item === 'hat') {
+  // his scarf, always, spread at the carrot's foot: its shape from where he fell (the same carrot, the same
+  // scarf, on every device and every visit)
+  const own = groundScarf(kit, root, skin.scarf, rngInt(hashStr(`scarf|${Math.round(c.x)}|${Math.round(c.y)}`)));
+  // and the hat tipped over beside it, when the look has one
+  if (skin.hat) {
+    yield;
+    const v = buildSnowman(kit, c.skin || 'classique');
+    const keep = v.body.children.filter((o) => o.userData.part === 'hat');
+    if (keep.length) {
+      const piece = new THREE.Group();
+      const inner = new THREE.Group();
+      for (const o of keep) inner.add(o);
+      piece.add(inner);
+      const a = r() * TAU;
+      const d = 12 + r() * 4;
       inner.position.y = -2.28; // hat centre at the origin
       piece.rotation.set(0, r() * TAU, (r() < 0.5 ? -1 : 1) * (1.2 + r() * 0.35)); // on its side
       piece.position.set(Math.cos(a) * d, R * 0.45, Math.sin(a) * d);
-    } else {
-      inner.position.y = -1.62; // the scarf ring, lying flat, a bit crumpled
-      piece.rotation.set((r() - 0.5) * 0.4, r() * TAU, (r() - 0.5) * 0.4);
-      piece.position.set(Math.cos(a) * d, R * 0.12, Math.sin(a) * d);
+      piece.scale.setScalar(R);
+      root.add(piece);
     }
-    piece.scale.setScalar(R);
-    root.add(piece);
   }
   yield;
   yield* G2.mergeStaticSteps(root);
+  for (const m of own) if (!m.parent) m.geometry.dispose(); // merged into another: its own geometry goes
   yield;
-  const puddle = new THREE.Mesh(
-    geo.disc,
-    (kit.fallPuddle ||= new THREE.MeshStandardMaterial({
-      color: '#9cc6ea',
-      roughness: 0.1,
-      metalness: 0.2,
-      transparent: true,
-      opacity: 0.5,
-      depthWrite: false,
-    })),
-  );
-  puddle.scale.set(16, 1, 12);
-  puddle.position.y = 0.3;
-  puddle.scale.set(22, 1, 17);
   const label = makeLabel(11);
   label.position.y = 32;
-  g.add(puddle, label);
+  g.add(label);
   yield;
   const parts = bakeMarker(g);
   return { g, label, parts };
@@ -2609,8 +2694,8 @@ export class Renderer3D {
   }
 
   /** Draw today's top 5 on the chalkboard (only when it changes). */
-  #setScoreboard(rows) {
-    const key = JSON.stringify(rows.map((r) => [r.name, r.score, r.me ? 1 : 0, r.color]));
+  #setScoreboard(rows, title = ['Local hourly', 'score']) {
+    const key = JSON.stringify([title, rows.map((r) => [r.name, r.score, r.me ? 1 : 0, r.color])]);
     if (this.scoreboard.key === key) return;
     this.scoreboard.key = key;
     const Wc = 512;
@@ -2634,10 +2719,10 @@ export class Renderer3D {
     ctx.textAlign = 'center';
     let size = 50;
     ctx.font = `800 ${size}px ${FONT}`;
-    ctx.fillText('Local hourly', Wc / 2, 54);
+    ctx.fillText(title[0], Wc / 2, 54);
     ctx.font = `700 36px ${FONT}`;
     ctx.fillStyle = '#f4f1e4';
-    ctx.fillText('score', Wc / 2, 100);
+    ctx.fillText(title[1], Wc / 2, 100);
     ctx.strokeStyle = 'rgba(244,241,228,0.55)';
     ctx.lineWidth = 4;
     ctx.lineCap = 'round';
@@ -2727,7 +2812,7 @@ export class Renderer3D {
     const k = solid ? 0.62 : portrait ? 0.6 : 1;
     sb.root.scale.set(k, k, k);
     sb.blob.visible = this.blobs;
-    this.#setScoreboard(board.rows);
+    this.#setScoreboard(board.rows, board.title);
     this.boardSpot = { x0: x - 130 * k, x1: x + 130 * k, z0: z - 190 * k, z1: z + 60 };
   }
 
@@ -5453,7 +5538,7 @@ export class Renderer3D {
 
   /** The fall markers' batch (fallbatch.js). */
   #falls() {
-    return (this.fallBatch ||= new FallBatch(this.scene));
+    return (this.fallBatch ||= new FallBatch(this.scene, 30, this.trails));
   }
   /** Where someone fell today: their nose (carrot, chili, cork, golden carrot) planted tip up in a
    *  little snow mound, and their hat tipped over or their scarf lying beside it. Angles, item and
@@ -5491,6 +5576,7 @@ export class Renderer3D {
       if (!v.g.parent) this.scene.add(v.g); // its label
       v.label.visible = Boolean(c.named);
       if (c.named) setLabel(v.label, `${c.name} · ${c.score} m`, c.color, undefined, 34);
+      v.label.material.opacity = 1;
     }
     for (const [key, v] of this.carrotViews) {
       if (want.has(key)) continue;
@@ -5500,10 +5586,11 @@ export class Renderer3D {
     this.#falls().sync(batch, this.jobs, zTop);
   }
 
-  #snowman(id, skin, echo) {
+  #snowman(id, skin, echo, fade = false) {
     let v = this.men.get(id);
     const lite = echo && Boolean(this.q.liteEchoes); // low: echoes in 2 draw calls (buildSnowman)
-    if (v && (v.skin !== skin || v.echo !== echo || Boolean(v.lite) !== lite)) {
+    fade = fade && !echo;
+    if (v && (v.skin !== skin || v.echo !== echo || Boolean(v.lite) !== lite || Boolean(v.fade) !== fade)) {
       this.#poolMan(v);
       this.men.delete(id);
       v = null;
@@ -5511,7 +5598,7 @@ export class Renderer3D {
     // a snowman of the same look put aside (a ghost of the last run, the menu's bot): no rebuild
     // (buildSnowman is ~25 ms for a few ghosts on the Mali tablet, at every run start)
     if (!v) {
-      const key = `${skin}|${Boolean(echo)}|${lite}`;
+      const key = `${skin}|${Boolean(echo)}|${lite}|${fade}`;
       v = this.manPool?.get(key)?.pop();
       if (v) {
         v.root.visible = true;
@@ -5519,8 +5606,8 @@ export class Renderer3D {
       }
     }
     if (!v) {
-      v = buildSnowman(this.kit, skin, echo, true, lite);
-      v.poolKey = `${skin}|${Boolean(echo)}|${lite}`;
+      v = buildSnowman(this.kit, skin, echo, true, lite, fade);
+      v.poolKey = `${skin}|${Boolean(echo)}|${lite}|${fade}`;
       v.label = makeLabel(13);
       v.puddle = new THREE.Mesh(
         this.kit.geo.disc,
@@ -5558,6 +5645,12 @@ export class Renderer3D {
       v.contact.position.set(0, 0.34, 0);
     }
     if (v.echo) for (const m of v.mats) m.opacity = ECHO_ALPHA * alpha;
+    else if (v.fade) {
+      // a live player fades out as we cross him (as in 2014); opaque again, he writes depth again
+      for (const m of v.mats) ((m.opacity = alpha), (m.depthWrite = alpha > 0.97));
+      v.blob.visible &&= alpha > 0.5;
+      if (v.contact) v.contact.visible = alpha > 0.5;
+    }
     return R;
   }
 
@@ -5762,8 +5855,8 @@ export class Renderer3D {
       // live players: their events (car, train, jump, death, sled…) with the same effects as ours (client/live.js)
       if (o.events) this.onEvents(o.events, sim, { other: true, id: o.trail?.id || o.id, r: w * 0.25 });
       if (o.hidden) continue; // just died: his death animation stands in for him
-      const v = this.#snowman(o.id, o.skin || 'classique', Boolean(o.echo));
-      const R = this.#placeMan(v, { x: o.x, y: o.y, w, face: o.face, walk: o.walk, alpha: o.echo ? 1 : 0.92 });
+      const v = this.#snowman(o.id, o.skin || 'classique', Boolean(o.echo), !o.echo);
+      const R = this.#placeMan(v, { x: o.x, y: o.y, w, face: o.face, walk: o.walk, alpha: o.echo ? 1 : (o.alpha ?? 1) });
       if (o.roll >= 0) this.#rollPose(v, R, o.roll, sim.rules);
       else v.body.rotation.x = 0;
       const riding = Boolean(o.sled) && !o.echo;
@@ -5810,6 +5903,7 @@ export class Renderer3D {
       v.label.visible = true;
       setLabel(v.label, o.name, o.color, o.echo ? 'rgba(40,80,140,0.55)' : undefined, 40);
       v.label.position.set(o.x, R * 2.9 + 6 + (v.root.position.y || 0), o.y);
+      v.label.material.opacity = o.echo ? 1 : (o.alpha ?? 1); // his name fades with him
       // Live players dig the snow too, but lighter than us (ours stays the most visible); echoes
       // (other moments of the world) leave none. Not in the air; one trail per run (o.trail.id).
       if (o.trail && !o.echo) {

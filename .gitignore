@@ -1,3 +1,7 @@
 node_modules/
 .DS_Store
 PLAN.md
+test-results/
+playwright-report/
+server/.wrangler/
+.wrangler/

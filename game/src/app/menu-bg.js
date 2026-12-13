@@ -8,34 +8,42 @@
  */
 
 // The world behind the menus: the village of the hour at the current world tick.
-// 'live': a bot snowman runs the course by itself (sim/attract.js), drawn at 30 fps, and on high quality
+// 'live': the camera climbs the village slowly, from the start up to the best distance of the hour (none
+// yet: the first 500 m), then starts again from the bottom; the world is alive around it (cars, cannons)
+// and the players of my room in their runs go by (backend.others()). Drawn at 30 fps, and on high quality
 // under a live painting (render3d « huile » look, moment 'menu'). 'still': the start line, world frozen,
 // drawn at 10 fps (weak GPUs that start in « low », devices too slow for the live one). Too slow (under
 // ~26 fps over 4 s): the painting goes, then the level goes down (auto only), then the background
-// stands still. Back from a hidden tab, the bot starts a new run instead of catching up.
-import { Sim } from '../sim/sim.js';
-import { newBot, botInput } from '../sim/attract.js';
+// stands still. Back from a hidden tab, the world catches up (a new one when far behind).
+import { Sim, PAUSE } from '../sim/sim.js';
 import { defaultQuality } from '../render3d/renderer.js';
 import { app, ctx } from './state.js';
 import { manualLevel, highish, stepDown } from './quality.js';
 
 export const BG_FPS = { live: 30, still: 10 };
-const BOT_RUN_MS = 75_000; // a new run after this long (or 2.5 s after he melts)
+/** The camera's way: from START_Y (the start line) up, CAM_SPEED world units a second (10 units = 1 m). */
+const START_Y = 330;
+const CAM_SPEED = 90;
+const NO_BEST_M = 500; // no best this hour: the first 500 m
+const VEIL_MS = 450; // the snowy veil while the camera goes back down (as at a new village)
 const bg = { sum: 0, n: 0, noPaint: false, still: false };
 
 /** The menu's world: rebuilt when forced, at a new hour, or when it fell far behind the world clock. */
 export function menuSim(force = false) {
+  // force: true (a new world, the camera at the start), or { cam: false }
   const v = app.village;
   if (!v) return;
   const w = Math.floor(ctx.backend.worldTick(v.epoch));
   if (force || !app.sim || app.sim.seed !== v.seed || Math.abs(w - app.sim.w) > 600 || app.mode !== 'menu') {
+    // the same village, the menu going on (a world fallen behind the clock): the camera stays where it is
+    const keep = app.mode === 'menu' && app.sim?.seed === v.seed && app.cam && (force === false || force?.cam === false);
     app.sim = new Sim(v.seed, { startTick: w });
     app.epoch = v.epoch;
-    app.bot = newBot(w);
-    app.botAt = performance.now();
+    if (!keep) app.cam = { y: START_Y, at: performance.now(), back: false };
+    app.sim.watchY = app.cam.y;
     app.face = -Math.PI / 2;
     ctx.renderer.clearFx?.();
-    ctx.renderer.follow(app.sim.p, 16, true);
+    ctx.renderer.follow(camPoint(), 16, true);
   }
 }
 
@@ -69,16 +77,51 @@ export function bgMeasure(ms, kind) {
   return false;
 }
 
-/** The bot's ticks of this frame (a few at most: far behind = a new run). */
-export function stepBot(target) {
+/** The camera at the start line (the 'still' background stays there). */
+export const camAtStart = () => !app.cam || app.cam.y === START_Y;
+
+/** What the renderer follows in the menu: a point on the camera's way (not a snowman). */
+export function camPoint() {
+  const y = app.cam?.y ?? START_Y;
+  return { x: 160, y, h: 40, maxProgress: y, vx: 0, vy: 0 };
+}
+
+/** The best distance of the hour (m) the camera climbs to: the ranking's when public scores, else mine. */
+function camTop() {
+  const key = app.village?.key;
+  if (!key) return NO_BEST_M;
+  const top = ctx.backend.enabled && ctx.backend.status() === 'online' ? ctx.backend.board(key)?.[0]?.score || 0 : 0;
+  const best = Math.max(top, ctx.backend.hourBest(key));
+  return best >= 50 ? best : NO_BEST_M;
+}
+
+/** The menu's ticks of this frame (the world, nobody playing) and the camera's climb. */
+export function stepCamera(target) {
   const sim = app.sim;
-  const now = performance.now();
-  if (target - sim.w > 90 || (sim.p.dead && now - (app.bot.deadAt ||= now) > 2500) || now - app.botAt > BOT_RUN_MS) return menuSim(true);
+  // far behind (a hidden tab, a slow device): a new world at the clock's tick, the camera where it was
+  if (target - sim.w > 90) return menuSim({ cam: false });
   let n = 0;
-  while (sim.w < target && n++ < 8) {
-    sim.step(botInput(sim, app.bot));
-    const p = sim.p;
-    app.framePath.push(p.x, p.y, p.w, p.life);
-    app.frameDash.push(p.dash > 0 ? 1 : 0);
-  }
+  while (sim.w < target && n++ < 30) sim.step(PAUSE); // he stands frozen at the start (not drawn)
+  const cam = app.cam;
+  if (cam.back) return;
+  // on the clock, not per frame: as fast on a slow device (a big step is a jump, not a slower climb)
+  const now = performance.now();
+  cam.y -= (CAM_SPEED * Math.min(1000, now - (cam.last ?? now))) / 1000;
+  cam.last = now;
+  sim.watchY = cam.y;
+  if (-cam.y / 10 < camTop()) return;
+  // at the top: back to the start under the veil
+  cam.back = true;
+  document.body.classList.add('village-swap');
+  setTimeout(() => {
+    if (app.mode === 'menu' && app.cam === cam) {
+      cam.y = START_Y;
+      cam.last = performance.now();
+      sim.watchY = START_Y;
+      ctx.renderer.clearFx?.();
+      ctx.renderer.follow(camPoint(), 16, true);
+    }
+    cam.back = false;
+    requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('village-swap')));
+  }, VEIL_MS);
 }

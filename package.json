@@ -5,9 +5,23 @@
   "license": "GPL-3.0-or-later",
   "scripts": {
     "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check"
+    "fmt:check": "oxfmt --check",
+    "test": "pnpm test:sim && pnpm test:server && pnpm test:protocol && pnpm test:e2e",
+    "test:sim": "node --test \"test/*.test.js\"",
+    "test:server": "pnpm -C server test",
+    "test:e2e": "playwright test",
+    "dev:server": "pnpm -C server dev",
+    "dev:game": "serve -l 4173 --no-clipboard .",
+    "test:protocol": "node --test --test-concurrency=1 \"test/protocol/*.test.js\"",
+    "bench": "node server/test/bench.js",
+    "fixtures": "node server/test/make-fixtures.js"
   },
   "devDependencies": {
-    "oxfmt": "0.82.0"
-  }
+    "oxfmt": "0.82.0",
+    "playwright": "1.66.0",
+    "@playwright/test": "1.66.0",
+    "ws": "^8.18.0",
+    "serve": "^14.2.4"
+  },
+  "type": "module"
 }

@@ -1,0 +1,145 @@
+// The protocol tests' world: a local Worker (wrangler dev, workerd) and scripted WebSocket clients.
+import { spawn } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import WebSocket from 'ws';
+import { RULES, TICK_MS, Sim, encodeRle } from '../../game/src/sim/sim.js';
+import { newBot, botInput } from '../../game/src/sim/attract.js';
+import { villageAt, hourKey } from '../../game/src/local/hourly.js';
+
+export const ORIGIN = 'http://localhost:3000';
+const SERVER_DIR = new URL('../../server/', import.meta.url).pathname;
+
+/** wrangler dev on `port`, ready to answer; stop() kills it. */
+export async function startWorker(port = 8791) {
+  const proc = spawn(
+    'pnpm',
+    ['exec', 'wrangler', 'dev', '--port', String(port), '--var', 'TEST:1', '--persist-to', `/tmp/bonhomme-proto-${port}-${Date.now()}`],
+    {
+      cwd: SERVER_DIR,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
+    },
+  );
+  let log = '';
+  proc.stdout.on('data', (d) => (log += d));
+  proc.stderr.on('data', (d) => (log += d));
+  const base = `http://localhost:${port}`;
+  for (let i = 0; i < 120; i++) {
+    try {
+      const r = await fetch(`${base}/api/time`);
+      if (r.ok) break;
+    } catch {}
+    if (i === 119) throw new Error(`wrangler dev did not start:\n${log}`);
+    await sleep(500);
+  }
+  return {
+    base,
+    host: `localhost:${port}`,
+    stop() {
+      try {
+        process.kill(-proc.pid, 'SIGTERM');
+      } catch {}
+    },
+  };
+}
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const newPid = () => randomBytes(16).toString('hex');
+
+export async function getJSON(url) {
+  const r = await fetch(url, { headers: { Origin: ORIGIN } });
+  return r.json();
+}
+
+/** The room to join for the current hour (or a private one). */
+export async function join(w, code) {
+  const q = new URLSearchParams({ key: hourKey(Date.now()) });
+  if (code) q.set('code', code);
+  return (await getJSON(`${w.base}/api/join?${q}`)).room;
+}
+
+/** A scripted player: every message received is kept; next() waits for one. */
+export class Client {
+  constructor(w, room, { pid = newPid(), name = 'TESTER', rules = RULES, origin = ORIGIN, skin = 'classique' } = {}) {
+    this.pid = pid;
+    this.msgs = [];
+    this.waiters = [];
+    this.closed = null;
+    const q = new URLSearchParams({ pid, name, skin, rules: String(rules), build: 'test' });
+    this.ws = new WebSocket(`ws://${w.host}/parties/room/${room}?${q}`, { headers: origin ? { Origin: origin } : {} });
+    this.ready = new Promise((res, rej) => {
+      this.ws.on('open', res);
+      this.ws.on('error', rej);
+      this.ws.on('unexpected-response', (req, r) => rej(new Error(`HTTP ${r.statusCode}`)));
+    });
+    this.ws.on('message', (d) => {
+      const m = JSON.parse(String(d));
+      this.msgs.push(m);
+      for (const w of [...this.waiters]) if (w.pred(m)) (this.waiters.splice(this.waiters.indexOf(w), 1), w.res(m));
+    });
+    this.ws.on('close', (code) => {
+      this.closed = code;
+      for (const w of [...this.waiters]) if (w.closeOk) w.res(['closed', code]);
+    });
+  }
+  send(m) {
+    this.ws.send(JSON.stringify(m));
+  }
+  /** The first message (already received or to come) matching `type` and `pred`. */
+  next(type, pred = () => true, timeout = 10_000) {
+    const ok = (m) => m[0] === type && pred(m);
+    const i = this.msgs.findIndex(ok);
+    if (i >= 0) return Promise.resolve(this.msgs.splice(i, 1)[0]);
+    return new Promise((res, rej) => {
+      const w = { pred: ok, res: (m) => (clearTimeout(t), this.msgs.splice(this.msgs.indexOf(m), 1), res(m)) };
+      const t = setTimeout(() => (this.waiters.splice(this.waiters.indexOf(w), 1), rej(new Error(`no ${type} within ${timeout} ms`))), timeout);
+      this.waiters.push(w);
+    });
+  }
+  /** Waits for the socket to close; its code. */
+  async closedWith(timeout = 10_000) {
+    const t0 = Date.now();
+    while (this.closed == null && Date.now() - t0 < timeout) await sleep(20);
+    return this.closed;
+  }
+  close() {
+    this.ws.close();
+  }
+}
+
+/**
+ * A run of `ticks` ticks played by the bot on the current village, in real time: ['s'] at its start, ['p']
+ * every 16 ticks as the world clock goes, ['e'] at its end (alive: he goes back to the menu).
+ * @returns {{ runId, startTick, score, x, y, ticks, rle }}
+ */
+export async function playRun(c, ticks, { sendP = true, cheat = 0, at = Date.now } = {}) {
+  const v = villageAt(at());
+  const runId = randomUUID();
+  const startTick = Math.floor((at() - v.epoch) / TICK_MS) + 6;
+  c.send(['s', runId, startTick]);
+  const sim = new Sim(v.seed, { startTick });
+  const bot = newBot(3);
+  const inputs = [];
+  let samples = [];
+  let tick0 = 0;
+  while (sim.tick < ticks && !sim.p.dead) {
+    const target = Math.floor((at() - v.epoch) / TICK_MS) - startTick;
+    while (sim.tick < Math.min(ticks, target) && !sim.p.dead) {
+      const d = botInput(sim, bot);
+      inputs.push(d);
+      sim.step(d);
+      if (sim.tick % 4 === 0) {
+        if (!samples.length) tick0 = sim.tick;
+        samples.push(Math.round(sim.p.x), Math.round(sim.p.y), Math.round(sim.p.life), 0);
+        if (samples.length === 16) {
+          if (sendP) c.send(['p', tick0, ...samples]);
+          samples = [];
+        }
+      }
+    }
+    await sleep(15);
+  }
+  const run = { runId, startTick, score: sim.score + cheat, x: Math.round(sim.p.x), y: Math.round(sim.p.y), ticks: sim.tick, rle: encodeRle(inputs) };
+  c.send(['e', runId, run.score, run.x, run.y, run.ticks, run.rle]);
+  return run;
+}

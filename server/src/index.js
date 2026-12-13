@@ -1,0 +1,135 @@
+/*
+ * Bonhomme: a snowman runner. https://github.com/gre/bonhomme
+ * Copyright (C) 2014-2026 @greweb
+ *
+ * This program is free software: you can redistribute it and/or modify it under the terms of the
+ * GNU General Public License as published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version. See LICENSE.
+ */
+
+// The Worker: no state. CORS, the read routes /api/* (with a short HTTP cache, to spare requests to the
+// Durable Objects) and the rooms' WebSockets (/parties/room/<name>, routed by partyserver).
+import { routePartykitRequest } from 'partyserver';
+import { stub } from './stub.js';
+import { hourKey, hourStart } from '../../game/src/local/hourly.js';
+import { parseRoom, CODE_RE, KEEP_MS } from '../../game/src/backend/protocol.js';
+
+export { Room } from './room.js';
+export { Hour } from './hour.js';
+
+const HOUR_MS = 3_600_000;
+
+/** Origins allowed: the game on GitHub Pages, on xmasxp.com, its previews on Netlify (preprod:
+ * https://<deploy>--xmasxp2026.netlify.app) and any local server (this machine or the local network's: a phone
+ * on the same wifi). */
+export function allowedOrigin(origin) {
+  if (!origin) return false;
+  return (
+    origin === 'https://gre.github.io' ||
+    origin === 'https://xmasxp.com' ||
+    /^https:\/\/[a-z0-9-]+--xmasxp2026\.netlify\.app$/.test(origin) ||
+    /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d{1,5})?$/.test(origin)
+  );
+}
+
+function cors(origin) {
+  const h = { Vary: 'Origin' };
+  if (allowedOrigin(origin))
+    Object.assign(h, { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Max-Age': '86400' });
+  return h;
+}
+
+const json = (body, origin, { status = 200, maxAge = 0 } = {}) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': maxAge ? `public, max-age=${maxAge}` : 'no-store', ...cors(origin) },
+  });
+
+/** An hour key the server answers for: a real hour, from 48 h ago to the next one. */
+function knownKey(key, now) {
+  if (!/^\d{10}$/.test(key)) return false;
+  const s = hourStart(key);
+  return Number.isFinite(s) && hourKey(s) === key && s <= now + HOUR_MS && s + HOUR_MS + KEEP_MS > now;
+}
+/** An hour one can join now (the current one, or the next / previous one for a clock a little off). */
+const joinableKey = (key, now) => knownKey(key, now) && Math.abs(hourStart(key) - hourStart(hourKey(now))) <= HOUR_MS;
+
+/** The version a cached body answers `?v=` with: a ranking's rev, an echo's score. */
+const versionOf = (b) => (b ? (b.rev ?? b.score ?? 0) : 0);
+
+/** A cached read: the Worker answers from the cache for `maxAge` seconds. */
+async function cached(request, ctx, maxAge, make) {
+  const cache = caches.default;
+  const url = new URL(request.url);
+  // ?v=<n>: the client knows of a newer version (the room said the ranking changed: its rev; a new record:
+  // its score). An older cached copy is read again from the Hour, but at most once a second: a made-up `v`
+  // cannot send every request to the Durable Object.
+  const v = Number(url.searchParams.get('v'));
+  const keyReq = new Request(url.origin + url.pathname, { method: 'GET' });
+  let res = await cache.match(keyReq);
+  const stale = res && v > Number(res.headers.get('X-V') || 0) && Date.now() - Number(res.headers.get('X-At') || 0) > 1000;
+  if (!res || stale) {
+    const body = await make();
+    res = new Response(body == null ? 'null' : JSON.stringify(body), {
+      status: body == null ? 404 : 200,
+      headers: {
+        'Content-Type': 'application/json',
+        'Cache-Control': `public, max-age=${maxAge}`,
+        'X-V': String(versionOf(body)),
+        'X-At': String(Date.now()),
+      },
+    });
+    ctx.waitUntil(cache.put(keyReq, res.clone()));
+  }
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(cors(request.headers.get('Origin')))) out.headers.set(k, v);
+  return out;
+}
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const origin = request.headers.get('Origin');
+    const now = Date.now();
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(origin) });
+
+    if (url.pathname.startsWith('/parties/')) {
+      return (
+        (await routePartykitRequest(request, env, {
+          onBeforeConnect: (req, { party, name }) => {
+            if (party !== 'room' || !parseRoom(name)) return new Response('Not found', { status: 404 });
+            if (!allowedOrigin(req.headers.get('Origin'))) return new Response('Forbidden', { status: 403 });
+          },
+          // the rooms take nothing but WebSockets
+          onBeforeRequest: () => new Response('Not found', { status: 404 }),
+        })) || new Response('Not found', { status: 404 })
+      );
+    }
+    if (request.method !== 'GET' && !(env.BENCH === '1' && url.pathname === '/api/bench')) return json({ error: 'method' }, origin, { status: 405 });
+
+    if (url.pathname === '/api/time') return json({ now }, origin);
+
+    if (url.pathname === '/api/join') {
+      const key = url.searchParams.get('key') || '';
+      const code = url.searchParams.get('code');
+      if (!joinableKey(key, now) || (code && !CODE_RE.test(code))) return json({ error: 'key' }, origin, { status: 400 });
+      const room = await stub(env.Hour, key).join(code || null);
+      return json({ room }, origin);
+    }
+
+    const m = /^\/api\/hour\/(\d{10})(\/echo)?$/.exec(url.pathname);
+    if (m) {
+      const [, key, echo] = m;
+      if (!knownKey(key, now)) return json({ error: 'key' }, origin, { status: 404 });
+      const hour = () => stub(env.Hour, key);
+      if (echo) return cached(request, ctx, 30, async () => (await hour()).echo());
+      return cached(request, ctx, 5, async () => (await hour()).snapshot());
+    }
+
+    if (url.pathname === '/api/bench' && env.BENCH === '1' && request.method === 'POST') {
+      const f = await request.json();
+      return json(await stub(env.Hour, 'bench').bench(f), origin);
+    }
+    return json({ error: 'not found' }, origin, { status: 404 });
+  },
+};

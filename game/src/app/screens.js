@@ -16,8 +16,9 @@ import { icon } from '../ui/icons.js';
 import { app, ctx } from './state.js';
 import { $, esc, fmt, clockText } from './dom.js';
 import { manualLevel, qualityText } from './quality.js';
+import { renderHomeScores, renderDeadOnline } from './online-ui.js';
 
-const SCREENS = ['home', 'help', 'legend', 'credits', 'pause', 'dead'];
+const SCREENS = ['home', 'help', 'legend', 'credits', 'privacy', 'pause', 'dead'];
 
 export function show(name) {
   app.screen = name;
@@ -41,14 +42,8 @@ export function renderHome() {
   const v = app.village;
   if (!v) return;
   for (const e of document.querySelectorAll('.js-village')) e.textContent = v.name;
-  // the « Scores » drawer: my runs of the hour on this device (top 5) and the all-time best
-  const runs = ctx.backend.hourRuns(v.key);
-  $('home-scores').innerHTML = runs.length
-    ? runs
-        .slice(0, 5)
-        .map((r, i) => runRow(r, i, false))
-        .join('')
-    : '<li class="empty">No run yet this hour · your turn!</li>';
+  // the « Scores » drawer: my runs of the hour on this device, or the ranking of the hour (public)
+  renderHomeScores(v);
   const all = ctx.backend.allTimeBest();
   $('home-alltime').innerHTML = all > 0 ? `${icon('star', { size: 16 })}<span>All-time best on this device</span><b>${fmt(all)} m</b>` : '';
   renderClock();
@@ -83,12 +78,13 @@ export function renderDead() {
   if (res?.newAllTime) badges.push(`<span class="badge gold">${icon('star', { size: 16 })}New all-time best!</span>`);
   else if (res?.newHourBest) badges.push(`<span class="badge gold">${icon('trophy', { size: 16 })}Best of the hour!</span>`);
   $('dead-badges').innerHTML = badges.join('');
-  // the local hourly score of this run's village, this run highlighted
-  const runs = r ? ctx.backend.hourRuns(r.key) : [];
+  // online: the verdict, my name, the ranking of the hour; else the local hourly score of this run's village
+  const shared = renderDeadOnline(r);
+  const runs = r && !shared ? ctx.backend.hourRuns(r.key) : [];
   const mine = res?.at ? runs.findIndex((x) => x.at === res.at) : -1;
   const rows = runs.slice(0, 5).map((x, i) => runRow(x, i, i === mine));
   if (mine >= 5) rows.push('<li class="gap" aria-hidden="true">…</li>', runRow(runs[mine], mine, true));
-  $('dead-list').innerHTML = rows.join('');
+  if (!shared) $('dead-list').innerHTML = rows.join('');
   $('dead-rank').textContent = r?.village?.name || '';
   const st = r?.stats;
   const it = (ic, txt, label) => `<span class="stat" title="${label}">${icon(ic, { size: 15, label })}${txt}</span>`;

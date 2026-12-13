@@ -10,14 +10,29 @@
 // The only place that knows where the world and the scores come from. The app and the renderer get the
 // backend from here at boot and never import an implementation directly.
 //
-// Interface (see local.js):
+// Interface (see local.js; online.js adds what is shared):
 //   now(), worldTick(epoch), village(ms) → { key, seed, name, start, end, epoch }
 //   startRun(village) → { mode, key, seed, epoch, startTick, rules }
-//   endRun({ key, score, x, y, track }) → { at, hourBest, allTime, newHourBest, newAllTime }
+//   onTick(sim, input) after each step of my run
+//   endRun({ key, score, x, y, track, inputs }) → { at, hourBest, allTime, newHourBest, newAllTime }
 //   hourRuns(key), hourBest(key), allTimeBest(), scoresRev(), echo(key), carrots(key), fans(ms), others()
+//   publicEcho(key), board(key), room(), setRoom(code), name(), setName(name), needName(), skipName(), kind
 //
-// This version is local only. A multiplayer version would add an online backend here (the upstream
-// jeux server protocol: runs verified by the server, shared ranking, live players, races).
+// Online when ONLINE_HOST is set (or the page is opened with ?online=<host>, e.g. ?online=localhost:8787,
+// on a plain http page only: on a real site, a link with ?online=evil.com would hand the player's secret id to
+// another server), unless the page is opened with ?offline. ?room=CODE joins a private room.
 import { createLocalBackend } from './local.js';
+import { createOnlineBackend } from './online.js';
 
-export const createBackend = () => createLocalBackend();
+/** The server of the online version ('' = local only). Set once the Worker is deployed (spec, milestone 6). */
+export const ONLINE_HOST = '';
+
+export function createBackend(
+  search = typeof location === 'object' ? location.search : '',
+  protocol = typeof location === 'object' ? location.protocol : 'http:',
+) {
+  const q = new URLSearchParams(search);
+  const host = (protocol === 'http:' && q.get('online')) || ONLINE_HOST;
+  if (!host || q.has('offline') || !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) return createLocalBackend();
+  return createOnlineBackend(host.toLowerCase(), { code: (q.get('room') || '').toUpperCase() || null });
+}
