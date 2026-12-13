@@ -75,7 +75,7 @@ export function parseRoom(name) {
   return m ? { key: m[1], shard: m[2] != null ? +m[2] : null, code: m[3] || null } : null;
 }
 
-/** Names: 3 to 12 characters among A-Z, 0-9 and the space, in capitals (as the crowd's placards). */
+/** Names: 1 to 12 characters among A-Z, 0-9 and the space, in capitals (as the crowd's placards). */
 export const DEFAULT_NAME = 'BONHOMME';
 export function cleanName(s) {
   return String(s ?? '')
@@ -88,4 +88,4 @@ export function cleanName(s) {
     .slice(0, 12)
     .trim();
 }
-export const nameShape = (s) => /^[A-Z0-9 ]{3,12}$/.test(s) && s === s.trim();
+export const nameShape = (s) => /^[A-Z0-9 ]{1,12}$/.test(s) && s === s.trim();

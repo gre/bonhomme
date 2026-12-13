@@ -6,7 +6,9 @@ test('names: cleaned, in capitals, accents folded', () => {
   expect(validName('  zoé ')).toBe('ZOE');
   expect(validName('Hélène')).toBe('HELENE');
   expect(validName('mr  carrot!!')).toBe('MR CARROT');
-  expect(validName('ab')).toBe(null);
+  expect(validName('z')).toBe('Z');
+  expect(validName('!!')).toBe(null);
+  expect(validName('SS')).toBe(null);
   expect(validName('a very long name indeed')).toBe('A VERY LONG');
   expect(nameOr('')).toBe('BONHOMME');
 });
