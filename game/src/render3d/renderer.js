@@ -719,6 +719,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
       m = m.clone();
       echoOf.set(src, m);
       m.transparent = true;
+      m.depthWrite = true;
     }
     mats.push(m);
     return m;
@@ -5646,8 +5647,10 @@ export class Renderer3D {
     }
     if (v.echo) for (const m of v.mats) m.opacity = ECHO_ALPHA * alpha;
     else if (v.fade) {
-      // a live player fades out as we cross him (as in 2014); opaque again, he writes depth again
-      for (const m of v.mats) ((m.opacity = alpha), (m.depthWrite = alpha > 0.97));
+      // a live player is always a little see-through, and fades out as we cross him (as in 2014). He still
+      // writes depth: only what is behind him shows through, never his own far side (the back of his scarf
+      // through his body)
+      for (const m of v.mats) m.opacity = alpha;
       v.blob.visible &&= alpha > 0.5;
       if (v.contact) v.contact.visible = alpha > 0.5;
     }

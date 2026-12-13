@@ -146,12 +146,11 @@ function cosmetics(p, dt, now) {
 
 /** In a run, the other players fade out as I cross them (2014's curve: from 40 units + my width away, down
  *  to 10 % when they overlap me), so that they never hide what is in front of me. */
+/** The other players: always a little see-through (OTHERS_ALPHA), and fading out as I cross them, in a run. */
+const OTHERS_ALPHA = 0.9;
 function crossFade(others, p) {
-  if (!inRunMode() || p.dead) return others;
-  for (const o of others) {
-    const d = Math.hypot(o.x - p.x, o.y - p.y);
-    o.alpha = 1 - 0.9 * smoothstep(40 + p.w, p.w / 2, d);
-  }
+  const crossing = inRunMode() && !p.dead;
+  for (const o of others) o.alpha = OTHERS_ALPHA * (crossing ? 1 - 0.9 * smoothstep(40 + p.w, p.w / 2, Math.hypot(o.x - p.x, o.y - p.y)) : 1);
   return others;
 }
 
