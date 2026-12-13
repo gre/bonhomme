@@ -57,6 +57,8 @@ export const CLOSE_REFUSED = 4003;
 /** Top of the hour, carrots kept, echo samples at most. */
 export const TOP_N = 50;
 export const CARROTS_N = 200;
+/** Each player keeps his RUNS_KEPT best runs of the hour (his carrots): the others are deleted. */
+export const RUNS_KEPT = 10;
 /** Server data of an hour is dropped this long after its end (local/scores.js KEEP_MS). */
 export const KEEP_MS = 48 * 3_600_000;
 
