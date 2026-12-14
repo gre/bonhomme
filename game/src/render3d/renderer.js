@@ -73,6 +73,8 @@ import { Reactifs } from './reactives.js';
 import { Faune } from './fauna.js';
 import { buildUfo } from './ufo.js';
 import { Splashes } from './splashes.js';
+import { emoteBubble } from '../ui/emote-art.js';
+import { EMOTE_MS } from '../backend/protocol.js';
 import { Wildfire, BURN_MS, fireMaterials, flicker, treeFx, catchFx } from './wildfire.js';
 // the grounds that are not snow (a snowball leaves a stain there, not a heap: #snowAt)
 const HARD_ZONES = new Set(['lake', 'river', 'train', 'lava', 'workshop', 'carrefour']);
@@ -621,6 +623,22 @@ function setLabel(sprite, text, color, bg, size) {
   sprite.material.needsUpdate = true;
   sprite.scale.set(sprite.userData.h * e.aspect, sprite.userData.h, 1);
 }
+
+/** The emotes' bubbles (ui/emote-art.js): one texture each, made when first shown. */
+const emoteTex = [];
+function emoteTexture(e) {
+  if (!emoteTex[e]) {
+    const cv = emoteBubble(e, 128);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    emoteTex[e] = { tex, aspect: cv.width / cv.height };
+  }
+  return emoteTex[e];
+}
+/** Emote bubbles: this tall (world units), and a pop in, a fade out. */
+const EMOTE_H = 30;
+const EMOTE_POP = 220;
+const EMOTE_FADE = 450;
 
 function carLook(look) {
   // the 2014 car colours: reds more often, greys for dark/bright paints
@@ -6229,7 +6247,10 @@ export class Renderer3D {
   }
 
   #updateMen(view, time, zTop = -Infinity, zBot = Infinity) {
-    for (const v of this.men.values()) v.used = false;
+    for (const v of this.men.values()) {
+      v.used = false;
+      if (v.bubble) v.bubble.visible = false;
+    }
     if (this.rideSled) this.rideSled.visible = this.looseSled.visible = false; // (shown again by #updateSleds)
     const sim = view.sim;
     const p = sim.p;
@@ -6359,6 +6380,7 @@ export class Renderer3D {
         });
       v.root.visible = true;
       v.label.visible = false;
+      this.#bubble(v, view.me.emote, p.x, (v.root.position.y || 0) + R * 2.9 + 4, p.y, 1);
       // paused (frozen, invulnerable): slow blink
       v.root.visible = !(view.me.frozen && Math.floor(time / 300) % 2);
       // the groove he digs: as wide as he is, wet when he melts
@@ -6448,6 +6470,7 @@ export class Renderer3D {
       setLabel(v.label, o.name, o.color, OUTLINED, 40);
       v.label.position.set(o.x, R * 2.9 + 6 + (v.root.position.y || 0), o.y);
       v.label.material.opacity = o.echo ? ECHO_LABEL_ALPHA : (o.alpha ?? 1); // his name fades with him; a ghost's, faint
+      if (o.emote) this.#bubble(v, o.emote, o.x, v.label.position.y + 15, o.y, Math.max(0.6, o.alpha ?? 1)); // above his name
       // Live players dig the snow too, but lighter than us (ours stays the most visible); echoes
       // (other moments of the world) leave none. Not in the air; one trail per run (o.trail.id).
       if (o.trail && !o.echo) {
@@ -6558,6 +6581,28 @@ export class Renderer3D {
     }
   }
 
+  /** An emote ({ e, age } of backend/online.js) in a bubble above a snowman's head (x, y, z its tail's tip). */
+  #bubble(v, emote, x, y, z, alpha) {
+    if (!emote || emote.age >= EMOTE_MS) return;
+    if (!v.bubble) {
+      v.bubble = makeLabel(EMOTE_H);
+      v.bubble.renderOrder = 11; // over the names
+      this.scene.add(v.bubble);
+    }
+    const b = v.bubble;
+    const tex = emoteTexture(emote.e);
+    if (b.material.map !== tex.tex) ((b.material.map = tex.tex), (b.material.needsUpdate = true));
+    const a = emote.age;
+    // pop: overshoots a little, then settles; the last moments fade
+    const k = a < EMOTE_POP ? Math.sin((a / EMOTE_POP) * Math.PI * 0.75) / Math.sin(Math.PI * 0.75) : 1;
+    const pop = a < EMOTE_POP ? k * (1 + 0.25 * Math.sin((a / EMOTE_POP) * Math.PI)) : 1;
+    b.scale.set(EMOTE_H * tex.aspect * pop, EMOTE_H * pop, 1);
+    const shake = emote.e === 3 ? Math.sin(a * 0.09) * 1.2 : 0; // brrr: he shivers
+    b.position.set(x + shake, y + Math.sin(a * 0.004) * 1.5, z);
+    b.material.opacity = alpha * clamp((EMOTE_MS - a) / EMOTE_FADE, 0, 1);
+    b.visible = true;
+  }
+
   /** A snowman no longer drawn: hidden and kept for the next one of the same look (12 at most). */
   #poolMan(v) {
     this.manPool ||= new Map();
@@ -6565,12 +6610,14 @@ export class Renderer3D {
     for (const a of this.manPool.values()) n += a.length;
     if (n >= 12 || !v.poolKey) {
       this.scene.remove(v.root, v.label);
+      if (v.bubble) (this.scene.remove(v.bubble), v.bubble.material.dispose(), (v.bubble = null));
       if (v.sled) (this.scene.remove(v.sled), (v.sled = null));
       v.root.traverse((o) => o.userData.ownGeo && o.geometry.dispose()); // merged parts (buildSnowman)
       return;
     }
     v.root.visible = false;
     v.label.visible = false;
+    if (v.bubble) v.bubble.visible = false;
     if (v.sled) v.sled.visible = false;
     if (!this.manPool.has(v.poolKey)) this.manPool.set(v.poolKey, []);
     this.manPool.get(v.poolKey).push(v);

@@ -120,6 +120,7 @@ const HELP_ROWS = {
     [`<kbd class="ctl-wide">${t('key.space')}</kbd>`, 'ctl.jump'],
     ['<kbd>C</kbd>', 'ctl.roll'],
     ['<kbd>V</kbd><kbd>B</kbd><kbd>N</kbd>', 'ctl.items'],
+    ['<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd>', 'ctl.emotes', 'online'],
     ['<kbd class="ctl-wide">Esc</kbd>', 'ctl.pause'],
   ],
   mouse: [
@@ -127,6 +128,7 @@ const HELP_ROWS = {
     [`<kbd class="ctl-wide">${t('key.space')}</kbd>`, 'ctl.jump'],
     ['<kbd>C</kbd>', 'ctl.roll'],
     ['<kbd>V</kbd><kbd>B</kbd><kbd>N</kbd>', 'ctl.items'],
+    ['<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd><kbd>4</kbd>', 'ctl.emotes', 'online'],
     ['<kbd class="ctl-wide">Esc</kbd>', 'ctl.pause'],
   ],
   pad: [
@@ -134,6 +136,7 @@ const HELP_ROWS = {
     ['<kbd class="ctl-pad ctl-a">A</kbd>', 'ctl.jump'],
     ['<kbd class="ctl-pad ctl-b">B</kbd>', 'ctl.roll'],
     ['<kbd class="ctl-wide">LB</kbd><kbd class="ctl-pad">Y</kbd><kbd class="ctl-wide">RB</kbd>', 'ctl.items'],
+    ['<kbd class="ctl-pad">R</kbd>', 'ctl.emotes', 'online'],
     ['<kbd class="ctl-wide">Start</kbd>', 'ctl.pause'],
   ],
 };
@@ -142,8 +145,10 @@ export function showHint() {
   const k = HELP_ROWS[app.lastInputKind] ? app.lastInputKind : 'keys';
   h.dataset.kind = k;
   h.innerHTML =
-    HELP_ROWS[k].map(([key, label]) => `<div class="ctl-row"><span class="ctl-k">${key}</span><span class="ctl-t">${t(label)}</span></div>`).join('') +
-    `<div class="ctl-note">${t('hud.rollNote')}</div>`;
+    HELP_ROWS[k]
+      .filter(([, , only]) => only !== 'online' || ctx.backend.canEmote?.()) // emotes: only where they reach someone
+      .map(([key, label]) => `<div class="ctl-row"><span class="ctl-k">${key}</span><span class="ctl-t">${t(label)}</span></div>`)
+      .join('') + `<div class="ctl-note">${t('hud.rollNote')}</div>`;
   h.style.opacity = '';
   h.hidden = false;
   placeHint();

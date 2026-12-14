@@ -17,8 +17,12 @@
 //   ['p', tick0, x, y, life, f, …]   ['j', id, name, skin]  ['l', id]
 //   ['e', runId, score, x, y, ticks, rle]   ['s', id, startTick]  ['p', id, tick0, …]  ['e', id, score, x, y]
 //   ['n', name]                ['v', runId, ok, score, rank, hourBest, status, why?, lag?]  ['b', rev]  ['x', code, message]
-//                              (why: not verified because… 'ticket', 'time' (lag: ms after the expected end), 'over', 'norun'…)
-//                              ['n', id, name]
+//   ['m', emote]               (why: not verified because… 'ticket', 'time' (lag: ms after the expected end), 'over', 'norun'…)
+//                              ['n', id, name]  ['m', id, emote]
+//
+// Emotes (['m']): an index of EMOTES, relayed to the others of the room, never kept, never in a run. A server
+// that relays them says so in its welcome (w.emotes = EMOTES.length): the game sends none to an older one
+// (which would answer ['x', 'bad', 'type']); an older game ignores ['m', id, emote].
 
 /** Players in a room at most; a public shard takes new players up to ROOM_FILL. */
 export const ROOM_CAP = 16;
@@ -44,6 +48,11 @@ export const IDLE_P_EVERY = 64;
 export const MAX_MESSAGE = 1024 * 1024;
 /** Position messages per second and per connection, at most. */
 export const MAX_P_PER_S = 6;
+/** The emotes a player shows above his snowman (i18n emote.<name>, drawn by render3d/renderer.js). */
+export const EMOTES = ['hello', 'wow', 'sorry', 'brrr'];
+/** One emote per EMOTE_EVERY_MS per connection, at most (the room drops the others); each shows EMOTE_MS. */
+export const EMOTE_EVERY_MS = 1500;
+export const EMOTE_MS = 2000;
 /** Start of a run on the server's world clock: at most this far from the server's own tick (2 s). */
 export const START_SLACK = 120;
 /** The end of a run, against epoch + (startTick + ticks) × TICK_MS: at most 2 s early, 5 s late. */

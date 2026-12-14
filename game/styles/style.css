@@ -1285,6 +1285,79 @@ body.hand-left .jump-btn {
   left: calc(max(18px, env(safe-area-inset-left)) + 106px * var(--btn));
 }
 
+/* emotes (touch): a small bubble button above the jump button; it opens a wheel of four (app/emotes.js) */
+.emote-btn {
+  pointer-events: auto;
+  position: absolute;
+  right: max(139px, calc(env(safe-area-inset-right) + 139px));
+  bottom: max(138px, calc(env(safe-area-inset-bottom) + 126px));
+  width: 52px;
+  height: 52px;
+  padding: 6px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  background: rgba(15, 30, 60, 0.5);
+  backdrop-filter: blur(6px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.emote-btn canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.emote-btn[aria-expanded='true'] {
+  background: rgba(30, 110, 230, 0.7);
+}
+.emote-btn[hidden],
+.emote-wheel[hidden] {
+  display: none;
+}
+/* a quarter circle around the button: up (hello) to left (brrr) */
+.emote-wheel {
+  pointer-events: none;
+  position: absolute;
+  right: max(139px, calc(env(safe-area-inset-right) + 139px));
+  bottom: max(138px, calc(env(safe-area-inset-bottom) + 126px));
+  width: 52px;
+  height: 52px;
+}
+.emote-pick {
+  pointer-events: auto;
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 48px;
+  height: 48px;
+  padding: 4px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 12px rgba(10, 30, 70, 0.3);
+  touch-action: none;
+  cursor: pointer;
+  transform: rotate(calc(var(--i) * -30deg)) translateY(-74px) rotate(calc(var(--i) * 30deg));
+  animation: emote-in 0.14s ease-out backwards;
+  animation-delay: calc(var(--i) * 25ms);
+}
+.emote-pick canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.emote-pick:active {
+  background: #dcecff;
+}
+@keyframes emote-in {
+  from {
+    opacity: 0;
+    transform: none;
+  }
+}
+
 /* the family giant snowman */
 .giant {
   display: flex;

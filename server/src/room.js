@@ -26,6 +26,8 @@ import {
   CLOSE_REFUSED,
   parseRoom,
   RENAME_EVERY_MS,
+  EMOTES,
+  EMOTE_EVERY_MS,
 } from '../../game/src/backend/protocol.js';
 import { nameOr, validName } from './names.js';
 
@@ -102,7 +104,7 @@ export class Room extends Server {
     if (rest.length >= ROOM_CAP) return refuse(CLOSE_FULL, 'full', '');
     const name = nameOr(q.get('name'));
     const skin = SKINS.test(q.get('skin') || '') ? q.get('skin') : 'classique';
-    conn.setState({ h, id, name, skin, pSec: 0, pN: 0, mSec: 0, mN: 0, nAt: 0, last: -1, run: null });
+    conn.setState({ h, id, name, skin, pSec: 0, pN: 0, mSec: 0, mN: 0, nAt: 0, eAt: 0, last: -1, run: null });
     await hour.setCount(this.name, rest.length + 1, info.shard); // before 'w': /api/join already counts him
     send(conn, [
       'w',
@@ -112,6 +114,7 @@ export class Room extends Server {
         room: this.name,
         cap: ROOM_CAP,
         rules,
+        emotes: EMOTES.length, // this room relays emotes (['m']): an older one does not say so
         players: rest.map((c) => ({ id: c.state.id, name: c.state.name, skin: c.state.skin, startTick: c.state.run ?? null })),
       },
     ]);
@@ -203,6 +206,15 @@ export class Room extends Server {
         if (name !== st.name) this.broadcast(JSON.stringify(['n', st.id, name]));
         const r = await (await this.hour()).rename(st.h, name, this.name);
         if (r.changed) this.broadcast(JSON.stringify(['b', r.rev]));
+        return;
+      }
+      case 'm': {
+        // an emote: relayed to the others, never kept; one per EMOTE_EVERY_MS, the others dropped silently
+        const e = m[1];
+        if (!Number.isInteger(e) || e < 0 || e >= EMOTES.length) return send(conn, ['x', 'bad', 'm']);
+        if (at - (st.eAt || 0) < EMOTE_EVERY_MS) return;
+        conn.setState({ ...st, eAt: at });
+        this.broadcast(JSON.stringify(['m', st.id, e]), [conn.id]);
         return;
       }
       default:

@@ -26,6 +26,7 @@ import { show, renderHome, renderDead } from './screens.js';
 import { bindOnlineUI } from './online-ui.js';
 import { menuSim } from './menu-bg.js';
 import { bindControls, ECHO_KEY } from './controls.js';
+import { bindEmotes } from './emotes.js';
 import { startLoop, villageChanged } from './loop.js';
 
 const LIGHT_LOOK = 'reve'; // the game's fixed light look (render3d/light.js)
@@ -66,6 +67,7 @@ function boot() {
   app.showEcho = readText(ECHO_KEY, '1') !== '0';
   app.village = ctx.backend.village();
   bindControls();
+  bindEmotes();
   bindOnlineUI({ renderHome, renderDead, onPeriod: villageChanged });
   setPlaying(false);
   menuSim(true);
