@@ -6,7 +6,7 @@ Read `README.md` for the layout.
 
 - Each task in its own git worktree, on a branch from a fresh `origin/master`. Before opening the PR, rebase on `origin/master` again (other PRs merge meanwhile).
 - In a worktree, symlink `node_modules` (and `server/node_modules`) from the main checkout. A branch that changes `package.json` or the lockfile needs its own `pnpm install` (remove the symlinks first).
-- Serve the worktree on its own port (`pnpm exec serve -l <port> --no-clipboard .`), and a local server on its own port too (`pnpm exec wrangler dev --port <port> --persist-to <tmp dir>` in `server/`). 4173 and 8787 are the main checkout's.
+- Serve the worktree on its own port (`pnpm exec serve -l <port> --no-clipboard .`), and a local server on its own port too (`pnpm exec wrangler dev --port <port> --persist-to <tmp dir>` in `server/`). 4173 and 8787 are the main checkout's. Stop your servers (and any browser you launched) once the PR is open.
 - Before pushing: run `/code-review` on the branch's diff (or, without the skill, a review sub-agent given the diff, not your conclusions), fix what is real, say in the PR what was left and why.
 - `test:e2e` and `test:protocol` use fixed ports: in a worktree, run `pnpm test:sim` (and `pnpm test:server`); CI runs the rest.
 
