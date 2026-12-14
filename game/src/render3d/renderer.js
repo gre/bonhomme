@@ -3459,7 +3459,7 @@ export class Renderer3D {
     for (let i = i0 - 1; i <= i0 + 3; i++) {
       const z = sim.chunk(i)?.zone;
       const k = z?.kind === 'carrefour' ? (z.type === 'rond' ? BREATH.rond : BREATH.cross) : z?.kind === 'train' ? BREATH.train : 0;
-      if (!k) continue;
+      if (!k || (z.kind === 'train' && sim.derailedZones?.has(z.id))) continue; // a derailed line is no danger any more
       const ahead = p.y - z.y1; // > 0: its near edge is still ahead of him
       const past = z.y0 - p.y; // > 0: he is beyond its far edge
       const w = ahead > 0 ? smooth01((BREATH.far - ahead) / (BREATH.far - BREATH.near)) : past > 0 ? smooth01(1 - past / BREATH.after) : 1;
@@ -3476,6 +3476,9 @@ export class Renderer3D {
     const target = 1 + this.#breathWant(sim, this.followP) * (calm ? 0.5 : 1);
     if (this.breathSnap) {
       this.breathSnap = false;
+      // portrait: the snap of follow() counted the pad at the old breath; the same snap, at the new one
+      this.camBottom += (this.padBase || 0) * (target - this.breath);
+      this.camPad = this.padBase ? this.padBase * target : this.camPad;
       this.breath = target;
       this.breathV = 0;
       return;
@@ -3501,7 +3504,8 @@ export class Renderer3D {
     // Keep comfortable room below the snowman (extra on portrait/mobile so it sits cleanly above the action buttons).
     const portrait = this.cw && this.ch && this.cw < this.ch;
     // portrait: the pad (room above the action buttons) keeps its size on screen when the camera breathes out
-    const pad = portrait ? 135 * Math.max(1, (this.zoom ?? 1) / (this.speedZoom || 1)) : 70;
+    this.padBase = portrait ? 135 : 0;
+    const pad = portrait ? 135 * this.breath : 70;
     this.camPad = pad;
     // practice village (below the start): he walks down, the camera shows what lies below him
     const t = Math.max(0, Math.min(1, (p.y - 470) / 180));
@@ -3548,6 +3552,7 @@ export class Renderer3D {
     this.breath = 1;
     this.breathV = 0;
     this.lead = this.leadV = 0;
+    this.zoom = this.zoomAll = undefined;
     this.camAlt = 0;
     for (const id of [...this.deathAnims.keys()]) this.#clearDeathAnim(id);
     this.trails.reset();
@@ -4280,8 +4285,9 @@ export class Renderer3D {
     this.storm += (stormT - this.storm) * (1 - Math.pow(0.985, this.lastDt / 16.7));
     const gust = this.storm * (0.75 + 0.25 * Math.sin(wt * 0.0011) * Math.sin(wt * 0.00037 + 1.3));
     this.gust = gust;
-    this.scene.fog.near = this.fogNear * (1 - 0.22 * gust); // slight whiteout
-    this.scene.fog.far = this.fogFar * (1 - 0.12 * gust);
+    const fb = this.zoom / this.speedZoom || 1; // the haze moves back with the breath: what it reveals is not veiled
+    this.scene.fog.near = this.fogNear * fb * (1 - 0.22 * gust); // slight whiteout
+    this.scene.fog.far = this.fogFar * fb * (1 - 0.12 * gust);
     this.#updateFlags(view.board?.flags || [], zTop, zBot);
     this.#updateFences(zTop, zBot, chunks);
     this.decor.update(this, chunks, view, zPre, zBot, time, shaderMs(wt));
