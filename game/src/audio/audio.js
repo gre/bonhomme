@@ -26,6 +26,13 @@ const OPEN_HZ = 20000; // music low-pass fully open
 const STILL_HZ = 1400; // snowman standing still: the music goes soft and far
 const HUSH = { gain: 0.5, hz: 900, hold: 24 }; // a track entering quiet and muffled for ~24 s (hush)
 const isBuffer = (b) => !!b && b !== 'loading';
+// Doppler: a car's pitch bends with its speed toward the snowman (world px/ms). A slow "speed of sound"
+// so that the bend is heard, capped to stay musical: a fast car (0.58 px/ms) ~ +3.3 then -2.8 semitones.
+const DOPPLER_C = 3;
+const DOPPLER_MAX = 4; // semitones, either way
+// Horn after a close call: a vehicle going past the snowman less than `gap` px beyond its hit box
+// (car or train: half height 22, the snowman's 0.3 h, as in the sim), at most one every `every` s.
+const HORN = { gap: 40, every: 2.5, chance: 0.75, hitHalf: 22 };
 
 /** 'intense' or 'normal' (the walk). */
 export function musicFamily(mood) {
@@ -71,6 +78,28 @@ export function equalPower(x, from, to) {
   return to > from ? from + (to - from) * Math.sin((k * Math.PI) / 2) : to + (from - to) * Math.cos((k * Math.PI) / 2);
 }
 
+/** Doppler pitch factor of a source at (dx, dy) from the listener, moving at (rvx, rvy) relative to him. */
+export function dopplerFactor(dx, dy, rvx, rvy) {
+  const dist = Math.max(24, Math.hypot(dx, dy));
+  const toward = Math.max(-1.5, Math.min(1.5, -(dx * rvx + dy * rvy) / dist)); // + approaching
+  const semis = 12 * Math.log2(DOPPLER_C / (DOPPLER_C - toward));
+  return 2 ** (Math.max(-DOPPLER_MAX, Math.min(DOPPLER_MAX, semis)) / 12);
+}
+
+/** Where a vehicle is along its heading from the snowman (< 0 coming, >= 0 gone past) and how far aside. */
+export function passing(v, p) {
+  const vy = v.vy || 0;
+  const sp = Math.hypot(v.vx, vy) || 1;
+  const dx = v.x - p.x;
+  const dy = v.y - p.y;
+  return { along: (dx * v.vx + dy * vy) / sp, aside: Math.abs(dx * vy - dy * v.vx) / sp };
+}
+
+/** A close call: it just went past him, beside his hit box but not far. */
+export function isCloseCall(prevAlong, along, aside, p) {
+  return prevAlong < 0 && along >= 0 && aside < (p.h || 40) * 0.3 + HORN.hitHalf + HORN.gap;
+}
+
 class Audio {
   constructor() {
     this.ctx = null;
@@ -98,6 +127,8 @@ class Audio {
     this.noiseBuf = null;
     this.lastStep = 0;
     this.carVoices = null;
+    this.passes = new Map(); // vehicle key -> { along, at }: to hear them go past (horns)
+    this.hornAt = -Infinity;
     this.wind = null;
   }
 
@@ -517,7 +548,6 @@ class Audio {
     }
 
     const MAX_DIST = 340;
-    const C_SOUND = 1.45; // world px/ms: tuned so cars (0.08..0.58 px/ms) produce a clear Doppler drop
     const nearby = [];
     for (const car of cars) {
       const dx = car.x - player.x;
@@ -561,11 +591,8 @@ class Audio {
         v.key = car.key;
       }
 
-      // Relative radial velocity toward the snowman (+ approaching, - receding)
-      const rvx = car.vx - pvx;
-      const rvy = -pvy;
-      const vToward = Math.max(-0.85, Math.min(0.85, -(dx * rvx + dy * rvy) / Math.max(24, dist)));
-      const doppler = Math.max(0.68, Math.min(1.48, C_SOUND / (C_SOUND - vToward)));
+      // higher coming, lower going (relative velocity: a crossroads car's vy and his own move count)
+      const doppler = dopplerFactor(dx, dy, car.vx - pvx, (car.vy || 0) - pvy);
 
       // Base pitch depends on car speed + deterministic per-car timbre (sedan vs heavy truck)
       const speed = Math.abs(car.vx);
@@ -577,13 +604,61 @@ class Audio {
       const prox = Math.max(0, 1 - dist / MAX_DIST);
       const vol = prox * prox * (0.07 + 0.12 * Math.min(1, speed / 0.45));
 
-      v.osc1.frequency.setTargetAtTime(freq, t, 0.035);
-      v.osc2.frequency.setTargetAtTime(freq * 1.98, t, 0.035);
-      v.filter.frequency.setTargetAtTime((140 + prox * 300) * doppler, t, 0.04);
-      v.noiseFilter.frequency.setTargetAtTime((340 + speed * 400) * doppler, t, 0.04);
+      // smoothed (~50 ms): the bend glides, no zipper when the car flies past
+      v.osc1.frequency.setTargetAtTime(freq, t, 0.05);
+      v.osc2.frequency.setTargetAtTime(freq * 1.98, t, 0.05);
+      v.filter.frequency.setTargetAtTime((140 + prox * 300) * doppler, t, 0.05);
+      v.noiseFilter.frequency.setTargetAtTime((340 + speed * 400) * doppler, t, 0.05);
       v.gain.gain.setTargetAtTime(vol, t, 0.04);
       if (v.panner) v.panner.pan.setTargetAtTime(Math.max(-0.9, Math.min(0.9, dx / 220)), t, 0.04);
     }
+  }
+
+  /**
+   * Close calls: a car (or a train, train: true) going past the snowman just beside him honks, from
+   * where it is, with its Doppler. vehicles: { key, x, y, vx, vy?, train?, hit? }. Not every one, at most
+   * one horn every HORN.every s.
+   */
+  honks(vehicles, player) {
+    if (!this.ctx || this.muted || this.ctx.state !== 'running' || !player || player.dead) return;
+    const t = this.ctx.currentTime;
+    for (const v of vehicles) {
+      const { along, aside } = passing(v, player);
+      const prev = this.passes.get(v.key);
+      this.passes.set(v.key, { along, at: t });
+      if (!prev || t - prev.at > 0.5 || v.hit || !isCloseCall(prev.along, along, aside, player)) continue;
+      if (t - this.hornAt < HORN.every || Math.random() > HORN.chance) continue;
+      this.hornAt = t;
+      const dx = v.x - player.x;
+      const doppler = dopplerFactor(dx, v.y - player.y, v.vx - (player.vx || 0), (v.vy || 0) - (player.vy || 0));
+      this.#horn(t + 0.12, Math.max(-0.9, Math.min(0.9, dx / 220)), doppler, v.train);
+    }
+    if (this.passes.size > 64) for (const [k, e] of this.passes) if (t - e.at > 2) this.passes.delete(k);
+  }
+
+  /** A horn: two tones together, beep-beep for a car; a deep chord held longer for a train. */
+  #horn(t, pan, doppler, train) {
+    const c = this.ctx;
+    const out = c.createGain();
+    out.gain.value = train ? 0.8 : 1;
+    const lp = c.createBiquadFilter(); // the horn's body: buzzy, not shrill
+    lp.type = 'lowpass';
+    lp.frequency.value = train ? 1300 : 2200;
+    lp.Q.value = 0.9;
+    lp.connect(out);
+    const panner = typeof c.createStereoPanner === 'function' ? c.createStereoPanner() : null;
+    if (panner) {
+      panner.pan.value = pan;
+      out.connect(panner).connect(this.master);
+    } else out.connect(this.master);
+    const blasts = train
+      ? [[0, 0.75]]
+      : [
+          [0, 0.11],
+          [0.17, 0.2],
+        ];
+    const notes = train ? [185, 233, 277] : [392, 494]; // F#3 A#3 C#4 chord / G4 B4 (a major third)
+    for (const [at, dur] of blasts) for (const f of notes) this.#tone(t + at, dur, { type: 'sawtooth', freq: f * doppler, gain: 0.06, attack: 0.012, out: lp });
   }
 
   #noise(t, dur, { type = 'lowpass', freq = 1000, q = 1, gain = 0.3, sweep = null } = {}) {
@@ -603,7 +678,7 @@ class Audio {
     src.stop(t + dur + 0.05);
   }
 
-  #tone(t, dur, { type = 'sine', freq = 440, to = null, gain = 0.2, attack = 0.005 } = {}) {
+  #tone(t, dur, { type = 'sine', freq = 440, to = null, gain = 0.2, attack = 0.005, out = this.master } = {}) {
     const c = this.ctx;
     const o = c.createOscillator();
     o.type = type;
@@ -613,7 +688,7 @@ class Audio {
     g.gain.setValueAtTime(0.0001, t);
     g.gain.exponentialRampToValueAtTime(gain, t + attack);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g).connect(this.master);
+    o.connect(g).connect(out);
     o.start(t);
     o.stop(t + dur + 0.05);
   }
