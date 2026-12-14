@@ -1,7 +1,9 @@
 // End-to-end and cross-engine tests: Chromium, Firefox and WebKit, the game served as static files.
 import { defineConfig, devices } from '@playwright/test';
 
-export const STATIC_PORT = 4173;
+/** E2E_PORT: another port for the static server, and E2E_SERVER_PORT for online.spec.js's local server (a
+ *  second checkout running its tests meanwhile). */
+export const STATIC_PORT = Number(process.env.E2E_PORT) || 4173;
 
 export default defineConfig({
   testDir: 'test/e2e',

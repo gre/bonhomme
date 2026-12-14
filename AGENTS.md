@@ -8,7 +8,7 @@ Read `README.md` for the layout.
 - In a worktree, symlink `node_modules` (and `server/node_modules`) from the main checkout. A branch that changes `package.json` or the lockfile needs its own `pnpm install` (remove the symlinks first).
 - Serve the worktree on its own port (`pnpm exec serve -l <port> --no-clipboard .`), and a local server on its own port too (`pnpm exec wrangler dev --port <port> --persist-to <tmp dir>` in `server/`). 4173 and 8787 are the main checkout's. `serve` takes another port without a word if yours is taken: check the port is free, and that the page you capture is the one you meant. Stop your servers (and any browser you launched) once the PR is open.
 - Before pushing: run `/code-review` on the branch's diff (or, without the skill, a review sub-agent given the diff, not your conclusions), fix what is real, say in the PR what was left and why.
-- `test:e2e` and `test:protocol` use fixed ports: in a worktree, run `pnpm test:sim` (and `pnpm test:server`); CI runs the rest.
+- `test:protocol` uses fixed ports, `test:e2e` too unless given `E2E_PORT` and `E2E_SERVER_PORT` (`E2E_CPU_THROTTLE=4` to see a slow CI runner): in a worktree, run `pnpm test:sim` (and `pnpm test:server`); CI runs the rest.
 
 ## Every PR shows before / after
 
