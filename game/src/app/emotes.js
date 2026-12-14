@@ -90,9 +90,10 @@ export function bindEmotes() {
   ctx.closeEmotes = () => open(false);
 }
 
-/** The touch button: in a run, online, someone else in my room to see it. */
+/** The touch button: in a run, online, someone else in my room to see it; not while the merchant's panel
+ *  shows (it covers that corner: a tap would buy). */
 export function renderEmoteBtn() {
-  const on = can() && touchUI() && ctx.backend.room().players > 1;
+  const on = can() && touchUI() && ctx.backend.room().players > 1 && !ctx.pockets?.shop;
   const btn = $('btn-emote');
   if (btn.hidden === !on) return;
   btn.hidden = !on;

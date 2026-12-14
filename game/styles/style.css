@@ -1285,7 +1285,7 @@ body.hand-left .jump-btn {
   left: calc(max(18px, env(safe-area-inset-left)) + 106px * var(--btn));
 }
 
-/* emotes (touch): a small round button centred above the jump button (its hand, its size); it opens a wheel
+/* emotes (touch): a small round button centred above the jump button (its hand; placed for its size); it opens a wheel
    of four (app/emotes.js), fanned toward the middle of the screen */
 .emote-btn,
 .emote-wheel {
