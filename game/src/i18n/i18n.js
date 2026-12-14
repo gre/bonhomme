@@ -44,6 +44,7 @@ async function load(l) {
 }
 const picked = globalThis.document?.documentElement?.dataset.lang;
 const [here, table] = await load(LANGS.includes(picked) ? picked : 'en');
+if (picked && picked !== here) document.documentElement.dataset.lang = here; // the fallback, said
 
 /** The language of this page: one of LANGS. */
 export const lang = here;

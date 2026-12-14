@@ -67,8 +67,10 @@ test('the page picks among the languages of i18n.js, and preloads the one it pic
   assert.ok(m, 'index.html: no LANGS in its first script');
   assert.deepEqual(JSON.parse(m[1].replace(/'/g, '"')), LANGS);
   assert.ok(html.indexOf('const LANGS') < html.indexOf('<script type="module"'), 'the language is picked before the modules load');
-  for (const l of LANGS) assert.ok(fs.existsSync(path.join(root, `src/i18n/${l}.js`)), `src/i18n/${l}.js`);
-  assert.ok(html.includes('`src/i18n/${l}.js`'), 'index.html preloads src/i18n/<lang>.js');
+  // the preload is the URL i18n.js imports (src/i18n/xx.js, from ./xx.js), as a module: one fetch, early
+  const src = fs.readFileSync(path.join(root, 'src/i18n/i18n.js'), 'utf8');
+  for (const l of LANGS.slice(1)) assert.ok(src.includes(`${l}: () => import('./${l}.js')`), `i18n.js: LOADERS.${l} imports ./${l}.js`);
+  assert.ok(html.includes("pre.rel = 'modulepreload'") && html.includes('pre.href = `src/i18n/${l}.js`'), 'index.html modulepreloads src/i18n/<lang>.js');
 });
 
 test('without a page that picked one (Node, the Worker), the language is English', () => {
