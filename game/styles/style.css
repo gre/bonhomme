@@ -1069,14 +1069,25 @@ body.playing .jeux-badge {
 }
 /* phones: the room badge sits at the bottom right; keep the home menu above it */
 
-/* dash / roll button (touch): big, bottom-right, away from the steering finger */
+/* touch comfort (Customize, app/controls.js): the buttons' size (S M L, never under 44 px) and their hand */
+body {
+  --btn: 1;
+}
+body.btn-s {
+  --btn: 0.85;
+}
+body.btn-l {
+  --btn: 1.2;
+}
+
+/* dash / roll button (touch): big, bottom-right (bottom-left for the left hand), away from the steering finger */
 .dash-btn {
   pointer-events: auto;
   position: absolute;
   right: max(18px, env(safe-area-inset-right));
   bottom: max(26px, calc(env(safe-area-inset-bottom) + 14px));
-  width: 96px;
-  height: 96px;
+  width: calc(96px * var(--btn));
+  height: calc(96px * var(--btn));
   border-radius: 50%;
   border: 3px solid rgba(255, 255, 255, 0.85);
   background: rgba(30, 110, 230, 0.62);
@@ -1092,6 +1103,15 @@ body.playing .jeux-badge {
   -webkit-user-select: none;
   box-shadow: 0 6px 18px rgba(10, 30, 70, 0.3);
   cursor: pointer;
+}
+.dash-btn > [data-icon],
+.dash-btn small,
+.dash-btn .cd-s {
+  zoom: var(--btn);
+}
+body.hand-left .dash-btn {
+  right: auto;
+  left: max(18px, env(safe-area-inset-left));
 }
 .dash-btn small {
   font-weight: 750;
@@ -1254,11 +1274,15 @@ body.playing #hud-race:not([hidden]) ~ .hud-loot {
 }
 
 .jump-btn {
-  right: max(124px, calc(env(safe-area-inset-right) + 124px));
-  bottom: max(40px, calc(env(safe-area-inset-bottom) + 28px));
-  width: 82px;
-  height: 82px;
+  right: calc(max(18px, env(safe-area-inset-right)) + 106px * var(--btn));
+  bottom: calc(max(26px, calc(env(safe-area-inset-bottom) + 14px)) + 14px * var(--btn));
+  width: calc(82px * var(--btn));
+  height: calc(82px * var(--btn));
   background: rgba(46, 158, 79, 0.62);
+}
+body.hand-left .jump-btn {
+  right: auto;
+  left: calc(max(18px, env(safe-area-inset-left)) + 106px * var(--btn));
 }
 
 /* the family giant snowman */
@@ -2103,6 +2127,20 @@ body.village-swap #veil {
 .hs-lang > span {
   margin-right: auto;
   opacity: 0.9;
+}
+/* the hand and the size of the run's touch buttons: on touch screens only */
+.hs-touch {
+  display: none;
+  margin: 8px 4px 0;
+}
+.hs-touch > span {
+  margin-right: auto;
+  opacity: 0.9;
+}
+@media (pointer: coarse) {
+  .hs-touch {
+    display: flex;
+  }
 }
 .swatch {
   width: 26px;

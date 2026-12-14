@@ -22,13 +22,18 @@
 .poches[hidden] {
   display: none;
 }
-/* touch: beside the roll and jump buttons (right thumb), above them */
+/* touch: above the roll and jump buttons (bottom right, bottom left for the left hand: style.css) */
 .poches[data-kind='touch'] {
   left: auto;
-  right: max(14px, env(safe-area-inset-right));
+  right: max(18px, env(safe-area-inset-right));
   transform: none;
-  bottom: max(132px, calc(env(safe-area-inset-bottom) + 120px));
+  bottom: calc(max(26px, calc(env(safe-area-inset-bottom) + 14px)) + 106px * var(--btn, 1));
   align-items: flex-end;
+}
+body.hand-left .poches[data-kind='touch'] {
+  right: auto;
+  left: max(18px, env(safe-area-inset-left));
+  align-items: flex-start;
 }
 
 .pk-row {
@@ -54,32 +59,47 @@
   box-shadow: 0 5px 14px rgba(10, 30, 70, 0.3);
   font: inherit;
 }
-.poches[data-kind='touch'] .pocket {
-  width: 66px;
-  height: 66px;
-  border-radius: 50%;
-}
 /* only the objects one has: an empty pocket is not shown (its key still works, and does nothing) */
 .pocket.empty {
   display: none;
 }
-/* touch: one column on the right edge, above the roll button (centred on it), the first pocket lowest */
+/* touch: the pockets of the thumb that holds the buttons, right above the roll button (centred on it,
+   the first pocket lowest, the empty ones left out so the others come closer): not further in, where they
+   would hide the snowman. Sized with the buttons (style.css --btn) */
 .poches[data-kind='touch'] .pk-row {
   flex-direction: column-reverse;
   align-items: center;
-  margin-right: 15px;
+  margin: 0 calc(15px * var(--btn, 1));
 }
+.poches[data-kind='touch'] .pocket {
+  width: calc(66px * var(--btn, 1));
+  height: calc(66px * var(--btn, 1));
+  border-radius: 50%;
+}
+.poches[data-kind='touch'] .pk-ic {
+  zoom: var(--btn, 1);
+}
+/* landscape phones: no height for a column: a row above the buttons (the merchant's panel beside it) */
 @media (max-height: 520px) {
   .poches[data-kind='touch'] {
     flex-direction: row;
     align-items: flex-end;
   }
+  body.hand-left .poches[data-kind='touch'] {
+    flex-direction: row-reverse;
+  }
+  /* the first pocket nearest the edge, as the column's first one is nearest the button */
   .poches[data-kind='touch'] .pk-row {
-    gap: 6px;
+    flex-direction: row-reverse;
+    gap: calc(8px * var(--btn, 1));
+    margin: 0 calc(21px * var(--btn, 1));
+  }
+  body.hand-left .poches[data-kind='touch'] .pk-row {
+    flex-direction: row;
   }
   .poches[data-kind='touch'] .pocket {
-    width: 54px;
-    height: 54px;
+    width: calc(54px * var(--btn, 1));
+    height: calc(54px * var(--btn, 1));
   }
 }
 .pocket.on {

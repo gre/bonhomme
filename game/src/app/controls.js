@@ -16,11 +16,13 @@ import { $, toast } from './dom.js';
 import { startRun, pause, resume, toMenu, skipDeath } from './run.js';
 import { show, renderSettings, renderQualityBtn } from './screens.js';
 import { cycleQuality, qualityText } from './quality.js';
-import { writeText } from '../local/storage.js';
+import { writeText, readChoice } from '../local/storage.js';
 import { SCARVES, myScarf, setScarf } from '../local/scarf.js';
 import { t, lang, LANGS, setLang } from '../i18n/i18n.js';
 
 export const ECHO_KEY = 'bonhomme:echo-shown';
+export const HAND_KEY = 'bonhomme:hand';
+export const BTN_SIZE_KEY = 'bonhomme:btn-size';
 const SUB_SCREENS = ['help', 'legend', 'credits', 'privacy', 'scores'];
 
 function back() {
@@ -71,6 +73,35 @@ export function bindControls() {
     b.addEventListener('click', () => setLang(l));
     $('lang').append(b);
   }
+  // touch comfort (touch screens only, styles/style.css): the hand of the run's buttons and pockets, their size
+  const touchSeg = (id, key, values, fallback, label) => {
+    const btns = values.map((v) => {
+      const b = document.createElement('button');
+      b.className = 'seg-btn';
+      b.setAttribute('role', 'radio');
+      b.textContent = t(`${label}.${v}`);
+      if (label === 'touch.size') b.title = t(`touch.size.${v}.title`);
+      b.addEventListener('click', () => (writeText(key, v), showTouch()));
+      $(id).append(b);
+      return b;
+    });
+    return () => {
+      const cur = readChoice(key, values, fallback);
+      values.forEach((v, i) => btns[i].setAttribute('aria-checked', String(v === cur)));
+      return cur;
+    };
+  };
+  const showHand = touchSeg('hand', HAND_KEY, ['left', 'right'], 'right', 'touch.hand');
+  const showSize = touchSeg('btn-size', BTN_SIZE_KEY, ['s', 'm', 'l'], 'm', 'touch.size');
+  const showTouch = () => {
+    const left = showHand() === 'left';
+    const size = showSize();
+    document.body.classList.toggle('hand-left', left);
+    for (const s of ['s', 'l']) document.body.classList.toggle(`btn-${s}`, s === size);
+    const where = document.querySelector('[data-i18n="touch.where"]');
+    if (where) where.textContent = t(left ? 'touch.whereLeft' : 'touch.where');
+  };
+  showTouch();
   // the home panel (me, how I play, the scores): the Customize button or the mini snowman left of the title
   const panel = () => {
     const d = $('home-drawer');
