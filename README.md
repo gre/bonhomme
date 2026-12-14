@@ -88,11 +88,14 @@ game/
     audio/      music, sound effects, wind
     input/      keyboard, touch, gamepad, pockets
     ui/         icons and objects
+    i18n/       the texts: en.js (in every page), one file per other language, fetched only by its players
   styles/  assets/  vendor/three/
 server/          the Worker (partyserver): Room (a relay, one per room), Hour (one per day or hour, SQLite:
                  tickets, replay, ranking, carrots, echo); it replays runs with game/src/sim, imported as it is
 test/            simulation, protocol and browser tests
 ```
+
+Adding a language: `game/src/i18n/xx.js` (the keys of `en.js`, translated), then `'xx'` in the two lists named at the top of `game/src/i18n/i18n.js`.
 
 Layers: `sim/` ← `render3d/` ← `app/`. The renderer reads the simulation and never writes it; `app/` wires everything. `backend/`, `local/`, `audio/`, `input/` and `ui/` are leaves.
 

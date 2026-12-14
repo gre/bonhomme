@@ -1,19 +1,20 @@
-// The game's texts (game/src/i18n): English and French have the same keys and the same {vars}; every key the
-// code or the page uses exists; the page's English texts are the ones in en.js (the page reads the same
-// before and after the texts are applied).
+// The game's texts (game/src/i18n): every language has the keys and the {vars} of English; the page picks among
+// the same languages as i18n.js; every key the code or the page uses exists; the page's English texts are the
+// ones in en.js (the page reads the same before and after the texts are applied).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import en from '../game/src/i18n/en.js';
-import fr from '../game/src/i18n/fr.js';
+import { LANGS, lang, t } from '../game/src/i18n/i18n.js';
 import { PERIOD_NAMES, periodWords } from '../game/src/local/period.js';
 import { ALL_SHOP_ITEMS } from '../game/src/sim/items.js';
 import { ITEMS } from '../game/src/sim/look.js';
 import { HATS, HANDS } from '../game/src/local/outfit.js';
 
 const root = path.join(import.meta.dirname, '..', 'game');
-const TABLES = { en, fr };
+const TABLES = {};
+for (const l of LANGS) TABLES[l] = (await import(`../game/src/i18n/${l}.js`)).default;
 const vars = (s) => [...new Set([...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]))].sort();
 /** The key exists, alone or as plural forms (key.one, key.other). */
 const has = (table, k) => k in table || (`${k}.one` in table && `${k}.other` in table);
@@ -50,12 +51,31 @@ function pageTexts() {
   return out;
 }
 
-test('English and French have the same keys, with the same {vars}', () => {
-  assert.deepEqual(Object.keys(fr).sort(), Object.keys(en).sort());
-  for (const k of Object.keys(en)) {
-    for (const [l, T] of Object.entries(TABLES)) assert.ok(typeof T[k] === 'string' && T[k].length, `${l}: ${k} is empty`);
-    assert.deepEqual(vars(fr[k]), vars(en[k]), `{vars} of ${k}`);
+test('every language has the keys of English, with the same {vars}', () => {
+  assert.equal(LANGS[0], 'en');
+  for (const [l, T] of Object.entries(TABLES)) {
+    assert.deepEqual(Object.keys(T).sort(), Object.keys(en).sort(), `${l}: the keys of en`);
+    for (const k of Object.keys(en)) {
+      assert.ok(typeof T[k] === 'string' && T[k].length, `${l}: ${k} is empty`);
+      assert.deepEqual(vars(T[k]), vars(en[k]), `${l}: {vars} of ${k}`);
+    }
   }
+});
+
+test('the page picks among the languages of i18n.js, and preloads the one it picked', () => {
+  const m = html.match(/const LANGS = (\[[^\]]*\]);/);
+  assert.ok(m, 'index.html: no LANGS in its first script');
+  assert.deepEqual(JSON.parse(m[1].replace(/'/g, '"')), LANGS);
+  assert.ok(html.indexOf('const LANGS') < html.indexOf('<script type="module"'), 'the language is picked before the modules load');
+  // the preload is the URL i18n.js imports (src/i18n/xx.js, from ./xx.js), as a module: one fetch, early
+  const src = fs.readFileSync(path.join(root, 'src/i18n/i18n.js'), 'utf8');
+  for (const l of LANGS.slice(1)) assert.ok(src.includes(`${l}: () => import('./${l}.js')`), `i18n.js: LOADERS.${l} imports ./${l}.js`);
+  assert.ok(html.includes("pre.rel = 'modulepreload'") && html.includes('pre.href = `src/i18n/${l}.js`'), 'index.html modulepreloads src/i18n/<lang>.js');
+});
+
+test('without a page that picked one (Node, the Worker), the language is English', () => {
+  assert.equal(lang, 'en');
+  assert.equal(t('home.lang'), en['home.lang']);
 });
 
 test('the page: every data-i18n key exists, and its English text is the one in the page', () => {
@@ -99,7 +119,7 @@ test('the keys made from names exist: periods, items, objects, scarves, quality 
   for (const k of ['market', 'inn', 'cocoa', 'fair', 'bigMarket', 'ball', 'bakery', 'cocoaHere', 'hats', 'toys', 'elves', 'gifts'])
     need.push(`sign.${k}.top`, `sign.${k}.name`);
   for (const k of ['choc', 'pole', 'luge', 'atelier', 'patin']) need.push(`sign.arrow.${k}`);
-  for (const l of ['en', 'fr']) need.push(`lang.${l}`, `lang.${l}.title`);
+  for (const l of LANGS) need.push(`lang.${l}`, `lang.${l}.title`);
   for (const h of ['left', 'right']) need.push(`touch.hand.${h}`);
   for (const z of ['s', 'm', 'l']) need.push(`touch.size.${z}`, `touch.size.${z}.title`);
   assert.deepEqual(
