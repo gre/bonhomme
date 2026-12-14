@@ -13,7 +13,7 @@ Read `README.md` for the layout.
 ## Every PR shows before / after
 
 - Before images on master, after images on the branch: same viewport, same situation. Anything that moves: a GIF (not a strip of frames, and no frames on top of the GIF).
-- Drive the game from the page with Playwright (chromium with `--use-angle=swiftshader --enable-unsafe-swiftshader`; modules can be imported in `page.evaluate`, e.g. `/game/src/app/state.js`).
+- Drive the game from the page with Playwright, on the GPU: on macOS, chromium with `--use-angle=metal --enable-gpu --ignore-gpu-blocklist` (60 fps headless; software rendering, `--use-angle=swiftshader`, runs at ~1 fps: only for a machine without a GPU). Modules can be imported in `page.evaluate`, e.g. `/game/src/app/state.js`.
 - Look at the images before using them. Shrink them (`sips -s format jpeg -s formatOptions 82 -Z 1000 in.png --out out.jpg`).
 - Upload them to the `pr-assets` branch (PR images only, never merged), under `<branch>/`, with `gh api -X PUT repos/gre/bonhomme/contents/<branch>/<file> --input body.json`, where body.json is `{"message":"PR images","branch":"pr-assets","content":"<base64>"}` (without `branch`, it lands on master). Retry on 409; a new name to replace one. Link `https://raw.githubusercontent.com/gre/bonhomme/pr-assets/<branch>/<file>` in a Before | After table.
 
