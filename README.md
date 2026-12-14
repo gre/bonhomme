@@ -22,11 +22,13 @@ In 2026 the game was rebuilt in 3D with three.js, with great help of Claude Code
 
 Go up the map as far as you can before you melt.
 
-| Input        | Controls                                                                                     |
-| ------------ | -------------------------------------------------------------------------------------------- |
-| Keyboard     | Arrows or WASD: move · Space: jump · C or Shift: roll · V B N: use an item · Esc or P: pause |
-| Touch, mouse | Swipe or drag to steer · Jump and Roll at the bottom right (or left: Customize)              |
-| Gamepad      | Left stick: move · A: jump · B or X: roll · LB, Y, RB: use an item · Start: pause            |
+| Input        | Controls                                                                                                              |
+| ------------ | --------------------------------------------------------------------------------------------------------------------- |
+| Keyboard     | Arrows or WASD: move · Space: jump · C or Shift: roll · V B N: use an item · 1 2 3 4: emotes · Esc or P: pause        |
+| Touch, mouse | Swipe or drag to steer · Jump and Roll at the bottom right (or left: Customize) · on touch, the smiley button: emotes |
+| Gamepad      | Left stick: move · A: jump · B or X: roll · LB, Y, RB: use an item · right stick: emotes · Start: pause               |
+
+Online, the emotes (hello, wow, sorry, brrr) pop above your snowman for the other players of your room.
 
 Rules:
 

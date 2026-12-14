@@ -1285,6 +1285,103 @@ body.hand-left .jump-btn {
   left: calc(max(18px, env(safe-area-inset-left)) + 106px * var(--btn));
 }
 
+/* emotes (touch): a small round button centred above the jump button (its hand; placed for its size); it opens a wheel
+   of four (app/emotes.js), fanned toward the middle of the screen */
+.emote-btn,
+.emote-wheel {
+  --emote-x: calc(max(18px, env(safe-area-inset-right)) + 147px * var(--btn) - 26px);
+  --emote-y: calc(max(26px, calc(env(safe-area-inset-bottom) + 14px)) + 96px * var(--btn) + 14px);
+  --fan: -1;
+  right: var(--emote-x);
+  bottom: var(--emote-y);
+}
+body.hand-left .emote-btn,
+body.hand-left .emote-wheel {
+  --emote-x: calc(max(18px, env(safe-area-inset-left)) + 147px * var(--btn) - 26px);
+  --fan: 1;
+  right: auto;
+  left: var(--emote-x);
+}
+/* landscape phones: the pockets make a row above the buttons: the emotes go beside the jump button instead */
+@media (max-height: 520px) {
+  .emote-btn,
+  .emote-wheel {
+    --emote-x: calc(max(18px, env(safe-area-inset-right)) + 202px * var(--btn));
+    --emote-y: calc(max(26px, calc(env(safe-area-inset-bottom) + 14px)) + 55px * var(--btn) - 26px);
+  }
+  body.hand-left .emote-btn,
+  body.hand-left .emote-wheel {
+    --emote-x: calc(max(18px, env(safe-area-inset-left)) + 202px * var(--btn));
+  }
+}
+.emote-btn {
+  pointer-events: auto;
+  position: absolute;
+  width: 52px;
+  height: 52px;
+  padding: 6px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  background: rgba(15, 30, 60, 0.5);
+  backdrop-filter: blur(6px);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.emote-btn canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.emote-btn[aria-expanded='true'] {
+  background: rgba(30, 110, 230, 0.7);
+}
+.emote-btn[hidden],
+.emote-wheel[hidden] {
+  display: none;
+}
+/* a quarter circle around the button: up (hello) to the middle of the screen (brrr) */
+.emote-wheel {
+  pointer-events: none;
+  position: absolute;
+  width: 52px;
+  height: 52px;
+}
+.emote-pick {
+  pointer-events: auto;
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 48px;
+  height: 48px;
+  padding: 4px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 12px rgba(10, 30, 70, 0.3);
+  touch-action: none;
+  cursor: pointer;
+  transform: rotate(calc(var(--i) * 30deg * var(--fan))) translateY(-96px) rotate(calc(var(--i) * -30deg * var(--fan)));
+  animation: emote-in 0.14s ease-out backwards;
+  animation-delay: calc(var(--i) * 25ms);
+}
+.emote-pick canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.emote-pick:active {
+  background: #dcecff;
+}
+@keyframes emote-in {
+  from {
+    opacity: 0;
+    transform: none;
+  }
+}
+
 /* the family giant snowman */
 .giant {
   display: flex;

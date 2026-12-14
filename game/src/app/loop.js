@@ -22,6 +22,7 @@ import { adaptFrame, applyPending, qualityPending } from './quality.js';
 import { echoes, worldCarrots, worldBoard, worldLines, lerpAngle } from './world-view.js';
 import { renderNetInfo } from './online-ui.js';
 import { mySkin } from '../local/outfit.js';
+import { renderEmoteBtn } from './emotes.js';
 
 let last = performance.now();
 let clockAt = 0;
@@ -198,7 +199,7 @@ function frame(now) {
   cosmetics(p, dt, now);
   sounds(sim, p);
   r.update(dt);
-  if ((app.lootN = (app.lootN || 0) + 1) % 6 === 0) renderLoot();
+  if ((app.lootN = (app.lootN || 0) + 1) % 6 === 0) (renderLoot(), renderEmoteBtn());
   ctx.pockets.render(sim, inRunMode());
   trainBell(now);
   ctx.objets.update(sim, now);
@@ -223,6 +224,7 @@ function frame(now) {
             frozen: app.mode === 'paused' || app.mode === 'resuming',
             path: app.framePath,
             dashPath: app.frameDash,
+            emote: ctx.backend.myEmote?.() || null,
           },
     others: [...echoes(), ...crossFade(ctx.backend.others(), p)], // in the menu too: the players of my room in their runs
     carrots: worldCarrots(),

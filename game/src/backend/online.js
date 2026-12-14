@@ -37,6 +37,9 @@ import {
   newCode,
   parseRoom,
   RENAME_EVERY_MS,
+  EMOTES,
+  EMOTE_EVERY_MS,
+  EMOTE_MS,
 } from './protocol.js';
 
 const PID_KEY = 'bonhomme:v1:pid';
@@ -101,6 +104,8 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     code: CODE_RE.test(code || '') ? code : null,
     roomKey: null, // the period of the room (its key)
     rules: null, // the rules of the room's period
+    emotes: 0, // the emotes the room relays (its welcome says how many; an older room: none)
+    emote: null, // { e, at } my last emote (at: performance.now())
     players: new Map(), // id → { id, name, skin, samples: [{ t, x, y, life, f }], face, walk, startTick }
     name: cleanName(readText(NAME_KEY, '')) || null,
     askName: false,
@@ -201,6 +206,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
         st.id = w.id;
         st.room = w.room;
         st.rules = w.rules;
+        st.emotes = Number.isInteger(w.emotes) ? Math.max(0, Math.min(w.emotes, EMOTES.length)) : 0;
         st.players.clear();
         for (const p of w.players || []) addPlayer(p.id, p.name, p.skin, p.startTick); // startTick: already in a run
         loadBoard(true);
@@ -226,6 +232,11 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
       case 'k': {
         const p = st.players.get(m[1]);
         if (p) p.skin = m[2];
+        return;
+      }
+      case 'm': {
+        const p = st.players.get(m[1]);
+        if (p && Number.isInteger(m[2]) && m[2] >= 0 && m[2] < EMOTES.length) p.emote = { e: m[2], at: performance.now() };
         return;
       }
       case 's': {
@@ -417,6 +428,12 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, life: a.life + (b.life - a.life) * k, f: (k < 0.5 ? a : b).f, a, b };
   }
 
+  /** An emote still showing: { e, age } (age in ms), else null. */
+  const emoteOf = (x) => {
+    const age = x ? performance.now() - x.at : Infinity;
+    return age < EMOTE_MS ? { e: x.e, age } : null;
+  };
+
   // a new scarf, hat or hands: the others see it now (when not connected, the next connection carries it)
   onOutfit(() => st.kind === 'online' && sock.send(['k', mySkin()]));
 
@@ -593,10 +610,26 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
           roll: s.f & F_ROLL ? (p.walk * 0.2) % 1 : -1,
           sled: Boolean(s.f & F_SLED),
           alpha: 1,
+          emote: emoteOf(p.emote),
         });
       }
       return out;
     },
+
+    /** Emotes can be sent: online, in a room that relays them. */
+    canEmote: () => st.kind === 'online' && st.emotes > 0 && sock.open,
+    /** Show emote `e` (an index of EMOTES) above my snowman, to the others of my room. False when it cannot
+     *  (offline, an older server) or too soon after the last one (the room would drop it). */
+    emote(e) {
+      if (!api.canEmote() || !Number.isInteger(e) || e < 0 || e >= st.emotes) return false; // a room relaying fewer would refuse it
+      const t = performance.now();
+      if (st.emote && t - st.emote.at < EMOTE_EVERY_MS) return false;
+      if (!sock.send(['m', e])) return false;
+      st.emote = { e, at: t };
+      return true;
+    },
+    /** My emote still showing: { e, age }, else null. */
+    myEmote: () => emoteOf(st.emote),
 
     /** The ranking of the hour `key` (null when not known): [{ id, name, score, me }]. */
     board(key) {

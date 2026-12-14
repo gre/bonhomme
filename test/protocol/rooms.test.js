@@ -1,7 +1,7 @@
 // Rooms: public shards filled up to ROOM_FILL, a full room refuses, private rooms by code, many players from one place.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { ROOM_FILL, ROOM_CAP } from '../../game/src/backend/protocol.js';
+import { ROOM_FILL, ROOM_CAP, EMOTES, EMOTE_EVERY_MS } from '../../game/src/backend/protocol.js';
 import { hourKey, periodKey } from '../../game/src/local/period.js';
 import { startWorker, Client, join, sleep } from './harness.js';
 
@@ -136,6 +136,32 @@ describe('limits', () => {
     assert.deepEqual((await b.next('k')).slice(2), [skin]);
     a.send(['k', '<script>']);
     assert.deepEqual((await a.next('x')).slice(1), ['bad', 'k']);
+    a.close();
+    b.close();
+  });
+
+  test('emotes: said in the welcome, relayed to the others (not back), one per 1.5 s, a bad one refused', async () => {
+    const room = `${hourKey(Date.now())}-3`;
+    const a = new Client(w, room);
+    await a.ready;
+    assert.equal((await a.next('w'))[1].emotes, EMOTES.length);
+    const b = await enter(room);
+    a.send(['m', 1]);
+    const m = await b.next('m');
+    assert.equal(m[2], 1);
+    assert.match(m[1], /^[0-9a-f]{8}$/);
+    for (let i = 0; i < 5; i++) a.send(['m', 2]); // too soon (under EMOTE_EVERY_MS - EMOTE_SLACK_MS): dropped
+    await sleep(300);
+    assert.equal(b.msgs.filter((x) => x[0] === 'm').length, 0);
+    await sleep(EMOTE_EVERY_MS);
+    a.send(['m', 3]);
+    assert.equal((await b.next('m'))[2], 3);
+    for (const bad of [EMOTES.length, -1, 1.5, 'hello', null]) {
+      a.send(['m', bad]);
+      assert.deepEqual((await a.next('x')).slice(1), ['bad', 'm']);
+    }
+    assert.equal(a.msgs.filter((x) => x[0] === 'm').length, 0); // never back to the sender
+    assert.equal(a.closed, null);
     a.close();
     b.close();
   });
