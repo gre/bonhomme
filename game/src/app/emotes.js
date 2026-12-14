@@ -7,13 +7,13 @@
  * License, or (at your option) any later version. See LICENSE.
  */
 
-// Emotes: hello, wow, sorry, brrr, in a bubble above my snowman, seen by the players of my room (online,
+// Emotes: hello, wow, sorry, brrr, popping above my snowman, seen by the players of my room (online,
 // during a run: the others only see me then). Never in the sim: a run and its replay are the same with or
 // without them. Keys 1 2 3 4; on a gamepad the right stick (up, right, down, left); on touch a button that
 // opens a wheel of four.
 import { gamepad } from '../input/gamepad.js';
 import { EMOTES } from '../backend/protocol.js';
-import { emoteBubble, drawEmote } from '../ui/emote-art.js';
+import { emoteSprite, drawEmote } from '../ui/emote-art.js';
 import { t } from '../i18n/i18n.js';
 import { app, ctx } from './state.js';
 import { $ } from './dom.js';
@@ -56,9 +56,9 @@ export function bindEmotes() {
   // touch: the button and its wheel
   const btn = $('btn-emote');
   const wheel = $('emote-wheel');
-  const bubble = emoteBubble(0, 64);
-  bubble.setAttribute('aria-hidden', 'true');
-  btn.append(bubble);
+  const pic = emoteSprite(0, 64);
+  pic.setAttribute('aria-hidden', 'true');
+  btn.append(pic);
   const open = (on) => {
     wheel.hidden = !on;
     btn.setAttribute('aria-expanded', String(on));

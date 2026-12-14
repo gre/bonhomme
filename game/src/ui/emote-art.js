@@ -8,7 +8,7 @@
  */
 
 // The emotes' pictures (backend/protocol.js EMOTES: hello, wow, sorry, brrr), drawn on a canvas (no emoji font):
-// the bubble above a snowman (render3d/renderer.js) and the buttons of the touch wheel (app/emotes.js).
+// above a snowman (render3d/renderer.js, no plate: outlined as the names) and the buttons of the touch wheel (app/emotes.js).
 
 const INK = '#2a3550';
 const SUN = '#ffd34d';
@@ -139,27 +139,31 @@ export function drawEmote(c, e, s) {
   c.restore();
 }
 
-/** A canvas: emote `e` in a white speech bubble whose tail points down (its bottom centre). */
-export function emoteBubble(e, size = 128) {
+/** A canvas: emote `e` alone, no plate, readable on the snow as the players' names are (a soft dark
+ *  outline and a shadow under it). */
+export function emoteSprite(e, size = 128) {
+  const k = Math.round(size * 0.84);
+  const art = document.createElement('canvas');
+  art.width = art.height = k;
+  drawEmote(art.getContext('2d'), e, k);
+  // its silhouette, in the names' outline colour
+  const sil = document.createElement('canvas');
+  sil.width = sil.height = k;
+  const sc = sil.getContext('2d');
+  sc.drawImage(art, 0, 0);
+  sc.globalCompositeOperation = 'source-in';
+  sc.fillStyle = 'rgba(20,32,56,0.8)';
+  sc.fillRect(0, 0, k, k);
   const cv = document.createElement('canvas');
-  const pad = size * 0.06;
-  const bh = size * 0.86;
-  cv.width = size;
-  cv.height = Math.ceil(bh + size * 0.2);
+  cv.width = cv.height = size;
   const c = cv.getContext('2d');
-  c.shadowColor = 'rgba(10,20,40,0.35)';
-  c.shadowBlur = size * 0.05;
-  c.shadowOffsetY = size * 0.02;
-  c.fillStyle = '#fff';
-  c.beginPath();
-  c.roundRect(pad, pad, size - pad * 2, bh - pad, size * 0.26);
-  c.moveTo(size * 0.4, bh - 1);
-  c.lineTo(size * 0.5, cv.height - pad);
-  c.lineTo(size * 0.6, bh - 1);
-  c.fill();
+  const o = (size - k) / 2;
+  const w = size * 0.03; // the outline's width
+  c.shadowColor = 'rgba(10,20,40,0.55)';
+  c.shadowBlur = size * 0.06;
+  c.shadowOffsetY = size * 0.015;
+  for (let a = 0; a < 8; a++) c.drawImage(sil, o + Math.cos((a * Math.PI) / 4) * w, o - size * 0.01 + Math.sin((a * Math.PI) / 4) * w);
   c.shadowColor = 'transparent';
-  const k = size * 0.72;
-  c.translate((size - k) / 2, pad + (bh - pad - k) / 2);
-  drawEmote(c, e, k);
+  c.drawImage(art, o, o - size * 0.01); // a little high: room for the shadow below
   return cv;
 }

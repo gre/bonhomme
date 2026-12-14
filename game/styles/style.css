@@ -1285,7 +1285,7 @@ body.hand-left .jump-btn {
   left: calc(max(18px, env(safe-area-inset-left)) + 106px * var(--btn));
 }
 
-/* emotes (touch): a small bubble button above the jump button; it opens a wheel of four (app/emotes.js) */
+/* emotes (touch): a small round button above the jump button; it opens a wheel of four (app/emotes.js) */
 .emote-btn {
   pointer-events: auto;
   position: absolute;

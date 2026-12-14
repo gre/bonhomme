@@ -73,7 +73,7 @@ import { Reactifs } from './reactives.js';
 import { Faune } from './fauna.js';
 import { buildUfo } from './ufo.js';
 import { Splashes } from './splashes.js';
-import { emoteBubble } from '../ui/emote-art.js';
+import { emoteSprite } from '../ui/emote-art.js';
 import { EMOTE_MS } from '../backend/protocol.js';
 import { Wildfire, BURN_MS, fireMaterials, flicker, treeFx, catchFx } from './wildfire.js';
 // the grounds that are not snow (a snowball leaves a stain there, not a heap: #snowAt)
@@ -624,19 +624,19 @@ function setLabel(sprite, text, color, bg, size) {
   sprite.scale.set(sprite.userData.h * e.aspect, sprite.userData.h, 1);
 }
 
-/** The emotes' bubbles (ui/emote-art.js): one texture each, made when first shown. */
+/** The emotes' pictures (ui/emote-art.js, outlined, no plate): one texture each, made when first shown. */
 const emoteTex = [];
 function emoteTexture(e) {
   if (!emoteTex[e]) {
-    const cv = emoteBubble(e, 128);
+    const cv = emoteSprite(e, 128);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     emoteTex[e] = { tex, aspect: cv.width / cv.height };
   }
   return emoteTex[e];
 }
-/** Emote bubbles: this tall (world units), and a pop in, a fade out. */
-const EMOTE_H = 56;
+/** Emotes above a head: this tall (world units), and a pop in, a fade out. */
+const EMOTE_H = 46;
 const EMOTE_POP = 220;
 const EMOTE_FADE = 450;
 
@@ -6581,7 +6581,7 @@ export class Renderer3D {
     }
   }
 
-  /** An emote ({ e, age } of backend/online.js) in a bubble above a snowman's head (x, y, z its tail's tip). */
+  /** An emote ({ e, age } of backend/online.js) above a snowman's head (x, y, z: the middle of its bottom). */
   #bubble(v, emote, x, y, z, alpha) {
     if (!emote || emote.age >= EMOTE_MS) return;
     if (!v.bubble) {
