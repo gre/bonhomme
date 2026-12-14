@@ -53,14 +53,20 @@ function stateHash(sim) {
 }
 
 /** Any value: numbers, strings, booleans, arrays, Maps, Sets, plain objects (functions skipped, `depth` levels). */
-function deep(h, v, depth = 4) {
-  if (typeof v === 'number') return (h.byte(1), h.num(v));
+function deep(h, v, depth = 6) {
+  if (typeof v === 'number') return Number.isNaN(v) ? h.byte(10) : (h.byte(1), h.num(v)); // (NaN: its bits may differ)
   if (typeof v === 'string') return (h.byte(2), h.str(v), h.byte(0));
   if (typeof v === 'boolean') return h.byte(v ? 3 : 4);
   if (v == null || typeof v !== 'object') return h.byte(5);
   if (depth <= 0) return h.byte(6);
-  if (v instanceof Map || v instanceof Set) {
+  if (v instanceof Map) {
     h.byte(7);
+    h.num(v.size);
+    for (const [k, e] of v) (deep(h, k, depth - 1), deep(h, e, depth - 1));
+    return;
+  }
+  if (v instanceof Set) {
+    h.byte(11);
     h.num(v.size);
     for (const e of v) deep(h, e, depth - 1);
     return;
@@ -134,7 +140,7 @@ function shopAct(sim, r) {
     const purse = purseOf(sim);
     const ok = shop.offer.map((c, j) => j).filter((j) => stockLeft(sim, shop, j) > 0 && itemPrice(itemByCode(shop.offer[j]), sim.rules) <= purse);
     if (ok.length && p.pockets.some((c, s) => !c && !p.using[s])) return actBuy(ok[(r() * ok.length) | 0]);
-  } else if (r() < 0.0005) return actBuy((r() * 3) | 0); // anywhere, anything: the merchant says no
+  } else if (r() < 0.0005) return actBuy((r() * 3) | 0); // anywhere (at a merchant too), anything: mostly a no
   const s = (r() * POCKETS) | 0;
   if (p.pockets[s] && !p.using[s] && r() < 0.01) return actUse(s);
   return 0;

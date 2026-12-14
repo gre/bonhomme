@@ -25,6 +25,8 @@ const ticks = +arg('ticks', 18_000); // 5 minutes (most runs melt before)
 const browsers = arg('browsers', 'chromium,firefox,webkit')
   .split(',')
   .filter((b) => b && b !== 'none');
+const unknown = browsers.filter((b) => !['chromium', 'firefox', 'webkit'].includes(b));
+if (unknown.length) (console.error(`unknown browser: ${unknown.join(', ')} (chromium, firefox, webkit or none)`), process.exit(2));
 
 const repro = `pnpm test:fuzz --seed=${seed} --runs=${nRuns} --ticks=${ticks}`;
 console.log(`fuzz seed ${seed}: ${nRuns} runs of up to ${ticks} ticks, rules ${RULES}, node + ${browsers.join(' + ') || 'no browser'}`);
@@ -76,8 +78,8 @@ if (browsers.length) {
   const root = fileURLToPath(new URL('..', import.meta.url));
   const types = { '.js': 'text/javascript', '.html': 'text/html', '.json': 'application/json' };
   const server = createServer(async (req, res) => {
-    const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
     try {
+      const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
       if (path.includes('..')) throw new Error();
       const body = await readFile(join(root, path));
       res.writeHead(200, { 'content-type': types[extname(path)] || 'application/octet-stream' });
@@ -112,7 +114,7 @@ if (browsers.length) {
       if (a.hashes[k] !== b.hashes[k]) return { tick: k + 1, what: 'the snowman (x, y, life, score)' };
       if (a.world[k] !== b.world[k]) return { tick: k + 1, what: 'the world (dogs, bears, bales, cars, shots…)' };
     }
-    return { tick: upTo, what: 'the end of the run' };
+    return null; // the same tick by tick: what differs is not hashed (score, ticks, dead)
   }
 
   for (const name of browsers) {
