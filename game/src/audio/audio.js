@@ -97,7 +97,8 @@ export function passing(v, p) {
 
 /** A close call: it just went past him, beside his hit box but not far. */
 export function isCloseCall(prevAlong, along, aside, p) {
-  return prevAlong < 0 && along >= 0 && aside < (p.h || 40) * 0.3 + HORN.hitHalf + HORN.gap;
+  const box = (p.h || 40) * 0.3 + HORN.hitHalf; // through him (a roll, a jump over it) is no close call
+  return prevAlong < 0 && along >= 0 && aside >= box && aside < box + HORN.gap;
 }
 
 class Audio {
@@ -595,7 +596,7 @@ class Audio {
       const doppler = dopplerFactor(dx, dy, car.vx - pvx, (car.vy || 0) - pvy);
 
       // Base pitch depends on car speed + deterministic per-car timbre (sedan vs heavy truck)
-      const speed = Math.abs(car.vx);
+      const speed = Math.hypot(car.vx, car.vy || 0);
       const timbre = 0.84 + ((car.look || 0) % 100) * 0.0032; // ~0.84..1.16
       const baseFreq = (40 + speed * 66) * timbre; // a bit lower than before (less shrill)
       const freq = baseFreq * doppler;
@@ -616,17 +617,21 @@ class Audio {
 
   /**
    * Close calls: a car (or a train, train: true) going past the snowman just beside him honks, from
-   * where it is, with its Doppler. vehicles: { key, x, y, vx, vy?, train?, hit? }. Not every one, at most
-   * one horn every HORN.every s.
+   * where it is, with its Doppler. vehicles: { key, x, y, vx, vy?, train?, hit? }; hits: keys of those
+   * that hit him (sim.hitCars). Not every one, at most one horn every HORN.every s.
    */
-  honks(vehicles, player) {
+  honks(vehicles, player, hits = null) {
     if (!this.ctx || this.muted || this.ctx.state !== 'running' || !player || player.dead) return;
     const t = this.ctx.currentTime;
     for (const v of vehicles) {
       const { along, aside } = passing(v, player);
       const prev = this.passes.get(v.key);
-      this.passes.set(v.key, { along, at: t });
-      if (!prev || t - prev.at > 0.5 || v.hit || !isCloseCall(prev.along, along, aside, player)) continue;
+      const vy = v.vy || 0;
+      this.passes.set(v.key, { along, at: t, vx: v.vx, vy });
+      if (!prev || t - prev.at > 0.5 || v.hit || hits?.has(v.key)) continue;
+      // a crossroads car turning: its "along" axis moved, no pass to read from it this frame
+      if (prev.vx * v.vx + prev.vy * vy < 0.95 * Math.hypot(prev.vx, prev.vy) * Math.hypot(v.vx, vy)) continue;
+      if (!isCloseCall(prev.along, along, aside, player)) continue;
       if (t - this.hornAt < HORN.every || Math.random() > HORN.chance) continue;
       this.hornAt = t;
       const dx = v.x - player.x;

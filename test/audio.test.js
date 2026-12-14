@@ -27,4 +27,6 @@ test('close call: past him, just beside his hit box', () => {
   const far = car(205, -120);
   assert.ok(!isCloseCall(before.along, far.along, far.aside, p)); // a lane further: no
   assert.ok(!isCloseCall(after.along, car(215, -50).along, 50, p)); // already past
+  const through = car(205, -5);
+  assert.ok(!isCloseCall(before.along, through.along, through.aside, p)); // through him (roll, jump)
 });

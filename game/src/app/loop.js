@@ -122,7 +122,7 @@ function sounds(sim, p) {
     }
   }
   audio.updateCars(sim.cars, p, true);
-  audio.honks(sim.cars, p);
+  audio.honks(sim.cars, p, sim.hitCars);
   audio.honks(nearTrains(sim, p), p);
   const moving = p.vx || p.vy;
   // the music fades in once the run really starts (50 m → 100 m)
