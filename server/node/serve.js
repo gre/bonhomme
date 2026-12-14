@@ -46,9 +46,14 @@ const server = http.createServer(async (req, res) => {
 });
 const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * MAX_MESSAGE });
 server.on('upgrade', (req, socket, head) => {
-  const url = new URL(req.url, 'http://localhost');
-  const m = /^\/parties\/room\/([^/]+)$/.exec(url.pathname);
   const refuse = (status) => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\n\r\n`);
+  let url;
+  try {
+    url = new URL(req.url, 'http://localhost');
+  } catch {
+    return refuse('400 Bad Request'); // (a path that is no URL, "//": not an error of ours)
+  }
+  const m = /^\/parties\/room\/([^/]+)$/.exec(url.pathname);
   if (!m || !parseRoom(m[1])) return refuse('404 Not Found');
   if (!allowedOrigin(req.headers.origin)) return refuse('403 Forbidden');
   wss.handleUpgrade(req, socket, head, (ws) => host.connect(ws, m[1], url.searchParams));
