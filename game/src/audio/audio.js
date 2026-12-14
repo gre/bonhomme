@@ -537,6 +537,7 @@ class Audio {
 
   /** Continuous engine rumble + physical Doppler shift + stereo panning for nearby cars. */
   updateCars(cars, player, active = true) {
+    if (!active) this.passes.clear(); // out of a run (menu, pause, death, a new village): no pass carried over
     if (!this.ctx || this.ctx.state !== 'running') return;
     const t = this.ctx.currentTime;
     if (!active || this.muted || !player || !cars?.length) {

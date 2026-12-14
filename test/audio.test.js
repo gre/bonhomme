@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dopplerFactor, passing, isCloseCall, HORN } from '../game/src/audio/audio.js';
+import { dopplerFactor, passing, isCloseCall, HORN, audio } from '../game/src/audio/audio.js';
 
 const semis = (f) => 12 * Math.log2(f);
 
@@ -31,6 +31,36 @@ test('close call: past him, just beside his hit box', () => {
   assert.ok(!isCloseCall(before.along, through.along, through.aside, p)); // through him (roll, jump)
 });
 
-test('horns are a rare surprise', () => {
-  assert.ok(HORN.chance <= 0.2 && HORN.every >= 20);
+test('horns are a rare surprise: the chance roll and the cooldown', () => {
+  // a fake WebAudio context: every node and param accepts anything; count the horn oscillators
+  let oscs = 0;
+  const node = () => new Proxy(() => {}, { get: (_, k) => (k === 'connect' ? () => node() : node()), set: () => true, apply: () => node() });
+  const ctx = new Proxy(
+    { state: 'running', currentTime: 0 },
+    { get: (o, k) => (k in o ? o[k] : k === 'createOscillator' ? () => (oscs++, node()) : () => node()) },
+  );
+  const saved = { ctx: audio.ctx, master: audio.master, muted: audio.muted, random: Math.random };
+  Object.assign(audio, { ctx, master: node(), muted: false, hornAt: -Infinity });
+  const p = { x: 200, y: 0, h: 30 };
+  const pass = (key, roll) => {
+    Math.random = () => roll;
+    audio.honks([{ key, x: 190, y: -50, vx: 0.5 }], p);
+    audio.honks([{ key, x: 205, y: -50, vx: 0.5 }], p);
+  };
+  try {
+    pass('a', HORN.chance + 0.01); // a close call, not picked
+    assert.equal(oscs, 0);
+    pass('b', 0); // picked: beep-beep (2 blasts x 2 tones)
+    assert.equal(oscs, 4);
+    ctx.currentTime = HORN.every - 1;
+    pass('c', 0); // picked, but too soon after the last one
+    assert.equal(oscs, 4);
+    ctx.currentTime = HORN.every + 1;
+    pass('d', 0);
+    assert.equal(oscs, 8);
+    assert.ok(HORN.chance <= 0.2 && HORN.every >= 20); // a surprise now and then
+  } finally {
+    Math.random = saved.random;
+    Object.assign(audio, { ctx: saved.ctx, master: saved.master, muted: saved.muted });
+  }
 });
