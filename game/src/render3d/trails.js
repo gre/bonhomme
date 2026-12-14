@@ -46,6 +46,9 @@ const SIZES = { low: [384, 1024], medium: [512, 1536], high: [1024, 2048] };
 const MAX_STAMPS = 768;
 
 const TRAIL_STYLE = { neige: 0, pattes: 0, paillettes: 0.25 };
+const DRY_MS = 60; // wet snow dries: one step of 1/255 of the B channel every DRY_MS (a 0.6 print: ~9 s)
+const DRY_EVERY = 300; // ms between two drying passes
+const DRY_FOR = 20000; // after the last wet stamp, the drying runs that long (then the texture is left alone)
 
 /** The world band the trail ring holds is [to, to + TH - 96] (stamps elsewhere would wrap around). When
  *  the view [zTop, zBot] goes up or (retour 40: the practice village, below the start) down, the ring
@@ -148,6 +151,25 @@ export class Trails {
       this.clearScene.add(m);
       return m;
     });
+    // drying: a quad over the whole ring that takes a little off the wet channel (B) only
+    this.dryScene = new THREE.Scene();
+    this.dryMat = new THREE.ShaderMaterial({
+      uniforms: { uDry: { value: 0 } },
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.ReverseSubtractEquation, // dst - src
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform float uDry; void main() { gl_FragColor = vec4(0.0, 0.0, uDry, 0.0); }',
+    });
+    const dry = new THREE.Mesh(new THREE.PlaneGeometry(TW + 4, TH + 4), this.dryMat);
+    dry.position.set(X0 + TW / 2, TH / 2, 0);
+    dry.frustumCulled = false;
+    this.dryScene.add(dry);
+    this.dryAcc = 0;
+    this.wetFor = 0;
     this.n = 0;
     this.last = new Map();
     this.gain = 1; // strength of the next stamps (the other players' trails are lighter, see render3d)
@@ -176,6 +198,7 @@ export class Trails {
     this.clearedTo = null;
     this.last.clear();
     this.n = 0;
+    this.wetFor = 0;
   }
 
   /** One stamp at world (x, z), radius r. kind: { groove, rim, wet } in 0..1. */
@@ -195,6 +218,7 @@ export class Trails {
     if (this.n >= MAX_STAMPS) return;
     const i = this.n++;
     if (this.gain !== 1) ((g *= this.gain), (rim *= this.gain), (wet *= this.gain));
+    if (wet > 0) this.wetFor = DRY_FOR;
     this.aPos.array[i * 2] = x;
     this.aPos.array[i * 2 + 1] = z;
     this.aRad.array[i] = r;
@@ -336,14 +360,27 @@ export class Trails {
     l.z = z;
   }
 
-  /** Before each frame: clear the rows that are about to appear ahead, render the new stamps. */
-  flush(zTop, zBot = zTop) {
+  /** Before each frame: clear the rows that are about to appear ahead, dry the wet snow a little, render
+   *  the new stamps. `time`: the frame clock (ms), for the drying. */
+  flush(zTop, zBot = zTop, time = performance.now()) {
     const gl = this.gl;
     this.uniforms.uTrailTime.value = performance.now() / 1000;
+    const dt = Math.min(200, Math.max(0, time - (this.lastFlush ?? time)));
+    this.lastFlush = time;
+    let dry = 0;
+    if (this.wetFor > 0) {
+      this.wetFor -= dt;
+      this.dryAcc += dt;
+      // a few steps at once, ~3 times a second (each drying pass blends over the whole texture)
+      if (this.dryAcc >= DRY_EVERY) {
+        dry = Math.floor(this.dryAcc / DRY_MS);
+        this.dryAcc -= dry * DRY_MS;
+      }
+    } else this.dryAcc = 0;
     // retour 40: the ring also follows the view downwards (the practice village, below the start)
     const down = this.clearedTo != null && ringMove(this.clearedTo, zTop, zBot).to > this.clearedTo;
     // nothing to clear nor stamp this frame: skip the render-target switch (a full tile flush on mobile GPUs)
-    if (!this.needClear && !this.n && !down && this.clearedTo != null && zTop - 64 >= this.clearedTo) {
+    if (!this.needClear && !this.n && !dry && !down && this.clearedTo != null && zTop - 64 >= this.clearedTo) {
       for (const [id, l] of this.last) {
         if (!l.seen) this.last.delete(id);
         else l.seen = false;
@@ -367,6 +404,10 @@ export class Trails {
     const mv = ringMove(this.clearedTo, zTop, zBot);
     for (const [z0, z1] of mv.bands) this.#clearBand(z0, z1);
     this.clearedTo = mv.to;
+    if (dry) {
+      this.dryMat.uniforms.uDry.value = Math.min(255, dry) / 255;
+      gl.render(this.dryScene, this.camera);
+    }
     if (this.n) {
       for (const a of [this.aPos, this.aRad, this.aKind, this.aRot]) {
         a.clearUpdateRanges(); // only the stamps of this frame go to the GPU (768 slots)
@@ -447,7 +488,8 @@ const TRAIL_GLSL = `        vec4 tr = texture2D(uTrail, vec2((wp.x - uTrailMap.x
             tSpark = step(0.82, gh) * (1.0 - smoothstep(0.05, 0.3, gr)) * tw * clamp(tGroove + tRim * 0.6, 0.0, 1.0);
           #endif
         #endif
-        snow = mix(snow, snow * vec3(0.55, 0.62, 0.74), tWet * 0.55);    // wet, melted snow
+        // wet, melted snow: towards a damp grey-blue (a darkening of the white alone was lost in its glare)
+        snow = mix(snow, vec3(0.1, 0.17, 0.3), smoothstep(0.0, 0.8, tWet) * 0.9);
         float sty = tr.a;
         if (sty > 0.12) {
           // glitter: tiny golden specks in the groove
@@ -511,7 +553,7 @@ ${TRAIL_GLSL}        diffuseColor.rgb *= snow;`,
       )
       .replace(
         '#include <roughnessmap_fragment>',
-        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.25, tWet);\nroughnessFactor = mix(roughnessFactor, 0.6, tGroove * 0.5);',
+        '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.55, tWet);\nroughnessFactor = mix(roughnessFactor, 0.6, tGroove * 0.5);',
       )
       .replace(
         '#include <normal_fragment_maps>',

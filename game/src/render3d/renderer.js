@@ -50,6 +50,8 @@ import {
   airLiftScale,
   TOWN_SIGN,
   villageAltitude,
+  SNOW_LOW,
+  SNOW_CRIT,
 } from '../sim/sim.js';
 import { lookOf } from '../sim/look.js';
 import { t, num } from '../i18n/i18n.js';
@@ -727,6 +729,7 @@ function makeKit(quality) {
 }
 
 // ── snowman model (unit: body radius = 1, forward = -z) ───────────────────
+const DRAPE = { y: 1.3 + 0.31 * Math.sin(0.7), z: 0.62 - 0.31 * Math.cos(0.7) }; // top end of the scarf tail, at rest
 function std(color, o = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...o });
 }
@@ -798,6 +801,13 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
     nose = mesh(g.sphereLo, std('#e5002b', { roughness: 0.2, emissive: 0x900010, emissiveIntensity: 0.7 }), 0, 1.78, -0.66, 0.17);
   } else nose = mesh(g.cone, kit.carrot, 0, 1.8, -0.9, 0.1, 0.62, 0.1);
   nose.rotation.x = -Math.PI / 2;
+  // the nose on a pivot at the face: it droops when he is about to melt (#placeMan)
+  const snout = new THREE.Group();
+  snout.position.set(0, nose.position.y, -0.55);
+  nose.position.z += 0.55;
+  nose.position.y = 0;
+  snout.add(nose);
+  body.add(snout);
   // scarf
   part = 'scarf';
   const knit = gfx('man') ? { map: G2.knitTex() } : {};
@@ -820,8 +830,13 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
     t.userData.part = 'scarf';
     body.add(t);
   });
-  const tail = mesh(g.box, scarfMats[0], 0.3, 1.3, 0.62, 0.22, 0.06, 0.62);
-  tail.rotation.x = 0.7;
+  // the scarf tail hangs from its top end (a pivot): it drags on the ground when he is about to melt
+  const drape = new THREE.Group();
+  drape.position.set(0.3, DRAPE.y, DRAPE.z);
+  drape.rotation.x = 0.7;
+  body.add(drape);
+  const tail = mesh(g.box, scarfMats[0], 0, 0, 0.31, 0.22, 0.06, 0.62);
+  drape.add(tail);
   if (gfx('man')) {
     // fringe at the end of the scarf
     for (let i = 0; i < 4; i++) {
@@ -1041,7 +1056,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
     }
   }
   if (merge) {
-    G2.mergeStatic(body, new Set([...arms, tail]));
+    G2.mergeStatic(body, new Set([...arms, drape, snout]));
     // the moving parts keep their pivot: inside each, the pieces with the same material and shadow
     // flag become one (fringe of the scarf tail, twig fingers, mitten and thumb)
     for (const pivot of [...arms, tail]) {
@@ -1127,7 +1142,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
     }
   }
   body.rotation.order = 'YXZ'; // yaw (facing) first, then the roll around its own side axis
-  return { root, body, arms, tail, mats: mats2, skin: skinId, echo, lite, fade, tint };
+  return { root, body, arms, tail, drape, snout, mats: mats2, skin: skinId, echo, lite, fade, tint };
 }
 
 // ── car model (length along x, facing +x) ────────────────────────────────
@@ -3478,6 +3493,7 @@ export class Renderer3D {
     this.camAlt = 0;
     for (const id of [...this.deathAnims.keys()]) this.#clearDeathAnim(id);
     this.trails.reset();
+    for (const v of this.men.values()) v.sag = 0; // a new run: no drooping nose from the last melt
     for (const t of this.texts) t.sprite.visible = false;
     this.fenceCell = null;
     this.crossPosts?.clear();
@@ -4236,7 +4252,7 @@ export class Renderer3D {
       for (const cw of sim.active.values())
         for (const b of cw.balls) if (b.kind === 1 && b.y > zTop && b.y < zBot) this.trails.stamp(b.x, b.y, ballHalf(b) * 2.2, 0, 0, 0.22);
     }
-    if (this.frameN % (this.q.trailEvery || 1) === 0) this.trails.flush(zTop, zBot);
+    if (this.frameN % (this.q.trailEvery || 1) === 0) this.trails.flush(zTop, zBot, this.time);
     this.#updateParticles(focusZ);
     for (const t of this.texts)
       if (t.sprite.visible) (t.sprite.position.set(t.x, 34 + t.age * 0.035, t.z), (t.sprite.material.opacity = 1 - (t.age / 900) ** 2));
@@ -5999,17 +6015,32 @@ export class Renderer3D {
     return v;
   }
 
-  #placeMan(v, { x, y, w, face, walk, squash = 0, melt = 0, alpha = 1 }) {
+  #placeMan(v, { x, y, w, face, walk, squash = 0, life = Infinity, alpha = 1 }) {
     const R = w * 0.25;
     v.root.position.set(x, 0, y);
     v.body.rotation.y = -(face + Math.PI / 2);
+    // under the gauge's critical mark (the HUD's crit): the carrot droops, the scarf drags on the snow
+    // behind him, he slumps a little; all of it eases back when he gains snow
+    const sagTo = life < SNOW_CRIT ? 0.45 + 0.55 * clamp((SNOW_CRIT - life) / (SNOW_CRIT * 0.6), 0, 1) : 0;
+    v.sag = lerp(v.sag || 0, sagTo, 1 - Math.pow(0.9, (this.lastDt || 16) / 16.7));
+    if (v.sag < 0.002) v.sag = 0;
+    const k = v.sag;
     const sq = 1 + squash * 0.18;
-    v.body.scale.set(R * sq, R / sq, R * sq);
+    v.body.scale.set(R * sq * (1 + k * 0.05), (R / sq) * (1 - k * 0.09), R * sq * (1 + k * 0.05));
     v.arms[0].rotation.x = Math.sin(walk) * 0.5;
     v.arms[1].rotation.x = -Math.sin(walk) * 0.5;
-    v.tail.rotation.z = Math.sin(this.time * 0.012 + walk) * 0.25;
+    v.snout.rotation.x = -k * (0.72 + Math.sin(this.time * 0.009 + walk * 0.5) * 0.1);
+    v.snout.rotation.y = k * (0.3 + Math.sin(this.time * 0.006) * 0.08); // and to one side (seen from above)
+    // the scarf tail: from its rest (hanging back from the neck) to a longer end lying on the snow behind
+    v.drape.position.set(0.3, lerp(DRAPE.y, 1.58, k), lerp(DRAPE.z, 0.67, k));
+    v.drape.rotation.x = 0.7 + k * 0.17;
+    const tl = 0.62 + k * 1.45;
+    v.tail.scale.z = tl;
+    v.tail.position.z = tl / 2;
+    v.tail.rotation.z = Math.sin(this.time * 0.012 + walk) * 0.25 * (1 - k * 0.7);
+    const melt = clamp((SNOW_CRIT - life) / SNOW_CRIT, 0, 1);
     v.body.position.y = Math.abs(Math.sin(walk)) * R * 0.06;
-    v.puddle.visible = melt > 0;
+    v.puddle.visible = melt > 0 && !v.echo; // (not under a ghost: an opaque disc under a see-through man)
     v.puddle.scale.set(R * (1.6 + melt), 1, R * (1.4 + melt));
     v.puddle.position.y = 0.2;
     v.blob.visible = this.blobs && !v.echo;
@@ -6030,6 +6061,70 @@ export class Renderer3D {
       if (v.contact) v.contact.visible = alpha > 0.5;
     }
     return R;
+  }
+
+  /** Low on snow (under the gauge's low mark, the HUD's low): drops fall from his body, a few a second
+   *  and more as he gets lower, and he leaves damp prints in the snow (they dry: trails.js). Under the
+   *  critical mark, the end of his scarf (#placeMan) scuffs a thin line behind him. `ground`: he walks
+   *  on the snow (not in the air, rolling, on a sled), so the prints and the scuff are stamped. */
+  #meltMarks(v, x, y, R, life, ground) {
+    const low = life < SNOW_LOW ? clamp((SNOW_LOW - life) / SNOW_LOW, 0, 1) : 0;
+    if (!low) {
+      v.wetAt = v.scuffAt = null;
+      return;
+    }
+    const lift = v.root.position.y;
+    if (lift > 2) return; // in the air, on a mound or a sled (the drops would land inside the ground)
+    v.dripAcc = (v.dripAcc || 0) + ((this.lastDt || 16) * (2 + 16 * low)) / 1000;
+    for (; v.dripAcc >= 1; v.dripAcc--) {
+      if (this.fx.length > 1300) continue;
+      const a = Math.random() * TAU;
+      const h = R * (0.45 + Math.random() * 0.95);
+      this.fx.push({
+        x: x + Math.cos(a) * R * 0.95,
+        y: lift + h,
+        z: y + Math.sin(a) * R * 0.95,
+        vx: 0,
+        vz: 0,
+        vy: -0.02,
+        age: 0,
+        life: Math.sqrt((2 * (lift + h)) / 0.0006) + 120, // falls, then a beat on the snow
+        size: 1.4 + R * 0.08 + Math.random() * 0.6,
+        color: [0.35, 0.62, 1],
+        drag: 1,
+        grow: 0,
+        alpha: 0.9,
+      });
+    }
+    if (!ground) {
+      v.wetAt = v.scuffAt = null;
+      return;
+    }
+    // damp prints: left, right, a stride apart, darker and bluer than the furrow (wet only: no groove, no rim)
+    const l = v.wetAt;
+    const d = l ? Math.hypot(x - l.x, y - l.y) : Infinity;
+    if (d > R * 6) v.wetAt = { x, y, side: 1 };
+    else if (d >= R * 0.75) {
+      l.side = -l.side;
+      const off = (R * 0.32 * l.side) / d;
+      this.trails.stamp(x - (y - l.y) * off, y + (x - l.x) * off, R * (0.3 + 0.12 * low), 0, 0, 0.3 + 0.6 * low);
+      Object.assign(l, { x, y });
+    }
+    // the scarf end on the snow: a thin damp line dragged in the furrow
+    if (v.sag < 0.4 || !v.tail.parent) {
+      v.scuffAt = null;
+      return;
+    }
+    v.root.updateMatrixWorld(true);
+    const e = v.tail.localToWorld((this.scuffV ||= new THREE.Vector3()).set(0, 0, 0.5));
+    const s = v.scuffAt;
+    const sd = s ? Math.hypot(e.x - s.x, e.z - s.z) : Infinity;
+    if (sd > R * 4) v.scuffAt = { x: e.x, z: e.z };
+    else if (sd > 0.5) {
+      const n = Math.ceil(sd / Math.max(0.8, R * 0.06));
+      for (let i = 1; i <= n; i++) this.trails.stamp(s.x + ((e.x - s.x) * i) / n, s.z + ((e.z - s.z) * i) / n, R * 0.08, 0, 0, 0.55 * v.sag);
+      Object.assign(s, { x: e.x, z: e.z });
+    }
   }
 
   /** Rolling: fast multi-spin tumble tucked into a snowball (k = progress of the roll, 0..1). */
@@ -6093,30 +6188,8 @@ export class Renderer3D {
         face: view.me.face,
         walk: view.me.walk,
         squash: view.me.squash,
-        melt: clamp((70 - p.life) / 70, 0, 1),
+        life: p.life,
       });
-      // low on snow: he drips, and leaves a wet darker trail
-      const dg = view.danger || 0;
-      if (dg > 0 && !view.me.frozen) {
-        if (Math.random() < 0.15 + 0.5 * dg)
-          this.fx.length < 1300 &&
-            this.fx.push({
-              x: p.x + (Math.random() - 0.5) * R * 1.3,
-              y: R * (0.6 + Math.random() * 0.9),
-              z: p.y + (Math.random() - 0.5) * R * 0.8,
-              vx: 0,
-              vz: 0,
-              vy: -0.02,
-              age: 0,
-              life: 420,
-              size: 1.3 + Math.random() * 0.9,
-              color: [0.45, 0.7, 1],
-              drag: 1,
-              grow: 0,
-              alpha: 0.9,
-            });
-        if (this.frameN % 3 === 0) this.trails.stamp(p.x + (Math.random() - 0.5) * R * 0.5, p.y + R * 0.2, R * (0.35 + 0.35 * dg), 0, 0, 0.25 + 0.35 * dg);
-      }
       // on the lava he steams and sizzles
       if (p.lava && Math.random() < 0.5)
         G2.puff(this, p.x + (Math.random() - 0.5) * R * 1.6, R * 0.6, p.y + (Math.random() - 0.5) * R, {
@@ -6172,6 +6245,7 @@ export class Renderer3D {
       } else v.body.rotation.x = 0;
       // rules ≥ 18 (and rules ≥ 35 spring bounces): the height follows the airtime / bounce lift
       this.#airPose(v, R, p.air > 0 ? Math.sin((1 - p.air / p.airMax) * Math.PI) * airLiftScale(p, sim.rules) : 0, ground(p.x, p.y) + (p.sled ? 5 : 0));
+      if (!view.me.frozen) this.#meltMarks(v, p.x, p.y, R, p.life, !p.sled && !(p.air > 0) && !(p.dash > 0));
       this.#updateSleds(sim, p, R, ground, sledBank);
       // fresh snow under his feet: a few sparkles (he is growing)
       if (p.fresh && Math.random() < 0.25)
@@ -6204,7 +6278,7 @@ export class Renderer3D {
       const magVacuum = sim.rules >= 35 && (p.aimant > 0 || p.magnet > 0) && p.fresh >= 2 && !(p.air > 0);
       for (let i = 0; i + 3 < path.length && !p.sled; i += 4) {
         // (on the sled: only its runners leave grooves, #updateSleds)
-        const melt = clamp((70 - path[i + 3]) / 70, 0, 1);
+        const melt = clamp((SNOW_CRIT - path[i + 3]) / SNOW_CRIT, 0, 1);
         // a roll or magnet ground-snow vacuum flattens a wide packed band (distinct from the walking groove)
         if (dashes[i / 4] || (!view.me.path?.length && p.dash > 0))
           this.trails.trace('me', path[i], path[i + 1], path[i + 2] * 0.25 * 1.4, 0.45, 1, melt * 0.7, trailLook === 'pattes' ? 'neige' : trailLook);
@@ -6234,11 +6308,17 @@ export class Renderer3D {
       if (o.events) this.onEvents(o.events, sim, { other: true, id: o.trail?.id || o.id, r: w * 0.25 });
       if (o.hidden) continue; // just died: his death animation stands in for him
       const v = this.#snowman(o.id, o.skin || 'classique', Boolean(o.echo), !o.echo, o.tint);
-      const R = this.#placeMan(v, { x: o.x, y: o.y, w, face: o.face, walk: o.walk, alpha: o.echo ? 1 : (o.alpha ?? 1) });
+      const R = this.#placeMan(v, { x: o.x, y: o.y, w, face: o.face, walk: o.walk, life: o.life, alpha: o.echo ? 1 : (o.alpha ?? 1) });
       if (o.roll >= 0) this.#rollPose(v, R, o.roll, sim.rules);
       else v.body.rotation.x = 0;
       const riding = Boolean(o.sled) && !o.echo;
       this.#airPose(v, R, o.air || 0, ground(o.x, o.y) + (riding ? 5 : 0));
+      if (!o.echo) {
+        // (the other players' marks: as light as their trails)
+        this.trails.gain = OTHER_TRAIL;
+        this.#meltMarks(v, o.x, o.y, R, o.life, Boolean(o.trail) && !riding && !(o.air > 0) && !(o.roll >= 0));
+        this.trails.gain = 1;
+      }
       if (riding) {
         if (!v.sled) {
           v.sled = sledModel(this.kit);
@@ -6286,7 +6366,7 @@ export class Renderer3D {
       // (other moments of the world) leave none. Not in the air; one trail per run (o.trail.id).
       if (o.trail && !o.echo) {
         const look = lookOf(o.skin || 'classique').trail;
-        const melt = clamp((70 - o.life) / 70, 0, 1) * 0.7;
+        const melt = clamp((SNOW_CRIT - o.life) / SNOW_CRIT, 0, 1) * 0.7;
         const path = o.trail.path?.length ? o.trail.path : [o.x, o.y, (o.roll >= 0 ? 1 : 0) | (o.air > 0 ? 2 : 0)];
         this.trails.gain = OTHER_TRAIL;
         for (let i = 0; i + 2 < path.length; i += 3) {
@@ -6304,6 +6384,7 @@ export class Renderer3D {
       if (v.used) continue;
       if (id === 'me') {
         v.root.visible = false;
+        v.sag = 0; // (dead: he comes back with his nose up)
         continue;
       }
       this.#poolMan(v);
@@ -6394,6 +6475,8 @@ export class Renderer3D {
 
   /** A snowman no longer drawn: hidden and kept for the next one of the same look (12 at most). */
   #poolMan(v) {
+    v.sag = 0;
+    v.wetAt = v.scuffAt = null;
     this.manPool ||= new Map();
     let n = 0;
     for (const a of this.manPool.values()) n += a.length;

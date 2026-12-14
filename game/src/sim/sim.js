@@ -2098,6 +2098,9 @@ const FENCE_IN = 7;
 /** How close to the field's edge his centre goes, for a snowman w wide: rules ≥ EDGE_RULES, his body
  *  (radius w / 4, as drawn and as it hits things) touches the fence; before, half his width inside. */
 export const edgeHalf = (w, rules = RULES) => (rules >= EDGE_RULES ? w * 0.25 - FENCE_IN : w / 2);
+/** The marks of the snow gauge (the HUD bar, the snowman's look; never the rules): low, then critical. */
+export const SNOW_LOW = 150;
+export const SNOW_CRIT = 60;
 export const toMeters = (maxProgress) => Math.floor(Math.max(0, -maxProgress) / 10);
 export function ballHalf(b) {
   return (b.kind === 0 ? 19.2 : 9.6) * b.scale;

@@ -9,7 +9,7 @@
 
 // The in-run HUD: distance, snow gauge, loot counters, roll recharge, the controls help of the first
 // 100 m and the low-snow danger (grey picture, muffled sound).
-import { dashCooldown, powerTicks } from '../sim/sim.js';
+import { dashCooldown, powerTicks, SNOW_LOW, SNOW_CRIT } from '../sim/sim.js';
 import { purseOf } from '../sim/items.js';
 import { audio } from '../audio/audio.js';
 import { icon } from '../ui/icons.js';
@@ -54,8 +54,8 @@ export function updateHud() {
   $('hud-size').textContent = size.toFixed(1);
   $('hud-bar').style.width = `${Math.max(3, Math.min(100, (p.life / 500) * 100))}%`;
   const el = document.querySelector('.hud-size');
-  el.classList.toggle('low', p.life < 150);
-  el.classList.toggle('crit', p.life < 60);
+  el.classList.toggle('low', p.life < SNOW_LOW);
+  el.classList.toggle('crit', p.life < SNOW_CRIT);
 }
 
 // ── roll recharge: a ring around the touch button, or a HUD chip without touch buttons ──
