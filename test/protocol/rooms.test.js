@@ -127,11 +127,11 @@ describe('limits', () => {
     b.close();
   });
 
-  test('a new scarf reaches the others; a bad look string is refused', async () => {
+  test('a new look (scarf, hat, hands) reaches the others; a bad look string is refused', async () => {
     const room = `${hourKey(Date.now())}-4`;
     const a = await enter(room);
     const b = await enter(room);
-    const skin = 'o:classique.or.carotte.branches.charbon.neige';
+    const skin = 'o:roi.or.carotte.lanterne.charbon.neige';
     a.send(['k', skin]);
     assert.deepEqual((await b.next('k')).slice(2), [skin]);
     a.send(['k', '<script>']);

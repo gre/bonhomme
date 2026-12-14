@@ -16,7 +16,7 @@
 import { RULES, TICK_MS, PAUSE, encodeRle } from '../sim/sim.js';
 import { villageAt, villageOf, periodKey } from '../local/period.js';
 import { readText, writeText } from '../local/storage.js';
-import { mySkin, onScarf } from '../local/scarf.js';
+import { mySkin, onOutfit } from '../local/outfit.js';
 import { createLocalBackend } from './local.js';
 import { createSocket, createClock, getJSON, urls } from './net.js';
 import {
@@ -417,8 +417,8 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, life: a.life + (b.life - a.life) * k, f: (k < 0.5 ? a : b).f, a, b };
   }
 
-  // a new scarf: the others see it now (when not connected, the next connection carries it)
-  onScarf(() => st.kind === 'online' && sock.send(['k', mySkin()]));
+  // a new scarf, hat or hands: the others see it now (when not connected, the next connection carries it)
+  onOutfit(() => st.kind === 'online' && sock.send(['k', mySkin()]));
 
   const api = {
     get kind() {

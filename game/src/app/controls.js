@@ -17,7 +17,8 @@ import { startRun, pause, resume, toMenu, skipDeath } from './run.js';
 import { show, renderSettings, renderQualityBtn } from './screens.js';
 import { cycleQuality, qualityText } from './quality.js';
 import { writeText, readChoice } from '../local/storage.js';
-import { SCARVES, myScarf, setScarf } from '../local/scarf.js';
+import { SCARVES, HATS, HANDS, myPiece, wear } from '../local/outfit.js';
+import { icon } from '../ui/icons.js';
 import { t, lang, LANGS, setLang } from '../i18n/i18n.js';
 
 export const ECHO_KEY = 'bonhomme:echo-shown';
@@ -44,23 +45,51 @@ export function bindControls() {
   click('btn-play', () => startRun());
   click('btn-help', () => show('help'));
   click('btn-credits', () => show('credits'));
-  // the scarf: four colours, on my snowman, my carrots and what the others see of me
-  const scarves = SCARVES.map((s) => {
-    const b = document.createElement('button');
-    b.className = 'swatch';
-    b.style.setProperty('--c', s.color);
-    b.setAttribute('role', 'radio');
-    b.setAttribute('aria-label', t(`scarf.${s.id}`));
-    b.title = t(`scarf.${s.id}`);
-    b.addEventListener('click', () => (setScarf(s.id), showScarf()));
-    $('home-scarf').append(b);
-    return b;
-  });
-  const showScarf = () => {
-    SCARVES.forEach((s, i) => scarves[i].setAttribute('aria-checked', String(s.id === myScarf())));
-    $('btn-me').style.setProperty('--scarf', SCARVES.find((s) => s.id === myScarf()).color);
+  // what my snowman wears: the scarf (four colours), the hat and the hands (small pictures). On my snowman, my
+  // carrots, my echo and what the others see of me
+  const pieces = [];
+  const picker = (row, slot, list, dress) =>
+    list.forEach((id) => {
+      const b = document.createElement('button');
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-label', t(`${slot}.${id}`));
+      b.title = t(`${slot}.${id}`);
+      dress(b, id);
+      b.addEventListener('click', () => (wear(slot, id), showOutfit()));
+      $(row).append(b);
+      pieces.push([b, slot, id]);
+    });
+  picker(
+    'home-scarf',
+    'scarf',
+    SCARVES.map((s) => s.id),
+    (b, id) => {
+      b.className = 'swatch';
+      b.style.setProperty('--c', SCARVES.find((s) => s.id === id).color);
+    },
+  );
+  const PICTURE = {
+    classique: 'head',
+    noel: 'santa',
+    chapka: 'chapka',
+    renne: 'antlers',
+    lutin: 'elf',
+    roi: 'crown',
+    branches: 'twig',
+    moufles: 'mitten',
+    lanterne: 'lantern',
   };
-  showScarf();
+  const pictured = (b, id) => {
+    b.className = 'wear';
+    b.innerHTML = icon(PICTURE[id], { size: 18 });
+  };
+  picker('home-hat', 'hat', HATS, pictured);
+  picker('home-hands', 'arms', HANDS, pictured);
+  const showOutfit = () => {
+    for (const [b, slot, id] of pieces) b.setAttribute('aria-checked', String(myPiece(slot) === id));
+    $('btn-me').style.setProperty('--scarf', SCARVES.find((s) => s.id === myPiece('scarf')).color);
+  };
+  showOutfit();
   // the language: EN | FR, the page reloads in the one picked
   for (const l of LANGS) {
     const b = document.createElement('button');

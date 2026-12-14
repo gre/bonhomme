@@ -15,6 +15,7 @@ import { fmt, clockText } from './dom.js';
 import { periodOf, periodWords } from '../local/period.js';
 import { publicShown } from './online-ui.js';
 import { t } from '../i18n/i18n.js';
+import { mySkin } from '../local/outfit.js';
 
 const ECHO_COLOR = '#7fb2ff';
 const BEST_TINT = '#ffc24d'; // the period's best run: a golden ghost, apart from my blue one
@@ -31,18 +32,18 @@ export { lerpAngle };
 export function echoes() {
   if (!app.showEcho || !inRunMode()) return [];
   const out = [];
-  const mine = ghost(app.echo, 'echo', t('world.myBest'), ECHO_COLOR);
+  const mine = ghost(app.echo, 'echo', t('world.myBest'), ECHO_COLOR, null, mySkin()); // my echo wears what I wear
   if (mine) out.push(mine);
   // online: the period's best run (everyone's), replayed by the server, when it beats mine (offline, or
   // mine on top: my echo alone). Golden, under the player's name.
   const pub = ctx.backend.publicEcho(app.run?.key);
-  const best = pub && ghost(pub, 'echo-public', t('world.theirBest', { name: pub.name }), BEST_TINT, BEST_TINT);
+  const best = pub && ghost(pub, 'echo-public', t('world.theirBest', { name: pub.name }), BEST_TINT, BEST_TINT, pub.skin); // what its runner wore (servers before it: bare)
   if (best) out.push(best);
   return out;
 }
 
-/** A ghost on a trace { track: [x, y, life, …], every }, at our run's tick (`tint`: its body, else blue). */
-function ghost(g, id, name, color, tint = null) {
+/** A ghost on a trace { track: [x, y, life, …], every }, at our run's tick (`tint`: its body, else blue; `skin`: its look). */
+function ghost(g, id, name, color, tint = null, skin = null) {
   if (!g?.track) return null;
   const t = g.track;
   const f = Math.max(0, app.sim.tick / g.every - 1); // sample i: the position after tick (i + 1) × every
@@ -63,7 +64,7 @@ function ghost(g, id, name, color, tint = null) {
     name,
     color,
     tint,
-    skin: 'classique',
+    skin: typeof skin === 'string' && skin ? skin : 'classique',
     alpha: 0.38,
     face: g.face,
     walk: g.walk,

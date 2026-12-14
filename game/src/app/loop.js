@@ -21,7 +21,7 @@ import { renderSettings, renderQualityBtn, renderClock, renderHome } from './scr
 import { adaptFrame, applyPending, qualityPending } from './quality.js';
 import { echoes, worldCarrots, worldBoard, worldLines, lerpAngle } from './world-view.js';
 import { renderNetInfo } from './online-ui.js';
-import { mySkin } from '../local/scarf.js';
+import { mySkin } from '../local/outfit.js';
 
 let last = performance.now();
 let clockAt = 0;

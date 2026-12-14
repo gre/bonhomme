@@ -15,7 +15,7 @@ import { fanSlot } from '../sim/fans.js';
 import { villageAt, isPeriod, DEFAULT_PERIOD } from '../local/period.js';
 import { readText, writeText } from '../local/storage.js';
 import { hourRuns, hourBest, allTimeBest, recordRun, loadEcho, saveEcho, scoresRev } from '../local/scores.js';
-import { mySkin } from '../local/scarf.js';
+import { mySkin } from '../local/outfit.js';
 import { RUNS_KEPT } from './protocol.js';
 import { t } from '../i18n/i18n.js';
 

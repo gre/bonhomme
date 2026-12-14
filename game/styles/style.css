@@ -2116,9 +2116,38 @@ body.village-swap #veil {
 .hs-scarf {
   margin-bottom: 0;
 }
-.hs-scarf span {
+.hs-scarf span,
+.hs-wear span {
   margin-right: auto;
   opacity: 0.9;
+}
+/* the hat and the hands: small pictures, the size of the scarf's swatches */
+.hs-wear {
+  margin: 8px 4px 0;
+  gap: 6px;
+}
+.wear {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.wear[aria-checked='true'] {
+  border-color: #fff;
+  background: #fff;
+  color: var(--ink);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.45);
+}
+.wear:focus-visible,
+.swatch:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }
 /* the language: EN | FR */
 .hs-lang {
