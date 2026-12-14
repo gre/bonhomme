@@ -95,26 +95,27 @@ export function bindControls() {
   const drawer = $('home-drawer');
   const me = $('me-preview');
   let meOn = false;
+  let meSeen = false; // on screen (not scrolled away in the drawer, home screen shown)
   let meAt = 0;
   const meFrame = (now) => {
-    if (drawer.hidden || !me.offsetParent) return void (meOn = false);
+    if (drawer.hidden || !meSeen || me.hidden) return void (meOn = false);
     requestAnimationFrame(meFrame);
     if (now - meAt < 30) return;
     meAt = now;
     try {
       drawMe(me, mySkin(), now);
     } catch {
-      meOn = false; // no picture (WebGL lost…): the panel without him
+      meOn = false; // no picture (no WebGL, context lost): the panel without him
       me.hidden = true;
     }
   };
   const meStart = () => {
-    if (meOn || drawer.hidden || me.hidden) return;
+    if (meOn || drawer.hidden || !meSeen || me.hidden) return;
     meOn = true;
     requestAnimationFrame(meFrame);
   };
   new MutationObserver(meStart).observe(drawer, { attributes: true, attributeFilter: ['hidden'] });
-  meStart();
+  new IntersectionObserver(([e]) => ((meSeen = e.isIntersecting), meStart())).observe(me);
   // the language: EN | FR, the page reloads in the one picked
   for (const l of LANGS) {
     const b = document.createElement('button');

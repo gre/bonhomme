@@ -841,6 +841,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
       ...(skin.scarf === '#f2b705' ? { metalness: 0.35, roughness: 0.45, emissive: 0x4a3000, emissiveIntensity: 0.35 } : knit),
     }),
   ];
+  for (const m of scarfMats) m.userData.perMan = true; // this snowman's own (disposed with him: drawMe)
   const segs = scarfMats.length;
   scarfMats.forEach((sm, i) => {
     // at the neck, where the head meets the body (it used to sit inside the body, hidden)
@@ -2527,8 +2528,11 @@ function groundScarf(kit, root, color, r, buried = false) {
     let i0 = 0;
     for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i].x, pts[i].z) < Math.hypot(pts[i0].x, pts[i0].z)) i0 = i;
     const out = i0 < pts.length / 2 ? pts.slice(i0, i0 + 10) : pts.slice(Math.max(0, i0 - 9), i0 + 1).reverse();
-    out.forEach((v, i) => i < 2 && v.setY((moundAt(v.x, v.z) - 0.6) / FLAT));
-    pts = out;
+    // it starts under the carrot: a first point inside the mound, sunk, toward its nearest point
+    const n = out[0];
+    const k = 3 / Math.max(Math.hypot(n.x, n.z), 3);
+    const foot = new THREE.Vector3(n.x * k, 0, n.z * k);
+    pts = [foot.setY((moundAt(foot.x, foot.z) - 0.8) / FLAT), ...out];
   }
   const curve = new THREE.CatmullRomCurve3(pts);
   const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 60, 2.2, 6, false), mat);
@@ -6614,13 +6618,20 @@ export function drawObjet3D(kind) {
 export function drawMe(canvas, skin, t) {
   previewScene();
   const p = preview;
-  if (p.me?.skin !== skin) {
+  if (p.gl.getContext().isContextLost()) throw new Error('WebGL context lost');
+  const key = `${skin}|${gfx('man')}`; // (the quality changes his snow and knit too)
+  if (p.me?.key !== key) {
     if (p.me) {
       p.me.root.removeFromParent();
       const shared = new Set(Object.values(p.kit.geo));
-      p.me.root.traverse((o) => o.isMesh && !shared.has(o.geometry) && o.geometry.dispose());
+      p.me.root.traverse((o) => {
+        if (!o.isMesh) return;
+        if (!shared.has(o.geometry)) o.geometry.dispose();
+        if (o.material.userData.perMan) o.material.dispose();
+      });
     }
     p.me = buildSnowman(p.kit, skin);
+    p.me.key = key;
   }
   const v = p.me;
   if (v.root.parent !== p.scene) p.scene.add(v.root); // (drawObjet3D takes its groups out)
