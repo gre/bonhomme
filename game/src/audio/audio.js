@@ -30,9 +30,10 @@ const isBuffer = (b) => !!b && b !== 'loading';
 // so that the bend is heard, capped to stay musical: a fast car (0.58 px/ms) ~ +3.3 then -2.8 semitones.
 const DOPPLER_C = 3;
 const DOPPLER_MAX = 4; // semitones, either way
-// Horn after a close call: a vehicle going past the snowman less than `gap` px beyond its hit box
-// (car or train: half height 22, the snowman's 0.3 h, as in the sim), at most one every `every` s.
-const HORN = { gap: 40, every: 2.5, chance: 0.75, hitHalf: 22 };
+// Horn after a close call: a car going past the snowman less than `gap` px beyond its hit box (car
+// half height 22, the snowman's 0.3 h, as in the sim). A rare surprise: `chance` of the close calls
+// honk, at most one every `every` s.
+export const HORN = { gap: 40, every: 20, chance: 0.15, hitHalf: 22 };
 
 /** 'intense' or 'normal' (the walk). */
 export function musicFamily(mood) {
@@ -616,19 +617,18 @@ class Audio {
   }
 
   /**
-   * Close calls: a car (or a train, train: true) going past the snowman just beside him honks, from
-   * where it is, with its Doppler. vehicles: { key, x, y, vx, vy?, train?, hit? }; hits: keys of those
-   * that hit him (sim.hitCars). Not every one, at most one horn every HORN.every s.
+   * Close calls: a car going past the snowman just beside him may honk, from where it is, with its
+   * Doppler. cars: sim.cars ({ key, x, y, vx, vy? }); hits: keys of those that hit him (sim.hitCars).
    */
-  honks(vehicles, player, hits = null) {
+  honks(cars, player, hits = null) {
     if (!this.ctx || this.muted || this.ctx.state !== 'running' || !player || player.dead) return;
     const t = this.ctx.currentTime;
-    for (const v of vehicles) {
+    for (const v of cars) {
       const { along, aside } = passing(v, player);
       const prev = this.passes.get(v.key);
       const vy = v.vy || 0;
       this.passes.set(v.key, { along, at: t, vx: v.vx, vy });
-      if (!prev || t - prev.at > 0.5 || v.hit || hits?.has(v.key)) continue;
+      if (!prev || t - prev.at > 0.5 || hits?.has(v.key)) continue;
       // a crossroads car turning: its "along" axis moved, no pass to read from it this frame
       if (prev.vx * v.vx + prev.vy * vy < 0.95 * Math.hypot(prev.vx, prev.vy) * Math.hypot(v.vx, vy)) continue;
       if (!isCloseCall(prev.along, along, aside, player)) continue;
@@ -636,34 +636,28 @@ class Audio {
       this.hornAt = t;
       const dx = v.x - player.x;
       const doppler = dopplerFactor(dx, v.y - player.y, v.vx - (player.vx || 0), (v.vy || 0) - (player.vy || 0));
-      this.#horn(t + 0.12, Math.max(-0.9, Math.min(0.9, dx / 220)), doppler, v.train);
+      this.#horn(t + 0.12, Math.max(-0.9, Math.min(0.9, dx / 220)), doppler);
     }
     if (this.passes.size > 64) for (const [k, e] of this.passes) if (t - e.at > 2) this.passes.delete(k);
   }
 
-  /** A horn: two tones together, beep-beep for a car; a deep chord held longer for a train. */
-  #horn(t, pan, doppler, train) {
+  /** A car horn: two tones together (G4 + B4, a major third), beep-beep. */
+  #horn(t, pan, doppler) {
     const c = this.ctx;
-    const out = c.createGain();
-    out.gain.value = train ? 0.8 : 1;
     const lp = c.createBiquadFilter(); // the horn's body: buzzy, not shrill
     lp.type = 'lowpass';
-    lp.frequency.value = train ? 1300 : 2200;
+    lp.frequency.value = 2200;
     lp.Q.value = 0.9;
-    lp.connect(out);
     const panner = typeof c.createStereoPanner === 'function' ? c.createStereoPanner() : null;
     if (panner) {
       panner.pan.value = pan;
-      out.connect(panner).connect(this.master);
-    } else out.connect(this.master);
-    const blasts = train
-      ? [[0, 0.75]]
-      : [
-          [0, 0.11],
-          [0.17, 0.2],
-        ];
-    const notes = train ? [185, 233, 277] : [392, 494]; // F#3 A#3 C#4 chord / G4 B4 (a major third)
-    for (const [at, dur] of blasts) for (const f of notes) this.#tone(t + at, dur, { type: 'sawtooth', freq: f * doppler, gain: 0.06, attack: 0.012, out: lp });
+      lp.connect(panner).connect(this.master);
+    } else lp.connect(this.master);
+    for (const [at, dur] of [
+      [0, 0.11],
+      [0.17, 0.2],
+    ])
+      for (const f of [392, 494]) this.#tone(t + at, dur, { type: 'sawtooth', freq: f * doppler, gain: 0.06, attack: 0.012, out: lp });
   }
 
   #noise(t, dur, { type = 'lowpass', freq = 1000, q = 1, gain = 0.3, sweep = null } = {}) {

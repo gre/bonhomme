@@ -10,7 +10,7 @@
 // The frame loop. The world runs on the clock: its current tick is (now − epoch) / TICK_MS, and the
 // simulation is stepped until it gets there, so the cars and the cannons are where they would be for
 // anyone playing this village at this moment.
-import { DIR_X, DIR_Y, trainAt, smoothstep, TRAIN_V } from '../sim/sim.js';
+import { DIR_X, DIR_Y, trainAt, smoothstep } from '../sim/sim.js';
 import { audio } from '../audio/audio.js';
 import { app, ctx, inRunMode } from './state.js';
 import { $ } from './dom.js';
@@ -54,20 +54,6 @@ function trainBell(now) {
       return;
     }
   }
-}
-
-/** Trains running near the snowman, for their horn (their front: where it goes past him). */
-function nearTrains(sim, p) {
-  const out = [];
-  for (const cw of sim.active.values()) {
-    const z = cw.chunk.zone;
-    if (z?.kind !== 'train' || Math.abs(z.y0 - p.y) > 400 || (sim.rules >= 36 && sim.derailedZones?.has(z.id))) continue;
-    const tr = trainAt(z, sim.t);
-    if (!tr.on) continue;
-    const key = z.id * 1000 + tr.k;
-    out.push({ key: 'train:' + key, x: tr.front, y: (z.y0 + z.y1) / 2, vx: z.train.dir * TRAIN_V, train: true, hit: sim.trainHits?.has(key) });
-  }
-  return out;
 }
 
 const SWAP_MS = 450; // the snowy veil over the menu while the next village is built
@@ -123,7 +109,6 @@ function sounds(sim, p) {
   }
   audio.updateCars(sim.cars, p, true);
   audio.honks(sim.cars, p, sim.hitCars);
-  audio.honks(nearTrains(sim, p), p);
   const moving = p.vx || p.vy;
   // the music fades in once the run really starts (50 m → 100 m)
   const ramp = Math.max(0, Math.min(1, ((sim.score || 0) - 50) / 50));
