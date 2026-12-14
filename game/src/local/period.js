@@ -68,7 +68,7 @@ export const PERIODS = {
 export const PERIOD_NAMES = Object.keys(PERIODS);
 export const DEFAULT_PERIOD = 'daily';
 export const isPeriod = (p) => Object.hasOwn(PERIODS, p);
-const WORDS = ['label', 'title', 'of', 'this', 'This', 'localScore', 'board1', 'board2', 'local1', 'local2'];
+const WORDS = ['label', 'title', 'of', 'this', 'This', 'localScore', 'board1', 'board2', 'local1', 'local2', 'prev1', 'prev2', 'localPrev1', 'localPrev2'];
 /** The words of a period in the page's language (the default's for an unknown one): label, title, of, this,
  *  This, the chalkboard's titles…; unitBest(dist): « Day best 1,371 m ». */
 export function periodWords(period) {
@@ -88,6 +88,12 @@ export const periodOf = (key) => PERIOD_NAMES.find((p) => PERIODS[p].re.test(Str
 export function keyStart(key) {
   const p = periodOf(key);
   return p ? PERIODS[p].start(key) : NaN;
+}
+
+/** The key of the period just before `key`, of the same kind (yesterday, the hour before), or null. */
+export function previousKey(key) {
+  const p = periodOf(key);
+  return p ? PERIODS[p].key(PERIODS[p].start(key) - 1) : null;
 }
 
 /** A key that names a real period (2026121424 or 20261332 are not). */

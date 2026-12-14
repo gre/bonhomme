@@ -17,7 +17,7 @@
 //   onTick(sim, input) after each step of my run
 //   endRun({ key, score, x, y, track, inputs }) → { at, hourBest, allTime, newHourBest, newAllTime }
 //   hourRuns(key), hourBest(key), allTimeBest(), scoresRev(), echo(key), carrots(key), fans(ms), others()
-//   publicEcho(key), board(key), room(), setRoom(code), name(), setName(name), needName(), skipName(), kind
+//   publicEcho(key), board(key), prevBoard(key), room(), setRoom(code), name(), setName(name), needName(), skipName(), kind
 //
 // Online on a real site (https) with ONLINE_HOST; on a plain http page (local development, the tests) only
 // with ?online=<host>, e.g. ?online=localhost:8787 (never on https: a link with ?online=evil.com would hand

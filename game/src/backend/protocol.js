@@ -62,6 +62,8 @@ export const END_EARLY_MS = 2000;
 export const END_LATE_MS = 5000;
 /** A room still takes the ends of its hour's runs this long after the hour (MAX_TICKS + 1 min). */
 export const END_GRACE_MS = 21 * 60_000;
+/** A period's ranking is final this long after its end: its grace, and a margin for the ends still queued. */
+export const FINAL_MS = END_GRACE_MS + 2 * 60_000;
 /** Close codes. */
 export const CLOSE_FULL = 4001;
 export const CLOSE_REPLACED = 4002;
