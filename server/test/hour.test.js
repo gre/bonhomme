@@ -104,8 +104,8 @@ describe('end of a run', () => {
 
   test('real time: not 2 s early, not 5 s late', async () => {
     const h = await hour();
-    expect(await play(h, P(20), 'early', melt15, { late: -2500 })).toMatchObject({ status: 'rejected', why: 'time' });
-    expect(await play(h, P(21), 'late', melt15, { late: 5500 })).toMatchObject({ status: 'rejected', why: 'time' });
+    expect(await play(h, P(20), 'early', melt15, { late: -2500 })).toMatchObject({ status: 'rejected', why: 'time', lag: expect.closeTo(-2500, -1) });
+    expect(await play(h, P(21), 'late', melt15, { late: 5500 })).toMatchObject({ status: 'rejected', why: 'time', lag: expect.closeTo(5500, -1) });
     expect(await play(h, P(22), 'early-ok', melt15, { late: -1500 })).toMatchObject({ status: 'verified' });
     expect(await play(h, P(23), 'late-ok', melt15, { late: 4500 })).toMatchObject({ status: 'verified' });
   });

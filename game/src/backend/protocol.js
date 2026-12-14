@@ -16,7 +16,8 @@
 //   ['s', runId, startTick]    ['t', t0, now]
 //   ['p', tick0, x, y, life, f, …]   ['j', id, name, skin]  ['l', id]
 //   ['e', runId, score, x, y, ticks, rle]   ['s', id, startTick]  ['p', id, tick0, …]  ['e', id, score, x, y]
-//   ['n', name]                ['v', runId, ok, score, rank, hourBest, status]  ['b', rev]  ['x', code, message]
+//   ['n', name]                ['v', runId, ok, score, rank, hourBest, status, why?, lag?]  ['b', rev]  ['x', code, message]
+//                              (why: not verified because… 'ticket', 'time' (lag: ms after the expected end), 'over', 'norun'…)
 //                              ['n', id, name]
 
 /** Players in a room at most; a public shard takes new players up to ROOM_FILL. */

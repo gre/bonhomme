@@ -111,7 +111,8 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     boardAt: 0,
     echo: null, // { key, score, every, track, name } of /api/hour/<key>/echo
     liveCarrots: [], // [{ key, u, x, y, score, name, at }]
-    verdicts: new Map(), // runId → { ok, status, score, rank, hourBest }
+    verdicts: new Map(), // runId → { ok, status, score, rank, hourBest, why, lag }
+    trace: { opens: 0, errors: [], ends: [], offline: null }, // what explains a verdict (tests): sockets opened, the last 'x', the ends sent, the last run not sent
     refused: null, // ['stale', 'rules 47'] of the last 'x' before a close
     nameUnsent: false,
     replaced: false, // another tab of mine took my place: back online when this one is used again
@@ -142,6 +143,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     onMessage,
     onOpen() {
       st.refused = null;
+      st.trace.opens++;
       if (!st.running) clock.start((t0) => sock.send(['t', t0]));
       else if (st.run) sock.send(['s', st.run.runId, st.run.startTick, 1]); // back mid-run: the others see me again
       if (st.nameUnsent) sendName();
@@ -258,8 +260,8 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
         return;
       }
       case 'v': {
-        const [, runId, ok, score, rank, hourBest, status] = m;
-        const v = { runId, ok, score, rank, hourBest, status: status || (ok ? 'verified' : 'rejected') };
+        const [, runId, ok, score, rank, hourBest, status, why, lag] = m;
+        const v = { runId, ok, score, rank, hourBest, status: status || (ok ? 'verified' : 'rejected'), why, lag };
         st.verdicts.set(runId, v);
         if (ok && !st.name) st.askName = true; // the first run in the ranking: what is your name?
         st.rev++;
@@ -275,6 +277,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
         else if (!st.running) scheduleBoard();
         return;
       case 'x':
+        st.trace.errors = [...st.trace.errors.slice(-7), [m[1], m[2], Math.round(now())]];
         // said just before the server closes: why (the close code alone does not tell)
         if (m[1] === 'stale' || m[1] === 'banned' || m[1] === 'rate' || m[1] === 'bad' || m[1] === 'replaced') st.refused = [m[1], m[2]];
         if (m[1] === 'replaced') ((st.replaced = true), sock.stop(), goLocal()); // this player in another tab: that one is online
@@ -485,7 +488,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
         st.run = { runId, key: v.key, startTick, samples: [], tick0: 0, lastSent: null, lastAt: -Infinity };
         sock.send(['s', runId, startTick]);
         run.runId = runId;
-      }
+      } else st.trace.offline = { key: v.key, kind: st.kind, roomKey: st.roomKey, open: sock.open }; // a run the server never hears of
       return run;
     },
 
@@ -515,7 +518,11 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
       st.run = null;
       if (r && res.key === r.key && res.score > 0 && Array.isArray(res.inputs)) {
         if (r.samples.length && st.players.size) sock.send(['p', r.tick0, ...r.samples]);
-        if (sock.send(['e', r.runId, res.score, Math.round(res.x), Math.round(res.y), res.inputs.length, encodeRle(res.inputs)])) {
+        const ticks = res.inputs.length;
+        // the page's clock against the end the server expects (it allows 2 s early, 5 s late)
+        const late = Math.round(now() - (villageOf(r.key).epoch + (r.startTick + ticks) * TICK_MS));
+        st.trace.ends = [...st.trace.ends.slice(-3), { runId: r.runId, startTick: r.startTick, ticks, late, open: sock.open }];
+        if (sock.send(['e', r.runId, res.score, Math.round(res.x), Math.round(res.y), ticks, encodeRle(res.inputs)])) {
           out.runId = r.runId;
           const id = r.runId;
           setTimeout(() => {
@@ -637,7 +644,8 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
       listeners.add(f);
       return () => listeners.delete(f);
     },
-    /** Tests: the socket and the clock. */
+    /** Tests: what explains a verdict (sockets opened, the last refusals, the ends sent, the clock's offset). */
+    trace: () => ({ ...st.trace, clockOffset: Math.round(now() - Date.now()), synced: clock.synced }),
   };
   return api;
 }

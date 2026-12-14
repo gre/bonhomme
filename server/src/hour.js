@@ -230,7 +230,7 @@ export class Hour extends Server {
 
   /**
    * The end of a run: checked in the order of the spec (ticket, length, real time, replay), then kept.
-   * @returns {{ status: 'verified'|'unranked'|'mismatch'|'rejected', why?: string, score: number, rank: number, hourBest: number, rev: number, changed: boolean }}
+   * @returns {{ status: 'verified'|'unranked'|'mismatch'|'rejected', why?: string, lag?: number, score: number, rank: number, hourBest: number, rev: number, changed: boolean }}
    */
   async end(player, name, runId, { score, x, y, ticks, rle, skin = '' }, fromRoom = null, at = null) {
     await this.#init();
@@ -260,7 +260,8 @@ export class Hour extends Server {
     if (!Number.isInteger(ticks) || ticks <= 0 || ticks > MAX_TICKS || !Array.isArray(rle)) return done('rejected', 'length');
     const v = villageOf(this.key);
     const lag = now - (v.epoch + (t.start_tick + ticks) * TICK_MS);
-    if (lag < -END_EARLY_MS || lag > END_LATE_MS || now > v.end + END_GRACE_MS) return done('rejected', 'time');
+    if (lag < -END_EARLY_MS || lag > END_LATE_MS) return done('rejected', 'time', { lag: Math.round(lag) });
+    if (now > v.end + END_GRACE_MS) return done('rejected', 'over'); // the period is over (and its grace)
 
     // where the carrot goes: the replay's when replayed; else what he says, kept on the course near his score
     cx = Math.min(W, Math.max(0, Math.round(x)));

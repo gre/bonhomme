@@ -166,19 +166,21 @@ export class Room extends Server {
       case 'e': {
         const [, runId, score, x, y, ticks, rle] = m;
         if (typeof runId !== 'string' || !Number.isFinite(score) || !Number.isFinite(x) || !Number.isFinite(y)) return send(conn, ['x', 'bad', 'e']);
-        if (conn.state.run == null) return send(conn, ['v', runId, false, 0, null, 0, 'rejected']); // no run started here
+        if (conn.state.run == null) return send(conn, ['v', runId, false, 0, null, 0, 'rejected', 'norun']); // no run started here
         conn.setState({ ...conn.state, run: null });
         let v;
         try {
           v = await (await this.hour()).end(st.h, st.name, runId, { score, x, y, ticks, rle, skin: st.skin }, this.name, at);
         } catch (err) {
           console.error('end', err);
-          return send(conn, ['v', runId, false, 0, null, 0, 'error']); // the client does not wait forever
+          return send(conn, ['v', runId, false, 0, null, 0, 'error', 'internal']); // the client does not wait forever
         }
         // the others see his carrot once the Hour has it, where the Hour put it
         if (v.status === 'verified' || v.status === 'unranked') this.broadcast(JSON.stringify(['e', st.id, Math.round(v.score), v.x, v.y]), [conn.id]);
         else this.broadcast(JSON.stringify(['e', st.id, 0, 0, 0]), [conn.id]); // his run is over, no carrot
-        send(conn, ['v', runId, v.status === 'verified', v.score, v.rank, v.hourBest, v.status]);
+        // why it was not verified (and how late it came, for 'time'): after the status, older clients ignore it
+        const why = v.why ? (v.lag != null ? [v.why, v.lag] : [v.why]) : [];
+        send(conn, ['v', runId, v.status === 'verified', v.score, v.rank, v.hourBest, v.status, ...why]);
         if (v.changed) this.broadcast(JSON.stringify(['b', v.rev]));
         return;
       }

@@ -1,5 +1,7 @@
 // The protocol tests' world: a local Worker (wrangler dev, workerd) and scripted WebSocket clients.
 import { spawn } from 'node:child_process';
+import { createWriteStream, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { RULES, TICK_MS, Sim, encodeRle, DASH, dashMin } from '../../game/src/sim/sim.js';
@@ -10,8 +12,8 @@ import { parseRoom } from '../../game/src/backend/protocol.js';
 export const ORIGIN = 'http://localhost:3000';
 const SERVER_DIR = new URL('../../server/', import.meta.url).pathname;
 
-/** wrangler dev on `port`, ready to answer; stop() kills it. */
-export async function startWorker(port = 8791) {
+/** wrangler dev on `port`, ready to answer; stop() kills it. `logFile`: its output also goes there. */
+export async function startWorker(port = 8791, { logFile } = {}) {
   const proc = spawn(
     'pnpm',
     ['exec', 'wrangler', 'dev', '--port', String(port), '--var', 'TEST:1', '--persist-to', `/tmp/bonhomme-proto-${port}-${Date.now()}`],
@@ -22,8 +24,15 @@ export async function startWorker(port = 8791) {
     },
   );
   let log = '';
-  proc.stdout.on('data', (d) => (log += d));
-  proc.stderr.on('data', (d) => (log += d));
+  let file = null;
+  if (logFile) {
+    mkdirSync(dirname(logFile), { recursive: true });
+    file = createWriteStream(logFile).on('error', () => {});
+    proc.on('close', () => file.end()); // after its last words
+  }
+  const out = (d) => ((log += d), file?.write(d));
+  proc.stdout.on('data', out);
+  proc.stderr.on('data', out);
   const base = `http://localhost:${port}`;
   for (let i = 0; i < 120; i++) {
     try {

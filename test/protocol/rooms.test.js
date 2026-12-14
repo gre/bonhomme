@@ -108,7 +108,7 @@ describe('limits', () => {
     const a = await enter(room);
     const b = await enter(room);
     a.send(['e', 'nope', 99999999, -99999, 123456789, 600, [0, 600]]);
-    assert.deepEqual((await a.next('v')).slice(2), [false, 0, null, 0, 'rejected']);
+    assert.deepEqual((await a.next('v')).slice(2), [false, 0, null, 0, 'rejected', 'norun']);
     await sleep(300);
     assert.equal(b.msgs.filter((m) => m[0] === 'e').length, 0);
     a.close();
