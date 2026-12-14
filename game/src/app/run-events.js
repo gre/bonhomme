@@ -76,6 +76,17 @@ export function feelEvent(e, sim) {
       audio.play('fire', e.n > 1 ? 0.3 : 0.5);
       gamepad.rumble(e.n > 1 ? 50 : 90, e.n > 1 ? 0.25 : 0.4);
       break;
+    case 'roar': // rules ≥ 52: the grizzly stands up (the tell)
+      audio.play('roar');
+      gamepad.rumble(120, 0.25);
+      break;
+    case 'maul':
+      hit('grizzly', sim.tick);
+      audio.play('maul');
+      app.squash = 1;
+      gamepad.rumble(220, 0.9);
+      vibrate(60);
+      break;
     case 'salt':
     case 'sun':
       audio.play('fire', 0.4);

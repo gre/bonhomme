@@ -72,6 +72,7 @@ import { Jalons } from './milestones.js';
 import { Reactifs } from './reactives.js';
 import { Faune } from './fauna.js';
 import { buildUfo } from './ufo.js';
+import { buildGrizzly } from './grizzly.js';
 import { Splashes } from './splashes.js';
 import { emoteSprite } from '../ui/emote-art.js';
 import { EMOTE_MS } from '../backend/protocol.js';
@@ -2276,6 +2277,9 @@ function buildHazard(kit, h, opt = {}) {
   } else if (h.kind === 'ufo') {
     // the saucer or one of the robots, its flame beam and the fire it leaves on the ground (ufo3d.js)
     return buildUfo(kit, h);
+  } else if (h.kind === 'grizzly') {
+    // rules ≥ 52: the grizzly of the forest and his den (grizzly.js)
+    return buildGrizzly(kit, h);
   }
   return v;
 }
@@ -3943,6 +3947,16 @@ export class Renderer3D {
         this.text(e.x, e.y, t('fx.salt'), '#3d5a80', 1.1);
       } else if (e.k === 'woof') {
         this.text(e.x, e.y, t('fx.woof'), '#8b5a2b', 1.2);
+      } else if (e.k === 'roar') {
+        // rules ≥ 52: the grizzly stands up (the tell)
+        quake(4);
+        this.burst(e.x, e.y, 18, { color: [1, 1, 1], speed: 0.16, size: 3 + Math.random() * 4, life: 700, drag: 0.92, up: 0.1 });
+        this.text(e.x, e.y - 20, t('fx.roar'), '#5b3b24', 1.5);
+      } else if (e.k === 'maul') {
+        quake(10);
+        this.burst(e.x, e.y, 26, { color: [1, 1, 1], speed: 0.2, size: 4 + Math.random() * 5, life: 800, drag: 0.93, up: 0.25 });
+        this.text(e.x, e.y - 24, t('fx.maul'), '#c1121f', 1.4);
+        num(e.x, e.y, '−' + -e.v, '#e63946');
       } else if (e.k === 'dog') {
         // rules ≥ 51 the dog keeps biting (e.n: which bite): a smaller puff on the next bites
         const first = !(e.n > 1);
@@ -5532,7 +5546,10 @@ export class Renderer3D {
     for (const c of chunks) {
       for (const h of c.hazards || []) {
         const y = h.y ?? (c.i - 0.5) * -CHUNK;
-        if (y < zTop - zPad || y > zBot + zPad) continue;
+        // rules ≥ 52: a grizzly charges far from his den: kept while the den or the bear is around
+        const by = h.kind === 'grizzly' ? (sim.bears?.get(h.id)?.y ?? y) : y;
+        const out = (yy) => yy < zTop - zPad || yy > zBot + zPad;
+        if (out(y) && out(by)) continue;
         if (!this.hazards.has(h.id) && !this.#canBuild(y, 2)) continue;
         seen.add(h.id);
         let v = this.hazards.get(h.id);
@@ -5649,6 +5666,8 @@ export class Renderer3D {
           });
         } else if (h.kind === 'ufo') {
           v.update(sim, time, this.fx, this.quality === 'low');
+        } else if (h.kind === 'grizzly') {
+          v.update(sim, time, this.trails, zTop, zBot);
         }
       }
     }

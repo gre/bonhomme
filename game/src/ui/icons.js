@@ -52,6 +52,7 @@ const P = {
   lantern:
     '<path d="M12 2.5v2.5"/><path d="M8 7.5h8L14.5 5h-5z"/><rect x="8.5" y="7.5" width="7" height="10" rx="1"/><path d="M7.5 20h9M10 17.5v2.5M14 17.5v2.5"/><path d="M12 10.5c1.2 1.3 1.2 2.6 0 3.8-1.2-1.2-1.2-2.5 0-3.8z" fill="currentColor"/>',
   mitten: '<path d="M8 21v-3.5L5.6 12a3 3 0 0 1 5.2-2.8V6.5a3.5 3.5 0 0 1 7 0V15a6 6 0 0 1-2.3 4.7V21z"/><path d="M8 18h8"/>',
+  bear: '<circle cx="6.5" cy="6.5" r="3"/><circle cx="17.5" cy="6.5" r="3"/><ellipse cx="12" cy="13.5" rx="8" ry="7.5"/>',
   paw: '<ellipse cx="12" cy="16" rx="4" ry="3.5"/><circle cx="6" cy="10.5" r="1.8"/><circle cx="9.5" cy="6.5" r="1.8"/><circle cx="14.5" cy="6.5" r="1.8"/><circle cx="18" cy="10.5" r="1.8"/>',
   star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/>',
   brush: '<path d="M19.5 3.5 11 12"/><path d="M11 12l1.5 1.5"/><path d="M9.5 13c-2.5 0-4 1.5-4 4 0 1.5-1 2.5-2 3 3 .5 7 0 7.5-3.5.2-1.4-.2-2.6-1.5-3.5z"/>',
