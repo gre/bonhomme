@@ -17,7 +17,7 @@
 // colours (props + wires), one merged glowing mesh (stars, lanterns) and one InstancedMesh of bulbs
 // that twinkle slowly in the shader (no per-frame CPU work, no real light).
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { W, CHUNK, ROAD_H, rngInt, hashStr } from '../sim/sim.js';
+import { W, CHUNK, ROAD_H, rngInt, hashStr, FENCE_X } from '../sim/sim.js';
 import { mergeColored, bridgeSpan } from './models.js';
 import { gfx } from './flags.js';
 import { audio } from '../audio/audio.js';
@@ -1253,7 +1253,7 @@ export class Decor {
   #buildCrowd(rich, names = []) {
     const P = new Pieces();
     const foot = [];
-    for (const x of [-9, W + 9]) {
+    for (const x of [-FENCE_X, W + FENCE_X]) {
       // between the fence posts (every 36, cap at 16.5): one swag per span
       for (let z = 180; z < 540; z += 36) P.garland(postPose(x, z).top, postPose(x, z + 36).top, 3.2, 5, z / 36); // on the leaning posts (bords3d.js)
     }

@@ -24,7 +24,7 @@
 // Import note: sim.js imports this module and this module imports sim.js (cycle). Nothing from
 // sim.js is used at the top level here, only inside functions.
 
-import { W, ROAD_H, MAX_LIFE, RULES, rng, dashTicks, generateChunk, CHUNK, RULES_DTRIG, dsin, dcos } from './sim.js';
+import { W, ROAD_H, MAX_LIFE, RULES, rng, dashTicks, generateChunk, CHUNK, RULES_DTRIG, dsin, dcos, EDGE_RULES, edgeHalf } from './sim.js';
 
 export const ITEM_RULES = 31;
 export const ITEM_RULES_35 = 35; // rules 35: doubled prices (B11), spring multi-bounce (B18), magnet ground snow (B17)
@@ -529,7 +529,8 @@ export function stepWrecks(sim, dt, pw, ph, crushes) {
         }
         if (ox < oy) p.x += p.x < w.x ? -ox : ox;
         else p.y += p.y < w.y ? -oy : oy;
-        p.x = Math.max(pw, Math.min(W - pw, p.x));
+        const ew = sim.rules >= EDGE_RULES ? edgeHalf(p.w, sim.rules) : pw;
+        p.x = Math.max(ew, Math.min(W - ew, p.x));
       }
     }
   }

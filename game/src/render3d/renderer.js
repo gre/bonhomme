@@ -32,6 +32,7 @@ import {
   rngInt,
   hashStr,
   playerSize,
+  FENCE_X,
   ballHalf,
   trainAt,
   trainArmsPhase,
@@ -4377,7 +4378,7 @@ export class Renderer3D {
     let ns = 0;
     for (let z = zStart; z < zEnd && n < 118; z += 36) {
       for (let k = 0; k < 2; k++) {
-        const x = k ? W + 9 : -9;
+        const x = k ? W + FENCE_X : -FENCE_X;
         if (roadAt(x, z)) {
           last[k] = null;
           continue;
