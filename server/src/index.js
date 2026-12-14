@@ -18,14 +18,16 @@ export { Room } from './room.js';
 export { Hour } from './hour.js';
 
 /** Origins allowed: the game on GitHub Pages, on xmasxp.com, its previews on Netlify (preprod:
- * https://<deploy>--xmasxp2026.netlify.app) and any local server (this machine or the local network's: a phone
- * on the same wifi). */
+ * https://<deploy>--xmasxp2026.netlify.app), master's staging on Cloudflare Pages (bonhomme-staging.pages.dev and
+ * its <deploy>.bonhomme-staging.pages.dev, docs/RELEASING.md) and any local server (this machine or the local
+ * network's: a phone on the same wifi). */
 export function allowedOrigin(origin) {
   if (!origin) return false;
   return (
     origin === 'https://gre.github.io' ||
     origin === 'https://xmasxp.com' ||
     /^https:\/\/[a-z0-9-]+--xmasxp2026\.netlify\.app$/.test(origin) ||
+    /^https:\/\/([a-z0-9-]+\.)?bonhomme-staging\.pages\.dev$/.test(origin) ||
     /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d{1,5})?$/.test(
       origin,
     )

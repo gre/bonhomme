@@ -1,0 +1,8 @@
+{
+  "name": "bonhomme",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The game, served as it is (no build). Its version is the release's: see docs/RELEASING.md.",
+  "license": "GPL-3.0-or-later",
+  "type": "module"
+}

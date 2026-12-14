@@ -1,0 +1,8 @@
+{
+  "baseBranch": "master",
+  "changelog": "@changesets/changelog-git",
+  "commit": false,
+  "format": "oxfmt",
+  "ignore": ["bonhomme-server"],
+  "privatePackages": { "version": true, "tag": true }
+}
