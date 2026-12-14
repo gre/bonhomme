@@ -2137,7 +2137,8 @@ body.village-swap #veil {
   margin-right: auto;
   opacity: 0.9;
 }
-@media (pointer: coarse) {
+/* any touch screen, a touch laptop too (its Jump and Roll buttons show once it is touched: hud.js touchUI) */
+@media (any-pointer: coarse) {
   .hs-touch {
     display: flex;
   }
@@ -2481,6 +2482,9 @@ body.playing #btn-help {
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+  body.hand-left .touch-btns .tb.roll {
+    order: -1; /* the picture of the left hand's buttons: Roll at the edge, then Jump */
   }
   .touch-btns p {
     margin: 0;

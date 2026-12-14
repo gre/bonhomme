@@ -87,6 +87,7 @@ body.hand-left .poches[data-kind='touch'] {
   }
   body.hand-left .poches[data-kind='touch'] {
     flex-direction: row-reverse;
+    align-items: flex-end;
   }
   /* the first pocket nearest the edge, as the column's first one is nearest the button */
   .poches[data-kind='touch'] .pk-row {
