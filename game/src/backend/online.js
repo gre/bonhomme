@@ -372,13 +372,21 @@ export function createOnlineBackend(host, { code = null, period = null, name = n
   }
 
   /** The ghosts of a server that keeps several (its ranking says so: `echoes`), read again when the ranking changes. */
-  async function loadEchoes(key, rev) {
+  async function loadEchoes(key, rev, tries = 3) {
     const was = st.echoes?.key === key ? st.echoes.list : [];
     st.echoes = { key, rev, list: was };
     const e = await getJSON(`${http}/api/hour/${key}/echoes?v=${rev}`);
-    if (st.echoes?.key !== key || st.echoes.rev !== rev || !Array.isArray(e)) return;
-    // a ghost whose run did not change keeps its object (world-view.js keeps its heading on it)
-    st.echoes.list = e.filter((g) => Array.isArray(g?.track)).map((g) => was.find((o) => o.id === g.id && o.score === g.score) || g);
+    if (st.echoes?.key !== key || st.echoes.rev !== rev) return;
+    // failed: asked again a little later, else the ghosts would wait for the next change of the ranking
+    if (!Array.isArray(e))
+      return void (tries > 1 && setTimeout(() => st.echoes?.key === key && st.echoes.rev === rev && loadEchoes(key, rev, tries - 1), 2000));
+    // a ghost whose run did not change keeps its object (world-view.js keeps its heading on it), under its name of now
+    st.echoes.list = e
+      .filter((g) => Array.isArray(g?.track))
+      .map((g) => {
+        const o = was.find((o) => o.id === g.id && o.score === g.score);
+        return o ? Object.assign(o, { name: g.name, skin: g.skin }) : g;
+      });
   }
 
   // The podium of the period before (yesterday, the hour before): read once, it no longer changes once its

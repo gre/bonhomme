@@ -30,7 +30,7 @@
 // The player's secret id and name of the query are then ignored, and onRun gets `player` back as it was given.
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import { HourCore } from '../src/core/hour.js';
 import { RoomCore } from '../src/core/room.js';
@@ -39,6 +39,7 @@ import { parseRoom, CODE_RE } from '../../game/src/backend/protocol.js';
 
 const HOUR_METHODS = ['info', 'join', 'setCount', 'ticket', 'end', 'rename', 'snapshot', 'echo', 'echoes', 'mismatches', 'bench', 'setSkew', 'onAlarm'];
 const SWEEP_MS = 30 * 60_000;
+const PING_MS = 30_000;
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 
 export function createHost({ open, dir, env = {}, allowedOrigin = () => false, thread = false, onRun = null, fixedNames = false, ghosts = 1 }) {
@@ -47,6 +48,22 @@ export function createHost({ open, dir, env = {}, allowedOrigin = () => false, t
   const rooms = new Map(); // name → { core, conns }
   const accounts = new Map(); // the hash a Room knows a player by → the embedding process's id for him
   let closed = false;
+  // The players the embedding process names (`who`) get their id from this secret, kept beside the periods'
+  // files (the same player across restarts): an id nobody can make up from an account's name.
+  let secret = null;
+  function accountPid(player) {
+    if (!secret) {
+      const file = path.join(dir, 'secret');
+      try {
+        secret = fs.readFileSync(file, 'utf8').trim();
+      } catch {}
+      if (!/^[0-9a-f]{64}$/.test(secret || '')) {
+        secret = randomBytes(32).toString('hex');
+        fs.writeFileSync(file, secret, { mode: 0o600 });
+      }
+    }
+    return createHmac('sha256', secret).update(String(player)).digest('hex').slice(0, 32);
+  }
 
   // ── replays on a thread ──────────────────────────────────────────────────
   let worker = null;
@@ -54,10 +71,11 @@ export function createHost({ open, dir, env = {}, allowedOrigin = () => false, t
   const waiting = new Map();
   function verifyInThread(run, opt) {
     if (!worker) {
-      worker = new Worker(new URL('./verify-worker.js', import.meta.url));
+      const w = (worker = new Worker(new URL('./verify-worker.js', import.meta.url)));
       worker.unref();
       worker.on('message', ({ id, result }) => (waiting.get(id)?.(result), waiting.delete(id)));
       const lost = (err) => {
+        if (worker !== w) return; // (its error, then its exit: once; a newer thread is not this one's to end)
         console.error('replay thread', err);
         worker = null;
         for (const done of waiting.values()) done({ ok: false, why: 'length' });
@@ -159,10 +177,10 @@ export function createHost({ open, dir, env = {}, allowedOrigin = () => false, t
     if (closed || !parseRoom(name)) return ws.close(1008, 'room');
     const q = new URLSearchParams(query);
     if (who) {
-      const pid = sha256(`account:${who.player}`).slice(0, 32);
+      const pid = accountPid(who.player);
       accounts.set(sha256(pid), who.player);
       q.set('pid', pid);
-      q.set('name', who.name);
+      q.set('name', String(who.name ?? ''));
     }
     const r = roomOf(name);
     const conn = {
@@ -184,11 +202,23 @@ export function createHost({ open, dir, env = {}, allowedOrigin = () => false, t
     };
     r.conns.add(conn);
     const run = (what, p) => Promise.resolve(p).catch((err) => console.error(what, name, err));
-    ws.on('message', (data, binary) => run('message', r.core.onMessage(conn, binary ? data : String(data))));
+    ws.on('message', (data, binary) => closed || run('message', r.core.onMessage(conn, binary ? data : String(data))));
+    // a player who vanished without a word (a phone out of network) leaves the room: no pong for a ping, gone
+    let alive = true;
+    ws.on('pong', () => (alive = true));
+    const pinger = setInterval(() => {
+      if (!alive) return ws.terminate?.();
+      alive = false;
+      try {
+        ws.ping?.();
+      } catch {}
+    }, PING_MS);
+    pinger.unref();
     let gone = false;
     const leave = async () => {
       if (gone) return;
       gone = true;
+      clearInterval(pinger);
       r.conns.delete(conn); // before onClose: the room counts who is left
       // (stopping: the files are closing; the next process's Hours ask a room they have not heard from)
       if (!closed) await run('close', r.core.onClose(conn));
@@ -217,6 +247,7 @@ export function createHost({ open, dir, env = {}, allowedOrigin = () => false, t
       headers: { 'Content-Type': 'application/json', 'Cache-Control': maxAge ? `public, max-age=${maxAge}` : 'no-store', ...cors },
       body: JSON.stringify(body ?? null),
     });
+    if (closed) return json({ error: 'closed' }, { status: 503 });
     if (method === 'OPTIONS') return { status: 204, headers: cors, body: '' };
     if (method !== 'GET') return json({ error: 'method' }, { status: 405 });
     if (url.pathname === '/api/time') return json({ now });

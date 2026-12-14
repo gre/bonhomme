@@ -14,14 +14,18 @@ import { stub } from './stub.js';
 import { HourCore } from './core/hour.js';
 
 export class Hour extends Server {
-  #core = new HourCore({
-    key: this.name, // from ctx.id.name: known as soon as the object is made
-    sql: (q, ...args) => this.ctx.storage.sql.exec(q, ...args).toArray(),
-    setAlarm: (ms) => this.ctx.storage.setAlarm(ms),
-    deleteAll: () => this.ctx.storage.deleteAll(),
-    room: (name) => stub(this.env.Room, name),
-    env: this.env,
-  });
+  #core = ((self) =>
+    new HourCore({
+      // from ctx.id.name; read when asked, as before (an alarm of an object made by an older runtime has no name)
+      get key() {
+        return self.name;
+      },
+      sql: (q, ...args) => this.ctx.storage.sql.exec(q, ...args).toArray(),
+      setAlarm: (ms) => this.ctx.storage.setAlarm(ms),
+      deleteAll: () => this.ctx.storage.deleteAll(),
+      room: (name) => stub(this.env.Room, name),
+      env: this.env,
+    }))(this);
 
   onAlarm() {
     return this.#core.onAlarm();

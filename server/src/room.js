@@ -16,13 +16,16 @@ import { RoomCore } from './core/room.js';
 export class Room extends Server {
   static options = { hibernate: true };
 
-  #core = new RoomCore({
-    name: this.name,
-    connections: () => this.getConnections(),
-    broadcast: (text, except) => this.broadcast(text, except),
-    hour: (key) => stub(this.env.Hour, key),
-    env: this.env,
-  });
+  #core = ((self) =>
+    new RoomCore({
+      get name() {
+        return self.name;
+      },
+      connections: () => this.getConnections(),
+      broadcast: (text, except) => this.broadcast(text, except),
+      hour: (key) => stub(this.env.Hour, key),
+      env: this.env,
+    }))(this);
 
   onConnect(conn, ctx) {
     return this.#core.onConnect(conn, ctx.request.url);

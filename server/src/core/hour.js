@@ -358,7 +358,12 @@ export class HourCore {
         name,
         new Int32Array(r.track).buffer,
       );
-      this.#sql('DELETE FROM traces WHERE player NOT IN (SELECT player FROM traces ORDER BY score DESC LIMIT ?)', this.#ghosts);
+      // (a banned player keeps no place among them; equal scores: the first one in)
+      this.#sql(
+        'DELETE FROM traces WHERE player NOT IN (SELECT player FROM traces WHERE player NOT IN (SELECT value FROM json_each(?)) ORDER BY score DESC, rowid ASC LIMIT ?)',
+        this.#banned(),
+        this.#ghosts,
+      );
     }
     const rev = this.#bump();
     await this.#notify(rev, fromRoom);
@@ -444,7 +449,7 @@ export class HourCore {
   #echoes() {
     if (this.#ghosts <= 1) return [];
     return this.#sql(
-      'SELECT t.player, t.score, t.every, t.name, t.track, r.skin FROM traces t LEFT JOIN runs r ON r.run_id = t.run_id WHERE t.player NOT IN (SELECT value FROM json_each(?)) ORDER BY t.score DESC LIMIT ?',
+      'SELECT t.player, t.score, t.every, t.name, t.track, r.skin FROM traces t LEFT JOIN runs r ON r.run_id = t.run_id WHERE t.player NOT IN (SELECT value FROM json_each(?)) ORDER BY t.score DESC, t.rowid ASC LIMIT ?',
       this.#banned(),
       this.#ghosts,
     ).map((e) => ({
