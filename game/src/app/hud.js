@@ -8,8 +8,9 @@
  */
 
 // The in-run HUD: distance, snow gauge, loot counters, roll recharge, the controls help of the first
-// 100 m and the low-snow danger (grey picture, muffled sound).
-import { dashCooldown, powerTicks } from '../sim/sim.js';
+// 100 m, the first-run coach (jump, roll) and the low-snow danger (grey picture, muffled sound).
+import { dashCooldown, dashMin, powerTicks, CHUNK, ROAD_H } from '../sim/sim.js';
+import { readJSON, writeJSON } from '../local/storage.js';
 import { purseOf } from '../sim/items.js';
 import { audio } from '../audio/audio.js';
 import { icon } from '../ui/icons.js';
@@ -27,7 +28,7 @@ export function setPlaying(on) {
   $('hud').hidden = !on;
   ctx.input.enabled = on;
   ctx.pockets.setEnabled(on);
-  if (!on) ctx.input.reset();
+  if (!on) (ctx.input.reset(), hideCoach(true));
   if (on) document.activeElement?.blur?.(); // while playing, Space / A is the jump, not a click on a button
   ctx.setPadUI?.(!on);
   $('btn-dash').hidden = !on || !touchUI();
@@ -186,6 +187,141 @@ export function updateHint(score) {
   if (score >= 100) return void (h.hidden = true);
   h.style.opacity = score <= 60 ? '' : String(Math.max(0, 1 - (score - 60) / 40));
   if (app.sim.tick % 12 === 0) placeHint(); // the camera only moves up: an occasional check is enough
+}
+
+// ── first-run coach: before the first fence ahead, a ghost hand taps Jump (or the key pulses); before the
+// first road, Roll. Once per run, until the player has done it once (then never again on this device).
+// Render only: it reads the map ahead, never blocks the view or a tap, and the game never waits for it.
+const COACH_KEY = 'bonhomme:coach';
+const COACH_TICKS = 270; // 4.5 s at most
+const COACH_FROM = 460; // shown when the obstacle is this close ahead (world units: about 2 s of walking)…
+const COACH_TO = 50; // …and not this close (too late to read it)
+const FENCE_JUMP_LIFE = 150; // as in the sim (rules ≥ 22): smaller than that, he cannot jump over a fence
+const COACH = {
+  jump: { btn: 'btn-jump', text: 'coach.jump', key: { keys: 'space', mouse: 'space', pad: 'A' } },
+  roll: { btn: 'btn-dash', text: 'coach.roll', key: { keys: 'C', mouse: 'C', pad: 'B' } },
+};
+const HAND =
+  '<rect x="17" y="2" width="13" height="40" rx="6.5"/><rect x="29" y="24" width="11" height="22" rx="5.5"/>' +
+  '<rect x="39" y="28" width="10" height="20" rx="5"/><rect x="14" y="30" width="38" height="36" rx="14"/>' +
+  '<rect x="3" y="38" width="12" height="24" rx="6" transform="rotate(-28 9 50)"/>';
+const HAND_SVG = `<svg class="coach-hand" viewBox="0 0 60 72" width="72" height="86" aria-hidden="true"><g fill="#1d2d4a" stroke="#1d2d4a" stroke-width="4" stroke-linejoin="round">${HAND}</g><g fill="#fff">${HAND}</g></svg>`;
+const TIP = { x: 28, y: 5 }; // the fingertip in the hand's 72 × 86 box (px)
+let coachDone = null; // { jump, roll }: done once on this device
+let coachRun = {}; // shown in this run
+let coach = null; // the one shown: { kind, until, past }
+
+function done() {
+  if (!coachDone) {
+    const v = readJSON(COACH_KEY, null);
+    coachDone = v && typeof v === 'object' ? v : {};
+  }
+  return coachDone;
+}
+
+/** A new run: each coach may show once more (if not done yet). */
+export function coachStart() {
+  coachRun = {};
+  hideCoach();
+}
+
+/** Off screen. again: a pause, not its end (it may show again in this run). */
+export function hideCoach(again = false) {
+  if (again && coach) coachRun[coach.kind] = false;
+  coach = null;
+  $('coach').hidden = true;
+  $('btn-jump').classList.remove('coach-on');
+  $('btn-dash').classList.remove('coach-on');
+}
+
+/** Each tick of our run (after the sim's step), with what the player asked for: done once the sim took it. */
+export function coachTick(jump, roll) {
+  const d = done();
+  const sim = app.sim;
+  const p = sim.p;
+  for (const [k, did] of [
+    ['jump', jump && p.air > 0],
+    ['roll', roll && p.dash > 0],
+  ])
+    if (did && !d[k]) {
+      d[k] = true;
+      writeJSON(COACH_KEY, d);
+    }
+  if (coach) {
+    if (d[coach.kind] || sim.tick >= coach.until || p.y < coach.past || p.dead) hideCoach();
+    else if (sim.tick % 12 === 0) placeCoach(); // the buttons may move (rotation, settings)
+    return;
+  }
+  if (sim.tick % 6 || p.dead) return; // a look ahead ten times a second is plenty
+  for (const kind of ['jump', 'roll']) {
+    if (d[kind] || coachRun[kind]) continue;
+    const past = obstacleAhead(kind, sim);
+    if (past == null) continue;
+    coachRun[kind] = true;
+    coach = { kind, until: sim.tick + COACH_TICKS, past };
+    $('coach').hidden = false;
+    placeCoach(true);
+    return;
+  }
+}
+
+/** The first fence in his way (jump) or road (roll) between COACH_TO and COACH_FROM ahead: the y past
+ *  which the coach goes away; null if none, or if he couldn't do it now (too small, roll recharging). */
+function obstacleAhead(kind, sim) {
+  const p = sim.p;
+  if (kind === 'jump' && (sim.rules < 22 || p.life < FENCE_JUMP_LIFE || p.air > 0)) return null;
+  if (kind === 'roll' && (p.dash > 0 || p.roll || p.air > 0 || p.dashCd > 0 || p.life <= dashMin(sim.rules))) return null;
+  const i = Math.max(1, Math.ceil(-p.y / CHUNK)); // the chunk he is in (chunk i spans -i·CHUNK … -(i-1)·CHUNK)
+  for (const c of [sim.chunk(i), sim.chunk(i + 1)]) {
+    if (kind === 'jump') {
+      for (const b of c.barriers || []) {
+        const ahead = p.y - b.y;
+        if (b.kind === 'fence' && ahead > COACH_TO && ahead < COACH_FROM && Math.abs(b.x - p.x) < b.w / 2 + 50) return b.y - 30;
+      }
+    } else {
+      for (const r of c.roads) {
+        const ahead = p.y - (r.y + ROAD_H);
+        if (ahead > COACH_TO && ahead < COACH_FROM) return r.y - 20;
+      }
+    }
+  }
+  return null;
+}
+
+/** On touch: the ghost hand on the button (wherever it is), the words above it. Otherwise: the key. */
+function placeCoach(fresh = false) {
+  const el = $('coach');
+  const c = COACH[coach.kind];
+  const btn = $(c.btn);
+  const r = !btn.hidden && touchUI() ? btn.getBoundingClientRect() : null;
+  const mode = r?.width ? 'touch' : 'key';
+  const inputKind = app.lastInputKind === 'pad' ? 'pad' : 'keys';
+  const sig = `${coach.kind}|${mode}|${inputKind}`;
+  if (fresh || el.dataset.sig !== sig) {
+    el.dataset.sig = sig;
+    el.className = `coach-${mode} coach-${coach.kind}`;
+    const k = c.key[inputKind];
+    const cap =
+      mode === 'touch'
+        ? ''
+        : `<kbd class="${k === 'space' ? 'wide' : k === 'A' ? 'pad pad-a' : k === 'B' ? 'pad pad-b' : ''}">${k === 'space' ? t('key.space') : k}</kbd>`;
+    el.innerHTML = `${mode === 'touch' ? `<i class="coach-ring"></i>${HAND_SVG}` : ''}<div class="coach-say">${cap}<span>${t(c.text)}</span></div>`;
+    btn.classList.toggle('coach-on', mode === 'touch');
+  }
+  if (mode !== 'touch') return el.style.removeProperty('--x');
+  const cx = r.left + r.width / 2;
+  const cy = r.top + r.height / 2;
+  const flip = cx < innerWidth / 2; // buttons on the left (left-handed): the hand comes from the left
+  el.style.setProperty('--x', `${Math.round(cx)}px`);
+  el.style.setProperty('--y', `${Math.round(cy)}px`);
+  el.style.setProperty('--r', `${Math.round(r.width / 2)}px`);
+  const hand = el.querySelector('.coach-hand');
+  hand.style.left = `${Math.round(cx - (flip ? 72 - TIP.x : TIP.x))}px`;
+  hand.style.top = `${Math.round(cy - TIP.y)}px`;
+  hand.classList.toggle('flip', flip);
+  const say = el.querySelector('.coach-say');
+  say.style.left = `${Math.round(Math.max(8, Math.min(innerWidth - say.offsetWidth - 8, cx - say.offsetWidth / 2)))}px`;
+  say.style.top = `${Math.round(r.top - say.offsetHeight - 14)}px`;
 }
 
 // ── low snow: grey picture and muffled sound in the last few percent of the gauge ──

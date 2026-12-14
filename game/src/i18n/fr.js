@@ -215,6 +215,8 @@ export default {
   'hud.swipe': 'Glisse',
   'hud.clickDrag': 'Clic + glisser',
   'hud.rollNote': 'La roulade coûte de la neige et se recharge en 30 s',
+  'coach.jump': 'Saute par-dessus la barrière',
+  'coach.roll': 'Roule à travers les voitures',
   'power.scarf': 'Anti-feu',
   'power.magnet': 'Aimant à neige',
   'power.cocoa': 'Turbo',
