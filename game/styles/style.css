@@ -913,12 +913,6 @@ body.playing .settings {
   border: 1.5px solid #fff;
   box-sizing: border-box;
 }
-#hint .ctl-note {
-  font-size: 11.5px;
-  font-weight: 600;
-  opacity: 0.8;
-  white-space: nowrap;
-}
 /* phone: a narrow column in the side margin, the key above its word */
 #hint.compact {
   width: 54px;
@@ -950,9 +944,6 @@ body.playing .settings {
 #hint.compact .ctl-k b.ctl-wide {
   white-space: normal;
   height: auto;
-}
-#hint.compact .ctl-note {
-  display: none;
 }
 #hint[hidden] {
   display: none;
@@ -1480,6 +1471,56 @@ body.hand-left .dash-btn {
 body.playing #hud-race:not([hidden]) ~ .hud-loot {
   top: 180px;
 }
+/* « Too big to pass? Roll » (hud.js): under the size gauge, once per browser session (in the top-left
+   stack up to 900 px, like the gauge) */
+#hud-stuck {
+  position: fixed;
+  top: calc(max(16px, env(safe-area-inset-top)) + 46px);
+  left: 50%;
+  translate: -50% 0;
+  --cd: 1;
+  white-space: nowrap;
+  animation: stuck-in 0.3s ease-out;
+}
+#hud-stuck b {
+  min-width: 0;
+}
+#hud-stuck kbd {
+  font: 750 12.5px/1 inherit;
+  font-family: inherit;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #1d2d4a;
+  box-shadow: 0 2px 0 rgba(10, 25, 50, 0.45);
+}
+#hud-stuck kbd[hidden] {
+  display: none;
+}
+@media (max-width: 900px) {
+  #hud-stuck {
+    position: static;
+    translate: none;
+  }
+}
+@keyframes stuck-in {
+  from {
+    opacity: 0;
+  }
+}
+.dash-btn.nudge {
+  animation: nudge 0.9s ease-in-out 3;
+}
+@keyframes nudge {
+  50% {
+    scale: 1.12;
+  }
+}
 
 .jump-btn {
   right: calc(max(18px, env(safe-area-inset-right)) + 106px * var(--btn));
@@ -1685,7 +1726,7 @@ body.hand-left .emote-wheel {
   background: #ffd34d;
 }
 
-/* ── objects: legend (home « Objets »), first-time hint bubble, pickup flights (objets.js) ── */
+/* ── objects: legend (home « Objets »), pickup flights (objets.js) ── */
 .objets h2 {
   font-family: var(--display);
   font-weight: 400;
@@ -1820,62 +1861,6 @@ body.hand-left .emote-wheel {
 .ob-fast {
   color: #f2711c;
 }
-#objet-tip {
-  position: fixed;
-  left: 0;
-  top: 0;
-  z-index: 6;
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 13px 5px 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.94);
-  color: var(--ink);
-  box-shadow: 0 6px 18px rgba(10, 30, 70, 0.28);
-  white-space: nowrap;
-  animation: tip-in 0.22s ease-out;
-  transition:
-    opacity 0.2s,
-    margin-top 0.18s ease;
-}
-body.banner-on #objet-tip {
-  margin-top: 56px;
-}
-#objet-tip[hidden] {
-  display: none;
-}
-#objet-tip.out {
-  opacity: 0;
-}
-#objet-tip .ob-short {
-  font-family: var(--display);
-  font-size: 17px;
-  letter-spacing: 0.02em;
-  line-height: 1;
-  padding-top: 2px;
-}
-#objet-tip .tail {
-  position: absolute;
-  top: -7px;
-  width: 14px;
-  height: 14px;
-  margin-left: -7px;
-  background: rgba(255, 255, 255, 0.94);
-  transform: rotate(45deg);
-  border-radius: 3px 0 0 0;
-}
-@keyframes tip-in {
-  from {
-    opacity: 0;
-    scale: 0.85;
-  }
-  to {
-    opacity: 1;
-    scale: 1;
-  }
-}
 .ob-fly {
   position: fixed;
   z-index: 8;
@@ -1910,10 +1895,9 @@ body.banner-on #objet-tip {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #objet-tip {
-    animation: none;
-  }
-  .bump {
+  .bump,
+  #hud-stuck,
+  .dash-btn.nudge {
     animation: none;
   }
 }

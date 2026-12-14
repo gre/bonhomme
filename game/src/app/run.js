@@ -15,7 +15,8 @@ import { audio } from '../audio/audio.js';
 import { app, ctx, inRunMode } from './state.js';
 import { $, banner } from './dom.js';
 import { periodWords } from '../local/period.js';
-import { setPlaying, showHint, updateHint, renderLoot, coachStart, coachTick, hideCoach } from './hud.js';
+import { setPlaying, showHint, updateHint, renderLoot, coachStart, coachTick, hideCoach, rollHintDue, showRollHint, hideRollHint } from './hud.js';
+import { createStuckWatch, pushesUp, tooBigAhead, rollReady } from './stuck.js';
 import { feelEvent } from './run-events.js';
 import { menuSim } from './menu-bg.js';
 import { show, renderDead, renderHome } from './screens.js';
@@ -58,6 +59,7 @@ function beginRun({ key, seed, epoch, startTick, rules, runId }) {
   app.sim = new Sim(seed, { startTick, rules, track: true });
   app.echo = ctx.backend.echo(key);
   app.bestAtStart = ctx.backend.hourBest(key);
+  app.stuckWatch = createStuckWatch();
   Object.assign(app, { milestone: 0, recordShown: false, whooshed: new Set(), face: -Math.PI / 2, deadAt: 0, deathScreen: null, lastHit: null, cause: null });
   ctx.renderer.clearFx();
   app.mode = 'playing';
@@ -101,7 +103,7 @@ export function stepRun() {
 
   const score = sim.score;
   updateHint(score);
-  if (!frozen) coachTick(jump, dash);
+  if (!frozen) (coachTick(jump, dash), stuckHint(sim, d));
   const m = Math.floor(score / 100);
   if (m > app.milestone) {
     app.milestone = m;
@@ -113,6 +115,17 @@ export function stepRun() {
     banner(t('hud.best', { of: periodWords(app.run.village?.period).of }), 'gold');
     audio.play('record');
   }
+}
+
+/** « Too big to pass? Roll », once per browser session: when his size has held him back for 2.5 s. */
+function stuckHint(sim, d) {
+  const p = sim.p;
+  if (p.dash > 0) return hideRollHint(); // he rolls: said
+  if (!rollHintDue()) return;
+  const up = pushesUp(d);
+  const bump = !!p.bump;
+  const held = app.stuckWatch({ progress: p.maxProgress, up, bump, tooBig: up && bump && tooBigAhead(sim), ready: rollReady(sim) });
+  if (held) showRollHint();
 }
 
 /** The run is over: kept by the backend (once). */

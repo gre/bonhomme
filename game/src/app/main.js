@@ -31,7 +31,7 @@ import { startLoop, villageChanged } from './loop.js';
 
 const LIGHT_LOOK = 'reve'; // the game's fixed light look (render3d/light.js)
 
-/** The pictures of the collectibles (hint bubbles, the flight to the counters) come from a second WebGL
+/** The pictures of the collectibles (the legend, the flight to the counters) come from a second WebGL
  *  context: drawn ahead, one per idle moment while no run is on (they are cached). */
 function warmPictures() {
   const kinds = ['gold', 'scarf', 'magnet', 'cocoa', 'flake', 'mound'];
@@ -41,7 +41,7 @@ function warmPictures() {
     if (app.mode !== 'menu') return void setTimeout(() => idle(next), 1500);
     try {
       drawObjet3D(kinds[0]);
-    } catch {} // no picture (WebGL lost…): the hints use the icon disc
+    } catch {} // no picture (WebGL lost…): the icon disc instead
     kinds.shift();
     idle(next);
   };
@@ -63,7 +63,7 @@ function boot() {
   ctx.backend = createBackend();
   ctx.input = new Input(canvas);
   ctx.pockets = new Pockets({ hud: $('hud'), audio, kind: () => app.lastInputKind });
-  ctx.objets = createObjets({ renderer, picture: drawObjet3D, isPlaying: () => app.mode === 'playing' });
+  ctx.objets = createObjets({ renderer, picture: drawObjet3D });
   app.showEcho = readText(ECHO_KEY, '1') !== '0';
   app.village = ctx.backend.village();
   bindControls();

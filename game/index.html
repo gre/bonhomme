@@ -50,7 +50,7 @@
 
     <!-- in-run HUD -->
     <div id="hud" hidden>
-      <!-- the top-left stack: distance, snow gauge (centred at the top on a wide screen), the record -->
+      <!-- the top-left stack: distance, snow gauge and roll hint (centred at the top on a wide screen), the record -->
       <div class="hud-left">
         <div id="hud-dist">0<small> m</small></div>
         <div class="hud-size" title="Snowman size" data-i18n-attr="title:hud.size">
@@ -58,6 +58,9 @@
           <div class="bar"><i id="hud-bar"></i></div>
           <b id="hud-size">2.0</b>
         </div>
+        <span id="hud-stuck" class="chip roll" role="status" hidden
+          ><span class="ring"><span data-icon="dash" data-size="16"></span></span><b></b><kbd></kbd
+        ></span>
         <div id="hud-rank"></div>
       </div>
       <button id="btn-pause" class="hud-btn" aria-label="Pause" data-i18n-attr="aria-label:hud.pause"><span data-icon="pause"></span></button>
