@@ -11,13 +11,11 @@
 // Durable Objects) and the rooms' WebSockets (/parties/room/<name>, routed by partyserver).
 import { routePartykitRequest } from 'partyserver';
 import { stub } from './stub.js';
-import { hourKey, hourStart } from '../../game/src/local/hourly.js';
+import { villageOf, validKey, joinable } from '../../game/src/local/period.js';
 import { parseRoom, CODE_RE, KEEP_MS } from '../../game/src/backend/protocol.js';
 
 export { Room } from './room.js';
 export { Hour } from './hour.js';
-
-const HOUR_MS = 3_600_000;
 
 /** Origins allowed: the game on GitHub Pages, on xmasxp.com, its previews on Netlify (preprod:
  * https://<deploy>--xmasxp2026.netlify.app) and any local server (this machine or the local network's: a phone
@@ -28,7 +26,9 @@ export function allowedOrigin(origin) {
     origin === 'https://gre.github.io' ||
     origin === 'https://xmasxp.com' ||
     /^https:\/\/[a-z0-9-]+--xmasxp2026\.netlify\.app$/.test(origin) ||
-    /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d{1,5})?$/.test(origin)
+    /^http:\/\/(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d{1,5})?$/.test(
+      origin,
+    )
   );
 }
 
@@ -45,14 +45,15 @@ const json = (body, origin, { status = 200, maxAge = 0 } = {}) =>
     headers: { 'Content-Type': 'application/json', 'Cache-Control': maxAge ? `public, max-age=${maxAge}` : 'no-store', ...cors(origin) },
   });
 
-/** An hour key the server answers for: a real hour, from 48 h ago to the next one. */
+/** A period's key the server answers for (a day YYYYMMDD or an hour YYYYMMDDHH): a real one, from 48 h after
+ *  its end to the next one. */
 function knownKey(key, now) {
-  if (!/^\d{10}$/.test(key)) return false;
-  const s = hourStart(key);
-  return Number.isFinite(s) && hourKey(s) === key && s <= now + HOUR_MS && s + HOUR_MS + KEEP_MS > now;
+  if (!validKey(key)) return false;
+  const v = villageOf(key);
+  return v.start <= now + (v.end - v.start) && v.end + KEEP_MS > now;
 }
-/** An hour one can join now (the current one, or the next / previous one for a clock a little off). */
-const joinableKey = (key, now) => knownKey(key, now) && Math.abs(hourStart(key) - hourStart(hourKey(now))) <= HOUR_MS;
+/** A period one can join now: the current one, or one just before or after (local/period.js joinable). */
+const joinableKey = (key, now) => knownKey(key, now) && joinable(key, now);
 
 /** The version a cached body answers `?v=` with: a ranking's rev, an echo's score. */
 const versionOf = (b) => (b ? (b.rev ?? b.score ?? 0) : 0);
@@ -116,7 +117,7 @@ export default {
       return json({ room }, origin);
     }
 
-    const m = /^\/api\/hour\/(\d{10})(\/echo)?$/.exec(url.pathname);
+    const m = /^\/api\/hour\/(\d{8}|\d{10})(\/echo)?$/.exec(url.pathname);
     if (m) {
       const [, key, echo] = m;
       if (!knownKey(key, now)) return json({ error: 'key' }, origin, { status: 404 });

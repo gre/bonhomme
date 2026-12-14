@@ -7,11 +7,12 @@
  * License, or (at your option) any later version. See LICENSE.
  */
 
-// What the world shows besides our snowman, from the backend: the echo of my best run of the hour
-// (a translucent snowman replayed from the start of the run), carrots where I melted this hour, the
-// line of the hour's best, the in-world slate of the local hourly score and the crowd's placards.
+// What the world shows besides our snowman, from the backend: the echo of my best run of the period, day
+// or hour (a translucent snowman replayed from the start of the run), carrots where I melted during it, the
+// line of its best, the in-world slate of its scores and the crowd's placards.
 import { app, ctx, inRunMode } from './state.js';
 import { fmt, clockText } from './dom.js';
+import { periodOf, periodWords } from '../local/period.js';
 import { publicShown } from './online-ui.js';
 
 const ECHO_COLOR = '#7fb2ff';
@@ -29,11 +30,12 @@ export { lerpAngle };
 export function echoes() {
   if (!app.showEcho || !inRunMode()) return [];
   const out = [];
-  const mine = ghost(app.echo, 'echo', 'My best of the hour', ECHO_COLOR);
+  const w = periodWords(app.run?.village?.period);
+  const mine = ghost(app.echo, 'echo', `My best ${w.of}`, ECHO_COLOR);
   if (mine) out.push(mine);
-  // online: the hour's best run, replayed by the server, when it beats mine
+  // online: the period's best run, replayed by the server, when it beats mine
   const pub = ctx.backend.publicEcho(app.run?.key);
-  const best = pub && ghost(pub, 'echo-public', `${pub.name} · best of the hour`, PUBLIC_ECHO_COLOR);
+  const best = pub && ghost(pub, 'echo-public', `${pub.name} · best ${w.of}`, PUBLIC_ECHO_COLOR);
   if (best) out.push(best);
   return out;
 }
@@ -66,7 +68,7 @@ function ghost(g, id, name, color) {
   };
 }
 
-/** The key of the village shown (the run's while a run is on, else the hour's). */
+/** The key of the village shown (the run's while a run is on, else the period's). */
 const shownKey = () => (app.mode === 'menu' ? app.village?.key : app.run?.key || app.village?.key);
 
 let cache = { key: null, rev: -1, carrots: [], board: null };
@@ -77,18 +79,19 @@ function refresh() {
   const rev = ctx.backend.scoresRev();
   if (cache.key === key && cache.rev === rev && cache.top === (publicShown() && ctx.backend.status() === 'online')) return cache;
   const carrots = ctx.backend.carrots(key);
-  // public scores: the ranking of the hour (the server's) on the chalkboard; else my runs on this device
+  // public scores: the ranking of the period (the server's) on the chalkboard; else my runs on this device
   const want = publicShown() && ctx.backend.status() === 'online';
   const top = want ? ctx.backend.board(key) : null;
+  const w = periodWords(periodOf(key));
   let board;
   if (top) {
     const rows = top.slice(0, 5).map((t, i) => ({ name: t.name, score: t.score, rank: i + 1, me: t.me, color: t.me ? '#ff7b00' : '#7fb2ff' }));
-    board = { rows, flags: [], title: ['Hourly', 'ranking'] };
+    board = { rows, flags: [], title: [w.label, 'ranking'], when: w.this };
   } else {
     const runs = ctx.backend.hourRuns(key);
     const best = runs[0];
     const rows = runs.slice(0, 5).map((r, i) => ({ name: clockText(r.at), score: r.score, rank: i + 1, me: r === best, color: '#ff7b00' }));
-    board = { rows, flags: [] };
+    board = { rows, flags: [], title: [`Local ${w.label.toLowerCase()}`, 'score'], when: w.this };
   }
   cache = { key, rev, top: want, carrots, board };
   return cache;
@@ -97,9 +100,9 @@ function refresh() {
 export const worldCarrots = () => refresh().carrots;
 export const worldBoard = () => refresh().board;
 
-/** The hour's best as a line across the field (where it was when the run started). */
+/** The period's best as a line across the field (where it was when the run started). */
 export function worldLines() {
   const key = shownKey();
   const best = app.mode === 'menu' ? ctx.backend.hourBest(key) : app.bestAtStart;
-  return best >= 5 ? [{ y: -best * 10, label: `Best of the hour ${fmt(best)} m`, color: '#ff7b00' }] : [];
+  return best >= 5 ? [{ y: -best * 10, label: `Best ${periodWords(periodOf(key)).of} ${fmt(best)} m`, color: '#ff7b00' }] : [];
 }

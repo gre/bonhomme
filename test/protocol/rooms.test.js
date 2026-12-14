@@ -2,7 +2,7 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { ROOM_FILL, ROOM_CAP } from '../../game/src/backend/protocol.js';
-import { hourKey } from '../../game/src/local/hourly.js';
+import { hourKey, periodKey } from '../../game/src/local/period.js';
 import { startWorker, Client, join, sleep } from './harness.js';
 
 let w;
@@ -59,6 +59,17 @@ describe('private rooms', () => {
     a.close();
     b.close();
     lone.close();
+  });
+
+  test('a day (Daily) has its own rooms: /api/join gives one, a player is welcomed there', async () => {
+    const day = periodKey(Date.now(), 'daily');
+    const room = await (await fetch(`${w.base}/api/join?key=${day}`)).json();
+    assert.equal(room.room, `${day}-0`);
+    const c = await enter(room.room);
+    assert.equal(c.closed, null);
+    c.close();
+    const old = await fetch(`${w.base}/api/join?key=${periodKey(Date.now() - 3 * 86_400_000, 'daily')}`);
+    assert.equal(old.status, 400);
   });
 
   test('a bad code: refused by /api/join', async () => {

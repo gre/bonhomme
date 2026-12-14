@@ -8,12 +8,13 @@
  */
 
 // The online backend: the local backend (everything personal stays on this device: my runs, my records,
-// my echo), plus what the server shares: the server's clock, the ranking of the hour (runs replayed by the
-// server), the other players of my room, live, their carrots, and the public echo of the hour's best run.
+// my echo), plus what the server shares: the server's clock, the ranking of the period (runs replayed by the
+// server), the other players of my room, live, their carrots, and the public echo of the period's best run.
+// A period is the day or the hour, the player's choice (local/period.js): each has its rooms and its ranking.
 // The game never waits on the network: no server, a refused one or a quota reached, and `kind` is 'local'
 // again, others() is empty, and the game goes on as it would offline.
 import { RULES, TICK_MS, PAUSE, encodeRle } from '../sim/sim.js';
-import { villageAt, hourKey, hourStart } from '../local/hourly.js';
+import { villageAt, villageOf, periodKey } from '../local/period.js';
 import { readText, writeText } from '../local/storage.js';
 import { mySkin, onScarf } from '../local/scarf.js';
 import { createLocalBackend } from './local.js';
@@ -35,6 +36,7 @@ import {
   CODE_RE,
   newCode,
   parseRoom,
+  RENAME_EVERY_MS,
 } from './protocol.js';
 
 const PID_KEY = 'bonhomme:v1:pid';
@@ -78,10 +80,11 @@ function playerToken() {
 
 /**
  * @param {string} host the server, e.g. 'bonhomme.example.workers.dev' or 'localhost:8787'
- * @param {{ code?: string|null }} [opt] code: the private room to join (?room=CODE)
+ * @param {{ code?: string|null, period?: string|null }} [opt] code: the private room to join (?room=CODE);
+ *   period: the villages asked by the page's link (?period=hourly)
  */
-export function createOnlineBackend(host, { code = null } = {}) {
-  const local = createLocalBackend();
+export function createOnlineBackend(host, { code = null, period = null } = {}) {
+  const local = createLocalBackend({ period });
   const { http, ws: wsBase } = urls(host);
   const clock = createClock();
   const pid = playerToken();
@@ -96,8 +99,8 @@ export function createOnlineBackend(host, { code = null } = {}) {
     id: null, // my public id
     room: null, // the room's name
     code: CODE_RE.test(code || '') ? code : null,
-    roomKey: null, // the hour of the room
-    rules: null, // the rules of the room's hour
+    roomKey: null, // the period of the room (its key)
+    rules: null, // the rules of the room's period
     players: new Map(), // id → { id, name, skin, samples: [{ t, x, y, life, f }], face, walk, startTick }
     name: cleanName(readText(NAME_KEY, '')) || null,
     askName: false,
@@ -118,15 +121,17 @@ export function createOnlineBackend(host, { code = null } = {}) {
 
   // ── the room ───────────────────────────────────────────────────────────────
   async function roomUrl() {
-    // the hour of the run going on (a reconnection must not move it to the next hour's room), else the
-    // server's hour (a device clock off by minutes would ask for the wrong one before the first sync)
+    // the period of the run going on (a reconnection must not move it to the next period's room), else the
+    // server's (a device clock off by minutes would ask for the wrong one before the first sync)
+    const period = local.period();
     let t = now();
     if (!clock.synced) t = (await getJSON(`${http}/api/time`))?.now || t;
-    const key = st.run?.key || hourKey(t);
+    const key = st.run?.key || periodKey(t, period);
     const q = new URLSearchParams({ key });
     if (st.code) q.set('code', st.code);
     const j = await getJSON(`${http}/api/join?${q}`);
-    if (!j?.room) return null;
+    // the period switched meanwhile: this room is not ours (the socket asks again, net.js drops this answer)
+    if (!j?.room || (!st.run && local.period() !== period)) return null;
     st.roomKey = parseRoom(j.room)?.key || key;
     const p = new URLSearchParams({ pid, name: st.name || DEFAULT_NAME, skin: mySkin(), rules: String(RULES), build: BUILD });
     return `${wsBase}/parties/room/${j.room}?${p}`;
@@ -139,7 +144,7 @@ export function createOnlineBackend(host, { code = null } = {}) {
       st.refused = null;
       if (!st.running) clock.start((t0) => sock.send(['t', t0]));
       else if (st.run) sock.send(['s', st.run.runId, st.run.startTick, 1]); // back mid-run: the others see me again
-      if (st.nameUnsent && st.name) sock.send(['n', st.name]) && (st.nameUnsent = false);
+      if (st.nameUnsent) sendName();
     },
     onClose(code, failures) {
       st.players.clear();
@@ -161,6 +166,18 @@ export function createOnlineBackend(host, { code = null } = {}) {
       else if (st.kind === 'online') changed('room');
     },
   });
+
+  // my name to the room: the latest one, at most once per RENAME_EVERY_MS (it is saved as it is typed); not
+  // connected now: sent when back (onOpen)
+  let nameSentAt = -Infinity;
+  let nameTimer = 0;
+  function sendName() {
+    clearTimeout(nameTimer);
+    st.nameUnsent = true;
+    const wait = nameSentAt + RENAME_EVERY_MS + 200 - Date.now();
+    if (wait > 0) return void (nameTimer = setTimeout(sendName, wait));
+    if (sock.send(['n', st.name || DEFAULT_NAME])) ((nameSentAt = Date.now()), (st.nameUnsent = false)); // none: the default one
+  }
 
   let hourRetry = 0;
   let hourRetries = 0;
@@ -293,7 +310,7 @@ export function createOnlineBackend(host, { code = null } = {}) {
   let boardLoading = null;
   let boardAgain = null; // a newer revision announced while loading: loaded right after
   async function loadBoard(force = false, rev = null) {
-    const key = st.roomKey || hourKey(now());
+    const key = st.roomKey || periodKey(now(), local.period());
     if (boardLoading) return void (force && (boardAgain = { rev: Math.max(rev ?? -1, boardAgain?.rev ?? -1) }));
     // not forced: once in 30 s, loaded or not (a server failing must not be asked at every frame)
     if (!force && (st.board?.key === key || st.boardKey === key) && performance.now() - st.boardAt < 30_000) return;
@@ -330,10 +347,10 @@ export function createOnlineBackend(host, { code = null } = {}) {
     st.echo = e && !e.error && Array.isArray(e.track) ? { key, ...e } : { key, track: null };
   }
 
-  // the hour turns (in the menu): the room of the new hour; the clock again now and then (in the menu)
+  // the period turns (in the menu): the room of the new one; the clock again now and then (in the menu)
   setInterval(() => {
     if (st.running) return;
-    const key = hourKey(now());
+    const key = periodKey(now(), local.period());
     if (st.roomKey && key !== st.roomKey && st.kind === 'online') {
       st.roomKey = key;
       st.board = null;
@@ -430,7 +447,29 @@ export function createOnlineBackend(host, { code = null } = {}) {
     },
     now,
     worldTick: (epoch) => (now() - epoch) / TICK_MS,
-    village: (ms = now()) => villageAt(ms),
+    period: local.period,
+    /** Another period (the menu's switch; not during a run): the rooms and the ranking of that one. */
+    setPeriod(p) {
+      if (st.running || p === local.period()) return local.period();
+      local.setPeriod(p);
+      st.board = null;
+      st.boardKey = null; // its ranking is loaded at once when back to it
+      st.boardAt = 0;
+      st.echo = null;
+      // the old room is left: its players are not drawn in the new village, its name is not shown, and the 1 s
+      // check does not restart for its key, while the new room is joined (roomUrl sets roomKey again)
+      st.players.clear();
+      st.roomKey = null;
+      st.room = null;
+      st.rules = null;
+      if (st.kind === 'online') st.kind = 'local';
+      clearTimeout(hourRetry); // a retry for the old period's room
+      hourRetries = 0;
+      if (enabled && !away && !st.replaced) sock.restart();
+      changed('room');
+      return local.period();
+    },
+    village: (ms = now(), p = local.period()) => villageAt(ms, p),
 
     startRun(v) {
       const startTick = Math.floor((now() - v.epoch) / TICK_MS) + START_LEAD_TICKS;
@@ -518,7 +557,7 @@ export function createOnlineBackend(host, { code = null } = {}) {
     /** The players of my room, as the renderer draws them (OTHERS_DELAY ticks in the past). */
     others() {
       if (st.kind !== 'online' || !st.roomKey) return [];
-      const epoch = villageAt(hourStart(st.roomKey)).epoch;
+      const epoch = villageOf(st.roomKey).epoch;
       const t = (now() - epoch) / TICK_MS - OTHERS_DELAY;
       const out = [];
       for (const p of st.players.values()) {
@@ -570,13 +609,15 @@ export function createOnlineBackend(host, { code = null } = {}) {
     name: () => st.name,
     /** The first run in the ranking asks for a name (once). */
     needName: () => st.askName && !st.name,
+    /** My nickname ('' or null: none, back to DEFAULT_NAME on the board); false when it is not a valid one. */
     setName(raw) {
       const n = cleanName(raw);
-      if (!nameShape(n)) return false;
-      st.name = n;
-      st.askName = false;
+      if (n && !nameShape(n)) return false;
+      if ((n || null) === st.name) return true;
+      st.name = n || null;
+      if (n) st.askName = false;
       writeText(NAME_KEY, n);
-      st.nameUnsent = !sock.send(['n', n]); // offline now: sent when back
+      sendName();
       return true;
     },
     skipName() {

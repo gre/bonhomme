@@ -15,6 +15,7 @@ import { audio } from '../audio/audio.js';
 import { icon } from '../ui/icons.js';
 import { app, ctx, inRunMode } from './state.js';
 import { $, fmt, sizeOf } from './dom.js';
+import { periodWords } from '../local/period.js';
 
 export const touchUI = () => app.lastInputKind === 'touch' || matchMedia('(pointer: coarse)').matches;
 
@@ -42,7 +43,8 @@ export function updateHud() {
   const score = sim.score;
   const size = sizeOf(p.life);
   const best = app.bestAtStart;
-  const rank = best >= 10 ? (score > best ? 'Best of the hour!' : `Hour best ${fmt(best)} m`) : '';
+  const w = periodWords(app.run?.village?.period);
+  const rank = best >= 10 ? (score > best ? `Best ${w.of}!` : `${w.Unit} best ${fmt(best)} m`) : '';
   const key = `${score}|${size}|${rank}`;
   if (key === hudCache) return;
   hudCache = key;

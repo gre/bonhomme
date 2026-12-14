@@ -1431,11 +1431,8 @@ body.playing #hud-race:not([hidden]) ~ .hud-loot {
   gap: 2px;
 }
 .ob-name {
-  font-family: var(--display);
-  font-size: 16px;
-  letter-spacing: 0.02em;
+  font: 700 14.5px/1.2 var(--round);
   color: var(--ink);
-  line-height: 1.1;
 }
 .ob-fx {
   display: flex;
@@ -1449,11 +1446,8 @@ body.playing #hud-race:not([hidden]) ~ .hud-loot {
   color: var(--ink-2);
 }
 .ob-tx {
-  font-family: var(--display);
-  font-weight: 400;
-  font-size: 16px;
-  letter-spacing: 0.02em;
-  line-height: 1;
+  font: 700 13px/1 var(--round);
+  font-variant-numeric: tabular-nums;
 }
 .ob-ic {
   display: inline-flex;
@@ -1720,7 +1714,7 @@ body.village-swap #veil {
 .home-credit {
   position: absolute;
   left: max(40px, env(safe-area-inset-left));
-  bottom: max(50px, env(safe-area-inset-bottom));
+  bottom: max(16px, env(safe-area-inset-bottom));
   margin: 0;
   font-size: 13px;
   font-weight: 500;
@@ -1760,7 +1754,7 @@ body.village-swap #veil {
   flex: none;
   width: 46px;
   height: 53px;
-  margin: -10px 0 -10px -4px; /* bigger than the title's line, without making the bar taller */
+  margin: -10px -4px -10px 0; /* bigger than the title's line, without making the bar taller */
   padding: 0;
   border: 0;
   background: none;
@@ -1776,25 +1770,12 @@ body.village-swap #veil {
   width: 100%;
   height: 100%;
 }
-.me-edit {
-  position: absolute;
-  left: -6px;
-  top: -2px;
-  color: #fff;
-  font-size: 12px;
-  line-height: 1;
-  opacity: 0.55;
-  transition: opacity 0.15s;
-}
-.me-btn:hover .me-edit,
-.me-btn[aria-expanded='true'] .me-edit {
-  opacity: 1;
-}
 .bar-title h1 {
   margin: 0;
   color: #fff;
   font-size: 30px;
   line-height: 1;
+  transform: translateY(0.09em); /* Luckiest Guy sits high in its line box: centred on the snowman */
 }
 .bar-by {
   display: none;
@@ -1805,9 +1786,13 @@ body.village-swap #veil {
   background: rgba(255, 255, 255, 0.3);
 }
 .bar-village {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: grid;
+  grid-template-columns: auto minmax(11.5em, auto); /* the name and the countdown: the same width daily or hourly */
+  align-items: center;
+  gap: 8px 18px;
+}
+.bar-village > .scores-btn {
+  justify-self: start;
 }
 .bar-village > b {
   font-size: 16px;
@@ -1822,18 +1807,26 @@ body.village-swap #veil {
 .scores-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 48px;
-  padding: 0 20px;
-  border: 1.5px solid rgba(255, 255, 255, 0.7);
-  border-radius: 999px;
-  background: rgba(15, 30, 60, 0.35);
+  gap: 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
   color: #fff;
-  font: 700 16px var(--round);
+  font: 600 14px var(--round);
+  opacity: 0.85;
   cursor: pointer;
 }
-.scores-btn:hover {
-  background: rgba(15, 30, 60, 0.55);
+.scores-btn > span:nth-child(2) {
+  text-decoration: underline;
+  text-decoration-color: rgba(255, 255, 255, 0.45);
+  text-underline-offset: 3px;
+}
+.scores-btn:hover,
+.scores-btn[aria-expanded='true'] {
+  opacity: 1;
+}
+.scores-btn:hover > span:nth-child(2) {
+  text-decoration-color: #fff;
 }
 .scores-btn .chev {
   font-size: 11px;
@@ -1926,6 +1919,32 @@ body.village-swap #veil {
   font-weight: 500;
   opacity: 0.9;
 }
+.hs-list li.gap {
+  justify-content: center;
+  padding: 0;
+  background: none;
+  line-height: 0.8;
+  opacity: 0.7;
+}
+.hs-more {
+  display: block;
+  margin: 8px 4px 0 auto;
+  font-size: 13px;
+}
+.hs-more[hidden] {
+  display: none;
+}
+/* all the scores: their own card, the list scrolls */
+.card-sub {
+  margin-left: auto;
+  font-size: 13px;
+  opacity: 0.8;
+}
+.all-scores {
+  margin-top: 12px;
+  max-height: min(62vh, 640px);
+  overflow-y: auto;
+}
 .hs-all {
   display: flex;
   align-items: center;
@@ -1940,30 +1959,115 @@ body.village-swap #veil {
 .hs-all .ico {
   color: #ffd24a;
 }
-.me-name {
-  flex-wrap: wrap;
+/* the panel's sections: me, how I play, the scores */
+.dr-sec + .dr-sec {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
 }
-.me-name label {
-  margin-right: auto;
+/* a section's title: « SCORES », its subtitle (« Today · everyone ») */
+.dr-title > span {
+  font: 400 19px var(--display);
+  letter-spacing: 0.04em;
+  opacity: 1;
+}
+.dr-title > small {
+  font-size: 12.5px;
+  opacity: 0.85;
+}
+.dr-sec[hidden] {
+  display: none;
+}
+.dr-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 4px 8px;
   font-size: 14px;
+}
+.dr-row[hidden],
+.dr-note[hidden] {
+  display: none;
+}
+.dr-row label {
+  margin-right: auto;
   opacity: 0.9;
 }
-.me-name .name-input {
-  flex: 0 1 150px;
+.dr-row .name-input {
+  flex: 0 1 170px;
+  padding-right: 36px; /* the × */
 }
-.me-name .name-help {
-  flex-basis: 100%;
+/* a bubble under the nickname field while it has the focus */
+.name-tip {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 2;
+  max-width: 240px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  box-shadow: 0 8px 20px rgba(8, 20, 45, 0.3);
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+  transition:
+    opacity 0.15s,
+    transform 0.15s;
+}
+.name-tip::before {
+  content: '';
+  position: absolute;
+  right: 28px;
+  bottom: -5px;
+  width: 10px;
+  height: 10px;
+  background: #fff;
+  transform: rotate(45deg);
+}
+/* × in the nickname field: no nickname */
+.name-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(21, 35, 61, 0.12);
+  color: var(--ink);
+  font: 700 17px/1 var(--round);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.dr-row:hover .name-clear,
+.dr-row:focus-within .name-clear {
+  opacity: 1;
+}
+.name-clear[hidden] {
+  display: none;
+}
+.name-input:focus ~ .name-tip {
+  opacity: 1;
+  transform: none;
+}
+.dr-note {
+  display: block;
+  margin: -4px 4px 8px;
   font-size: 12px;
 }
 .name-input.ok {
   outline: 2px solid #5ad18a;
 }
 .hs-scarf {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 10px 4px 0;
-  font-size: 14px;
+  margin-bottom: 0;
 }
 .hs-scarf span {
   margin-right: auto;
@@ -1981,15 +2085,6 @@ body.village-swap #veil {
 .swatch[aria-checked='true'] {
   border-color: #fff;
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.45);
-}
-.hs-privacy {
-  margin: 8px 4px 0;
-  font-size: 13px;
-  text-align: right;
-  opacity: 0.75;
-}
-.hs-privacy .linkish {
-  color: inherit;
 }
 .hs-all:empty {
   display: none;
@@ -2050,16 +2145,9 @@ body.playing #btn-help {
     display: none;
   }
   .bar-village {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0 6px;
-  }
-  .scores-btn {
-    height: 36px;
-    padding: 0 12px;
-    font-size: 14px;
-    border-width: 1px;
+    grid-column: 1 / -1;
+    grid-template-columns: auto 1fr;
+    gap: 8px 14px;
   }
   .play-btn {
     grid-column: 1 / -1;
@@ -2074,6 +2162,26 @@ body.playing #btn-help {
     padding: 0 0 12px;
     margin-bottom: 4px;
     border-radius: 0;
+    max-height: 52vh; /* never up to the settings at the top */
+    overflow-y: auto;
+  }
+  /* the scores first, then me and how I play */
+  .home-drawer:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+  }
+  .home-drawer > .dr-sec:last-child {
+    order: -1;
+  }
+  .home-drawer > .dr-sec + .dr-sec {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .home-drawer > .dr-sec:not(:nth-child(2)) {
+    margin-bottom: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.16);
   }
 }
 
@@ -2150,8 +2258,9 @@ body.playing #btn-help {
   margin: 12px 0 8px;
   font-family: var(--display);
   font-weight: 400;
-  font-size: 26px;
+  font-size: clamp(18px, 1.75vw, 24px); /* « Don’t get squashed » on one line */
   line-height: 1.05;
+  white-space: nowrap;
   color: #fff;
 }
 .rule p {
@@ -2209,11 +2318,30 @@ body.playing #btn-help {
 .kc.wide {
   min-width: 180px;
 }
-p.ctl-pad {
-  margin: 14px 0 0;
-  font-size: 13px;
-  opacity: 0.8;
-  text-align: center;
+/* the gamepad, drawn with what each control does */
+.ctl-pad-fig {
+  margin: 14px auto 0;
+  max-width: 420px;
+}
+.ctl-pad-fig svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.ctl-pad-fig text {
+  fill: #fff;
+  font: 700 13px var(--round);
+}
+.ctl-pad-fig .pad-k {
+  fill: var(--ink);
+  font: 800 11px var(--round);
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+.ctl-pad-fig .pad-line {
+  stroke: rgba(255, 255, 255, 0.55);
+  stroke-width: 1.2;
+  fill: none;
 }
 .ctl-touch {
   display: none;
@@ -2222,6 +2350,10 @@ p.ctl-pad {
   margin: 22px 0 0;
   font-size: 15px;
   opacity: 0.9;
+}
+/* the intro, first: what the game is */
+.howto-more.howto-intro {
+  margin: 0 0 16px;
 }
 .howto-foot {
   display: flex;
@@ -2346,10 +2478,13 @@ p.ctl-pad {
 
 /* desktop: the bar in the middle, bigger, lifted off the painting by a big shadow (the world is the menu's backdrop) */
 @media (min-width: 761px) {
+  /* at the bottom on a short screen; rising with the height, up to the middle once there is room above for the
+     panel (its ~440 px, the settings) */
   .home-bar {
-    top: 50%;
-    bottom: auto;
-    transform: translate(-50%, -50%);
+    --bar-bottom: clamp(52px, 100vh - 750px, 50vh - 50px); /* 52: above the credit */
+    top: auto;
+    bottom: var(--bar-bottom);
+    transform: translateX(-50%);
   }
   .bar-row {
     gap: 26px;
@@ -2369,17 +2504,42 @@ p.ctl-pad {
   .bar-village > span {
     font-size: 15px;
   }
-  .scores-btn {
-    height: 56px;
-    font-size: 17px;
-  }
   .play-btn {
     height: 76px;
     padding: 0 44px 0 36px;
     font-size: 34px;
   }
+  /* two columns: me and how I play | the scores */
+  .home-drawer:not([hidden]) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr auto auto; /* the first row takes what the scores add: me and how I play stay together, at the bottom */
+    align-items: start;
+    column-gap: 24px;
+  }
   .home-drawer {
+    width: min(780px, 92vw);
     box-shadow: 0 30px 80px rgba(8, 20, 45, 0.5);
+    max-height: calc(100vh - var(--bar-bottom) - 200px); /* down to the settings at the top */
+    overflow-y: auto;
+  }
+  .home-drawer > .dr-sec {
+    grid-column: 1;
+  }
+  .home-drawer > .dr-sec:first-child {
+    grid-row: 2;
+  }
+  .home-drawer > .dr-sec:nth-child(2) {
+    grid-row: 3;
+  }
+  .home-drawer > .dr-sec:last-child {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+    margin-top: 0;
+    padding: 0 0 0 24px;
+    border-top: 0;
+    border-left: 1px solid rgba(255, 255, 255, 0.16);
+    align-self: stretch;
   }
   body[data-screen='home'] #vignette {
     background: radial-gradient(ellipse at 50% 50%, rgba(10, 25, 55, 0.18) 0%, rgba(10, 25, 55, 0) 45%, rgba(10, 25, 55, 0.25) 100%);
@@ -2511,7 +2671,7 @@ p.ctl-pad {
   color: rgba(255, 255, 255, 0.9);
 }
 
-/* ── online: local / public scores, the player's name ── */
+/* ── the home panel: the switches (periods, how I play), the status, the scores, the name ── */
 .dr-head {
   display: flex;
   align-items: center;
@@ -2548,6 +2708,16 @@ p.ctl-pad {
 .seg-btn:focus-visible {
   outline: 2px solid #fff;
   outline-offset: 2px;
+}
+/* the periods (Daily, Hourly…), left of the village's name in the home bar */
+.seg-period {
+  justify-self: start;
+}
+.seg-period .seg-btn {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 4px 11px;
 }
 .hs-status {
   margin: -4px 4px 10px;
@@ -2700,7 +2870,10 @@ p.ctl-pad {
   justify-content: space-between;
   gap: 8px;
 }
-.room-join {
+.room-row + .room-row {
+  margin-top: 8px;
+}
+.room-join-in {
   display: flex;
   gap: 6px;
 }

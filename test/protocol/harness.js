@@ -2,9 +2,10 @@
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
-import { RULES, TICK_MS, Sim, encodeRle } from '../../game/src/sim/sim.js';
+import { RULES, TICK_MS, Sim, encodeRle, DASH, dashMin } from '../../game/src/sim/sim.js';
 import { newBot, botInput } from '../../game/src/sim/attract.js';
-import { villageAt, hourKey } from '../../game/src/local/hourly.js';
+import { villageAt, villageOf, hourKey } from '../../game/src/local/period.js';
+import { parseRoom } from '../../game/src/backend/protocol.js';
 
 export const ORIGIN = 'http://localhost:3000';
 const SERVER_DIR = new URL('../../server/', import.meta.url).pathname;
@@ -62,6 +63,7 @@ export async function join(w, code) {
 export class Client {
   constructor(w, room, { pid = newPid(), name = 'TESTER', rules = RULES, origin = ORIGIN, skin = 'classique' } = {}) {
     this.pid = pid;
+    this.room = room;
     this.msgs = [];
     this.waiters = [];
     this.closed = null;
@@ -107,25 +109,38 @@ export class Client {
   }
 }
 
+/** The menu's bot (attract.js, whose runs the sim tests record) does not roll; a scripted player does, against
+ *  what stops him (a house, a fence) for a second, when he can. */
+function rollWhenStuck(sim, d, m) {
+  const p = sim.p;
+  if (p.maxProgress < m.best - 2) ((m.best = p.maxProgress), (m.at = sim.tick));
+  const can = !p.dashCd && !p.roll && !p.dash && !p.air && p.life > dashMin(sim.rules) + 20;
+  if (sim.tick - m.at > 60 && can && d > 0 && d < DASH) return ((m.at = sim.tick), d | DASH);
+  return d;
+}
+
 /**
- * A run of `ticks` ticks played by the bot on the current village, in real time: ['s'] at its start, ['p']
+ * A run of `ticks` ticks played by the bot on the village of its room (its day or its hour; the current hour
+ * when the room is not named), in real time: ['s'] at its start, ['p']
  * every 16 ticks as the world clock goes, ['e'] at its end (alive: he goes back to the menu).
  * @returns {{ runId, startTick, score, x, y, ticks, rle }}
  */
 export async function playRun(c, ticks, { sendP = true, cheat = 0, at = Date.now } = {}) {
-  const v = villageAt(at());
+  const key = parseRoom(c.room)?.key;
+  const v = key ? villageOf(key) : villageAt(at(), 'hourly');
   const runId = randomUUID();
   const startTick = Math.floor((at() - v.epoch) / TICK_MS) + 6;
   c.send(['s', runId, startTick]);
   const sim = new Sim(v.seed, { startTick });
   const bot = newBot(3);
+  const stuck = { best: 0, at: 0 };
   const inputs = [];
   let samples = [];
   let tick0 = 0;
   while (sim.tick < ticks && !sim.p.dead) {
     const target = Math.floor((at() - v.epoch) / TICK_MS) - startTick;
     while (sim.tick < Math.min(ticks, target) && !sim.p.dead) {
-      const d = botInput(sim, bot);
+      const d = rollWhenStuck(sim, botInput(sim, bot), stuck);
       inputs.push(d);
       sim.step(d);
       if (sim.tick % 4 === 0) {

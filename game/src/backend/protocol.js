@@ -57,9 +57,9 @@ export const CLOSE_REFUSED = 4003;
 /** Top of the hour, carrots kept, echo samples at most. */
 export const TOP_N = 50;
 export const CARROTS_N = 200;
-/** Each player keeps his RUNS_KEPT best runs of the hour (his carrots): the others are deleted. */
+/** Each player keeps his RUNS_KEPT best runs of the period (his carrots): the others are deleted. */
 export const RUNS_KEPT = 10;
-/** Server data of an hour is dropped this long after its end (local/scores.js KEEP_MS). */
+/** Server data of a period is dropped this long after its end (local/scores.js KEEP_MS). */
 export const KEEP_MS = 48 * 3_600_000;
 
 /** Private room codes: 5 characters, no 0/O, 1/I. */
@@ -67,15 +67,19 @@ export const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const CODE_RE = /^[A-HJ-NP-Z2-9]{5}$/;
 export const newCode = (rand = Math.random) => Array.from({ length: 5 }, () => CODE_CHARS[(rand() * CODE_CHARS.length) | 0]).join('');
 
-/** Room names: <hourKey>-<n> (public shard), <hourKey>-p-<CODE> (private). */
+/** Room names: <key>-<n> (public shard), <key>-p-<CODE> (private); the key of a day (YYYYMMDD) or an hour
+ *  (YYYYMMDDHH), local/period.js. */
 export const publicRoom = (key, n) => `${key}-${n}`;
 export const privateRoom = (key, code) => `${key}-p-${code}`;
-const ROOM_RE = /^(\d{10})-(?:(0|[1-9]\d{0,2})|p-([A-HJ-NP-Z2-9]{5}))$/; // no leading zero: one name per shard
+const ROOM_RE = /^(\d{8}|\d{10})-(?:(0|[1-9]\d{0,2})|p-([A-HJ-NP-Z2-9]{5}))$/; // no leading zero: one name per shard
 /** { key, shard, code } of a room name, or null. */
 export function parseRoom(name) {
   const m = ROOM_RE.exec(name || '');
   return m ? { key: m[1], shard: m[2] != null ? +m[2] : null, code: m[3] || null } : null;
 }
+
+/** A player renames himself at most this often (the room refuses the others): the game waits for it. */
+export const RENAME_EVERY_MS = 10_000;
 
 /** Names: 1 to 12 characters among A-Z, 0-9 and the space, in capitals (as the crowd's placards). */
 export const DEFAULT_NAME = 'BONHOMME';

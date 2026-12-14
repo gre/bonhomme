@@ -5,13 +5,13 @@ import { env } from 'cloudflare:workers';
 import { runInDurableObject, runDurableObjectAlarm } from 'cloudflare:test';
 import { getServerByName } from 'partyserver';
 import { RULES, TICK_MS } from '../../game/src/sim/sim.js';
-import { villageAt, hourStart } from '../../game/src/local/hourly.js';
+import { villageOf, hourStart } from '../../game/src/local/period.js';
 import { ROOM_FILL, TOP_N, KEEP_MS, RUNS_KEPT } from '../../game/src/backend/protocol.js';
 import melt15 from './fixtures/melt-15.json';
 import melt00 from './fixtures/melt-00.json';
 
 const KEY = '2026121315'; // melt-15 was played in this village
-const v = villageAt(hourStart(KEY));
+const v = villageOf(KEY);
 const atTick = (tick) => v.epoch + tick * TICK_MS;
 const P = (n) => n.toString(16).padStart(8, '0').padEnd(64, '0'); // a player's hash (its public id: the first 8)
 
@@ -35,7 +35,7 @@ async function play(h, player, runId, f, { late = 300, ticketAt = 0, ...over } =
 describe('tickets', () => {
   test('a start on the world clock, give or take 2 s', async () => {
     const h = await hour('2026121316');
-    const w = villageAt(hourStart('2026121316'));
+    const w = villageOf('2026121316');
     const t = 4_752_000 + 3600 * 10;
     await clock(h, w.epoch + t * TICK_MS);
     expect(await h.ticket(P(1), 'a', t + 100)).toEqual({ ok: true });
@@ -46,7 +46,7 @@ describe('tickets', () => {
 
   test('one run every 2 s per player', async () => {
     const h = await hour('2026121317');
-    const w = villageAt(hourStart('2026121317'));
+    const w = villageOf('2026121317');
     const t = 4_752_000 + 3600 * 10;
     await clock(h, w.epoch + t * TICK_MS);
     expect(await h.ticket(P(5), 'r1', t)).toEqual({ ok: true });
@@ -197,7 +197,7 @@ describe('hour', () => {
     expect((await h.info()).rules).toBe(RULES);
     await runInDurableObject(h, (o, state) => state.storage.sql.exec("UPDATE meta SET v = '45' WHERE k = 'rules'"));
     expect((await h.info()).rules).toBe(45);
-    const w = villageAt(hourStart('2026121318'));
+    const w = villageOf('2026121318');
     await clock(h, w.epoch + 4_753_000 * TICK_MS);
     expect(await h.ticket(P(60), 'r', 4_753_000)).toEqual({ ok: true });
     const t = await runInDurableObject(h, (o, state) => state.storage.sql.exec("SELECT rules FROM tickets WHERE run_id = 'r'").one());
@@ -251,5 +251,30 @@ describe('rooms', () => {
     expect(await h.join('K7QXM')).toBe('2026121320-p-K7QXM');
     expect(await h.join('bad!!')).toBe(null);
     expect(await h.join('ABCD0')).toBe(null); // 0 is not in the alphabet
+  });
+});
+
+describe('a day (Daily): an Hour named YYYYMMDD', () => {
+  const DAY = '20261212';
+  const d = villageOf(DAY);
+
+  test('tickets all day long, none after its end', async () => {
+    const h = await hour(DAY);
+    const late = d.end - 30 * 60_000; // 23:30 UTC
+    const t = Math.floor((late - d.epoch) / TICK_MS);
+    await clock(h, late);
+    expect(await h.ticket(P(80), 'd1', t)).toEqual({ ok: true });
+    const after = d.end + 60_000;
+    await clock(h, after);
+    expect(await h.ticket(P(81), 'd2', Math.floor((after - d.epoch) / TICK_MS))).toEqual({ ok: false, why: 'hour' });
+  });
+
+  test('its rooms carry the day; purged 48 h after the end of the day', async () => {
+    const h = await hour(DAY);
+    expect(await h.join(null)).toBe(`${DAY}-0`);
+    expect(await h.join('K7QXM')).toBe(`${DAY}-p-K7QXM`);
+    const at = await runInDurableObject(h, (o, state) => state.storage.getAlarm());
+    expect(at).toBe(d.end + KEEP_MS);
+    expect(d.end - d.start).toBe(24 * 3_600_000);
   });
 });

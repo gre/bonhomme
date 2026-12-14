@@ -7,17 +7,21 @@
  * License, or (at your option) any later version. See LICENSE.
  */
 
-// The local hourly score: kept on this device only, no names, just distances.
-//  - bonhomme:v1:scores  { allTime, hours: { [hourKey]: { runs: [{ score, at, x, y }] } } }  (last 48 h)
-//  - bonhomme:v1:echo    { key, score, every, track }: the trace of the best run of the current hour only,
-//                        apart from the scores (≤ ~300 KB: a full quota only loses the echo).
+// The local scores: kept on this device only, no names, just distances. A key is a period's (local/period.js:
+// YYYYMMDD for a day, YYYYMMDDHH for an hour): both live side by side.
+//  - bonhomme:v1:scores  { allTime, hours: { [key]: { runs: [{ score, at, x, y }] } } }  (until 48 h after the period)
+//  - bonhomme:v1:echo:<period>  { key, score, every, track }: the trace of the best run of the current period
+//                        only, one per period (the hourly one is bonhomme:v1:echo), apart from the scores
+//                        (≤ ~300 KB each: a full quota only loses an echo).
 import { readJSON, writeJSON, remove } from './storage.js';
-import { hourStart } from './hourly.js';
+import { villageOf, periodOf } from './period.js';
 
 const SCORES_KEY = 'bonhomme:v1:scores';
-const ECHO_KEY = 'bonhomme:v1:echo';
+/** The echo's storage key, one per period (the hourly one kept the name it had before the periods). */
+const ECHO_KEYS = { hourly: 'bonhomme:v1:echo' };
+const echoKey = (key) => ECHO_KEYS[periodOf(key)] ?? `bonhomme:v1:echo:${periodOf(key)}`;
 const KEEP_MS = 48 * 3_600_000;
-const MAX_RUNS = 40; // per hour (the carrots of the hour are where these runs ended)
+const MAX_RUNS = 40; // per period (the carrots of the period are where these runs ended)
 
 // The scores in memory (read once, every frame uses them), reread when another tab writes them.
 let cache = null;
@@ -33,10 +37,10 @@ if (typeof addEventListener === 'function') addEventListener('storage', (e) => e
 export const scoresRev = () => rev;
 
 function prune(d, now) {
-  for (const k of Object.keys(d.hours)) if (!(hourStart(k) > now - KEEP_MS)) delete d.hours[k];
+  for (const k of Object.keys(d.hours)) if (!periodOf(k) || !(villageOf(k).end > now - KEEP_MS)) delete d.hours[k];
 }
 
-/** Runs of the hour `key`, best first. */
+/** Runs of the period `key`, best first. */
 export function hourRuns(key) {
   const runs = load().hours[key]?.runs || [];
   return runs.slice().sort((a, b) => b.score - a.score);
@@ -73,15 +77,15 @@ export function recordRun(key, run, now = Date.now()) {
   };
 }
 
-/** The echo of the best run of the hour `key` (null if none). */
+/** The echo of the best run of the period `key` (null if none). */
 export function loadEcho(key) {
-  const e = readJSON(ECHO_KEY, null);
+  const e = readJSON(echoKey(key), null);
   return e && e.key === key && Array.isArray(e.track) && e.every > 0 ? e : null;
 }
 
-/** Keeps this run's trace as the echo of the hour when it is the best one. */
+/** Keeps this run's trace as the echo of its period when it is the best one. */
 export function saveEcho(key, score, track, every) {
   const cur = loadEcho(key);
   if (cur && cur.score >= score) return;
-  if (!writeJSON(ECHO_KEY, { key, score, every, track })) remove(ECHO_KEY); // quota: no echo rather than an old one
+  if (!writeJSON(echoKey(key), { key, score, every, track })) remove(echoKey(key)); // quota: no echo rather than an old one
 }
