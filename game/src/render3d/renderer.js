@@ -72,6 +72,7 @@ import { Reactifs } from './reactives.js';
 import { Faune } from './fauna.js';
 import { buildUfo } from './ufo.js';
 import { Splashes } from './splashes.js';
+import { Wildfire, BURN_MS, fireMaterials, flicker, treeFx, catchFx } from './wildfire.js';
 // shared time for the v2 shaders (wind in the pines, river flow)
 const gfxTime = { value: 0 };
 // The world's animations (belts, water, lava, floes, lamps, spectators…) follow the shared world clock
@@ -1805,7 +1806,7 @@ function* buildZoneSteps(kit, z) {
       const { g: tree, cap } = gfx('tree') ? G2.pineMesh2(kit, t.r * 1.55, gfxTime) : pineMesh(kit, t.r * 1.55); // the canopy overhangs the solid trunk area
       tree.position.set(t.x, 0, t.y);
       root.add(tree);
-      v.trees.push({ id: t.id, cap });
+      v.trees.push({ id: t.id, cap, g: tree, x: t.x, y: t.y, r: t.r * 1.55, st: 0 }); // st: green, burning, burnt (wildfire.js)
     }
   } else if (z.kind === 'village') {
     kit.windowMat ||= new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0xffb84a, emissiveIntensity: 1.1 });
@@ -3050,6 +3051,23 @@ export class Renderer3D {
       if (!gfx('tree')) this.scene.add(m);
     }
     if (gfx('tree')) this.trees2 = new G2.Trees2(kit, this.scene, gfxTime);
+    // the pines that caught fire (wildfire.js): taken out of the instances above, drawn here (3 draw calls
+    // when there are some, none otherwise)
+    fireMaterials(kit);
+    this.wildfire = new Wildfire();
+    this.borderPines = [];
+    this.charPines = {
+      trunk: new THREE.InstancedMesh(g.cyl, kit.charWood, 48),
+      burn: new THREE.InstancedMesh(g.cone7, kit.burnPine, 144),
+      char: new THREE.InstancedMesh(g.cone7, kit.charPine, 144),
+    };
+    for (const m of Object.values(this.charPines)) {
+      m.castShadow = m.receiveShadow = true;
+      m.frustumCulled = false;
+      m.count = 0;
+      m.visible = false;
+      this.scene.add(m);
+    }
     this.pineCell = null;
     this.fenceCell = null;
     this.pineShadows = new THREE.InstancedMesh(g.plane, kit.pineShadow, 512);
@@ -4141,8 +4159,9 @@ export class Renderer3D {
     this.solidBoard = sim.startSolids?.find((o) => o.kind === 'board') || null;
     this.viewZ = [zPre, zBot];
     this.#updateScoreboard(view.board, zTop, zBot);
+    this.#wildfire(sim, wt, zPre, zBot);
     this.crowd.holes = this.decor.fans?.holes;
-    this.crowd.update(wt, zTop, zBot, view.me && !sim.p.dead && sim.tick > 0 ? sim.p : null, this.q.crowdDensity ?? 1);
+    this.crowd.update(wt, zTop, zBot, view.me && !sim.p.dead && sim.tick > 0 ? sim.p : null, this.q.crowdDensity ?? 1, this.fires);
     this.mounds.update(this, chunks, sim, zPre, zBot, wt);
     this.fogBanks.update(sim.seed, chunks, zPre, zBot, this.q.fogBanks ?? this.quality !== 'low');
     // snowstorm: over the map piece the view is centred on
@@ -4360,7 +4379,11 @@ export class Renderer3D {
     const crossings = chunks.filter((c) => c.zone?.kind === 'carrefour').map((c) => c.zone); // rules ≥ 23: pines between their roads
     const pineKeep = clamp(this.q.pineDensity ?? 1, 0, 1);
     const pineMounds = (this.q.pineMounds ?? 1) ? 1 : 0;
-    const key = `${Math.floor(zTop / cell)}:${Math.floor(zBot / cell)}:${Math.round(halfW / 50)}:${bands.length}:${this.scoreboard.root.visible ? this.boardSpot?.x0 : ''}:${crossings.map((z) => z.id).join(',')}:${this.jalons.key}:${pineKeep}:${pineMounds}`;
+    // the pines on fire, burnt (wildfire.js): a new layout when one catches or burns out
+    // (how many caught, and which of the last ones are still burning: bounded, whatever the length of the run)
+    let fireSig = String(this.wildfire.pines.length);
+    for (let i = this.wildfire.pines.length - 1; i >= 0 && this.wt - this.wildfire.lit.get(this.wildfire.pines[i]) < BURN_MS; i--) fireSig += 'b';
+    const key = `${fireSig}|${Math.floor(zTop / cell)}:${Math.floor(zBot / cell)}:${Math.round(halfW / 50)}:${bands.length}:${this.scoreboard.root.visible ? this.boardSpot?.x0 : ''}:${crossings.map((z) => z.id).join(',')}:${this.jalons.key}:${pineKeep}:${pineMounds}`;
     if (key === this.pineCell) return;
     this.pineCell = key;
     const m = new THREE.Matrix4();
@@ -4369,6 +4392,11 @@ export class Renderer3D {
     let n = 0;
     const N = P.a.instanceMatrix.count;
     this.borderPineShadows.length = 0;
+    this.borderPines.length = 0;
+    const C = this.charPines;
+    let nc = 0;
+    let nb = 0;
+    let nt = 0;
     const set = (mesh, i, x, y, z, sx, sy, sz, rot = 0) =>
       mesh.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rot), new THREE.Vector3(sx, sy, sz)));
     for (let j = Math.floor(zTop / cell); j <= Math.floor(zBot / cell) && n < N; j++) {
@@ -4389,6 +4417,23 @@ export class Renderer3D {
           if (this.decor.blocks(x, z, r) || this.jalons.blocks(x, z, r)) continue; // nor on a festive prop
           this.borderPineShadows.push({ x, z, r });
           const rot = h * 20;
+          const id = `p${j}:${k}:${side}`;
+          this.borderPines.push({ id, x, y: z, r });
+          const age = this.wildfire.age(id, this.wt);
+          const burning = age < BURN_MS;
+          const cones = burning ? C.burn : C.char;
+          let i = burning ? nb : nc;
+          if (age >= 0 && nt < C.trunk.instanceMatrix.count && i + 3 <= cones.instanceMatrix.count) {
+            // on fire or burnt: a charred trunk, thinner blackened layers, no snow (green again if too many)
+            set(C.trunk, nt++, x, r * 0.4, z, r * 0.16, r * 0.8, r * 0.16);
+            const thin = burning ? 0.85 : 0.72;
+            set(cones, i++, x, r * 1.15, z, r * 1.05 * thin, r * 1.3, r * 1.05 * thin, rot);
+            set(cones, i++, x, r * 1.85, z, r * 0.8 * thin, r * 1.1, r * 0.8 * thin, rot + 1);
+            set(cones, i++, x, r * 2.45, z, r * 0.52 * thin, r * 0.9, r * 0.52 * thin, rot + 2);
+            if (burning) nb = i;
+            else nc = i;
+            continue;
+          }
           if (this.trees2) {
             if (n === 0) this.trees2.begin();
             this.trees2.put(x, z, r, h);
@@ -4405,6 +4450,15 @@ export class Renderer3D {
           n++;
         }
       }
+    }
+    for (const [mesh, count] of [
+      [C.trunk, nt],
+      [C.burn, nb],
+      [C.char, nc],
+    ]) {
+      mesh.count = count;
+      mesh.visible = count > 0;
+      mesh.instanceMatrix.needsUpdate = true;
     }
     if (this.trees2) {
       if (n === 0) this.trees2.begin();
@@ -4643,6 +4697,67 @@ export class Renderer3D {
     sendFirst(mesh.instanceMatrix, n);
   }
 
+  /** Trees that catch fire (wildfire.js): the fireballs of the world against the forest trees of the live
+   *  map pieces and the border pines; the flames of the pines; the fire the crowd runs from (this.fires). */
+  #wildfire(sim, wt, zTop, zBot) {
+    const trees = (this.fireTrees ||= []);
+    trees.length = 0;
+    this.forestTrees ||= new WeakMap(); // zone -> its trees, canopy-sized
+    for (const i of sim.active?.keys() || []) {
+      const z = sim.chunk(i).zone;
+      if (z?.kind !== 'forest') continue;
+      let list = this.forestTrees.get(z);
+      if (!list) this.forestTrees.set(z, (list = z.solids.filter((o) => o.kind === 'tree').map((o) => ({ id: o.id, x: o.x, y: o.y, r: o.r * 1.5 }))));
+      for (const t of list) trees.push(t);
+    }
+    for (const t of this.borderPines) trees.push(t);
+    this.wildfire.scan(sim, trees);
+    flicker(this.kit, wt);
+    const dt = this.lastDt || 16;
+    for (const t of this.borderPines) {
+      const age = this.wildfire.age(t.id, wt);
+      if (age < 0 || t.y < zTop || t.y > zBot) continue;
+      if (!this.wildfire.shown.has(t.id)) (this.wildfire.shown.add(t.id), age < 600 && catchFx(this, t.x, t.y, t.r));
+      treeFx(this, t.x, t.y, t.r * 0.87, age, dt);
+    }
+    // what the crowd runs from: fireballs flying out by the edges, trees on fire
+    const fires = (this.fires ||= []);
+    fires.length = 0;
+    for (const cw of sim.active?.values() || [])
+      for (const b of cw.balls) if (b.kind === 1 && (b.x < 40 || b.x > W - 40)) fires.push({ x: b.x, z: b.y, r: 48 + ballHalf(b) });
+    if (this.wildfire.lit.size) this.wildfire.sources(trees, wt, fires);
+  }
+
+  /** The trees of a forest: green, on fire (flames, needles glowing and thinning, the snow gone), burnt. */
+  #burnForest(v, sim, wt, zTop, zBot) {
+    const kit = this.kit;
+    const dt = this.lastDt || 16;
+    for (const t of v.trees) {
+      const age = this.wildfire.age(t.id, wt);
+      const st = age < 0 ? 0 : age < BURN_MS ? 1 : 2;
+      if (st !== t.st) {
+        if (st === 1 && age < 400 && t.y > zTop && t.y < zBot) catchFx(this, t.x, t.y, t.r);
+        for (const c of t.g.children) {
+          if (c === t.cap) continue;
+          const u = c.userData;
+          u.mat0 ||= c.material;
+          u.s0 ||= c.scale.clone();
+          c.material = st === 0 ? u.mat0 : u.mat0 === kit.wood ? kit.charWood : st === 1 ? kit.burnPine : kit.charPine;
+          c.scale.copy(u.s0);
+        }
+        t.st = st;
+      }
+      if (st > 0) {
+        // the needles thin out as they burn
+        const thin = 1 - 0.28 * Math.min(1, age / BURN_MS);
+        for (const c of t.g.children)
+          if (c !== t.cap && c.userData.mat0 !== kit.wood) c.scale.set(c.userData.s0.x * thin, c.userData.s0.y, c.userData.s0.z * thin);
+        if (t.y > zTop && t.y < zBot) treeFx(this, t.x, t.y, t.r, age, dt);
+      }
+      t.cap.visible = st === 0 && !sim.shaken?.has(t.id);
+    }
+  }
+
   #zoneJob(z, seed) {
     if (z.kind === 'carrefour' && this.trails) (this.kit.roadTrailMat ||= roadTrailMaterial(this.trails)).visible = (this.q?.roadTrail ?? 1) !== 0; // trails on its asphalt too
     return this.jobs.want(`zone|${seed}|${z.id}`, z.y1, 'zone-' + z.kind, () => buildZoneSteps(this.kit, z));
@@ -4718,7 +4833,7 @@ export class Renderer3D {
         if (tr.warn) this.trainWarn = true;
         v.trainTick?.(this, tr, time, this.lastDt || 16, derailed ? 0 : trainArmsPhase(z, sim.t));
       }
-      if (z.kind === 'forest' && sim.shaken) for (const t of v.trees) t.cap.visible = !sim.shaken.has(t.id);
+      if (z.kind === 'forest') this.#burnForest(v, sim, time, zTop, zBot);
       if (z.kind === 'sled' && sim.gates) for (const g of v.gates) g.flagMat.emissiveIntensity = sim.gates.has(g.id) ? 0.05 : 0.35;
       if (z.sled) {
         // rules ≥ 32: the sled waiting at the start of the run (until he takes it)

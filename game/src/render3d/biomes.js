@@ -1191,6 +1191,10 @@ function armGeo() {
     { geo: new THREE.BoxGeometry(0.3, 4, 6).translate(0, 10.2, 3), color: '#ffffff' },
   ]);
 }
+const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+const PANIC_RISE = 700; // ms to run off
+const PANIC_HOLD = 1800; // ms kept away after the last fire near
+const PANIC_BACK = 3500; // ms to walk back
 function crowdMix(n) {
   let x = (n + 1) | 0;
   x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
@@ -1301,12 +1305,49 @@ export class Crowd {
   place(oz, skip, inset = 0) {
     // inset: everyone that much further in, towards the track (the practice village's milestone: its
     // sides are full of the showcase, the crowd lines the path inside the fences instead)
+    const moved = oz !== this.oz;
     this.oz = this.root.position.z = oz;
     this.inset = inset;
-    for (const p of this.allPeople) p.off = skip ? skip(p.x - p.side * inset, p.z + oz) : false;
+    for (const p of this.allPeople) {
+      p.off = skip ? skip(p.x - p.side * inset, p.z + oz) : false;
+      if (moved) p.f0 = p.f1 = null; // another milestone: nobody is scared there
+    }
   }
-  /** Bounce and wave; they cheer harder when a snowman runs past. */
-  update(time, zTop, zBot, runner, density = 1) {
+  /** Panic of person p at world time `time` (0..1), from the fires near it (world x, z, reach r): it runs
+   *  away from the first one, arms up, keeps away while there is fire, then calms down and walks back.
+   *  On the world clock and the world's fire (fireballs, trees on fire). */
+  #panic(p, hx, hz, time, fires) {
+    if (p.f0 != null && time < p.f0) p.f0 = p.f1 = null; // the clock went back (a new run)
+    if (fires)
+      for (const f of fires) {
+        const dx = hx - f.x;
+        const dz = hz - f.z;
+        if (dx * dx + dz * dz > f.r * f.r) continue;
+        if (p.f1 != null) {
+          // scared again (still away, or on the way back): on from where it stands, the same way
+          const back = (time - p.f1 - PANIC_HOLD) / PANIC_BACK;
+          const fear = Math.min(1, (time - p.f0) / PANIC_RISE) * (back <= 0 ? 1 : 1 - ease(back));
+          p.f0 = time - fear * PANIC_RISE;
+        } else {
+          // a fresh scare: away from that fire, and away from the track
+          const ox = dx / (Math.hypot(dx, dz) || 1) + p.side * 0.9;
+          const l = Math.hypot(ox, dz / (Math.hypot(dx, dz) || 1)) || 1;
+          p.f0 = time;
+          p.fx = ox / l;
+          p.fz = dz / (Math.hypot(dx, dz) || 1) / l;
+        }
+        p.f1 = time;
+        break;
+      }
+    if (p.f1 == null) return 0;
+    const rise = Math.min(1, (time - p.f0) / PANIC_RISE);
+    const back = (time - p.f1 - PANIC_HOLD) / PANIC_BACK;
+    if (back >= 1) return ((p.f0 = p.f1 = null), 0);
+    return rise * (back <= 0 ? 1 : 1 - ease(back));
+  }
+  /** Bounce and wave; they cheer harder when a snowman runs past, and run from the fire (`fires`: world
+   *  x, z and reach r of each fireball or burning tree near the track, Renderer3D). */
+  update(time, zTop, zBot, runner, density = 1, fires = null) {
     this.#applyDensity(density);
     const vis = zTop < this.oz + 500 && zBot > this.oz + 120;
     if (!vis || !this.people.length) {
@@ -1320,16 +1361,33 @@ export class Crowd {
     let iv = 0;
     let is = 0;
     const holes = this.holes || [];
+    let hot = null; // the fires near this crowd
+    if (fires) for (const f of fires) if (f.z > this.oz + 120 && f.z < this.oz + 560) (hot ||= []).push(f);
     this.people.forEach((p, i) => {
       // where a placard group stands (pancartes3d.js), its holders take the place of these
       const gone = holes.length && holes.some((h) => p.x > h[0] && p.x < h[1] && p.z > h[2] && p.z < h[3]);
       const near = runner ? Math.max(0, 1 - Math.abs(runner.y - p.z - this.oz) / 160) : 0;
       const k = p.off || gone ? 0 : CK;
+      const hx = p.x - p.side * (this.inset || 0);
+      const fear = k && (hot || p.f1 != null) ? this.#panic(p, hx, p.z + this.oz, time, hot) : 0;
       const b = Math.abs(Math.sin(time * p.speed + p.ph));
-      const hop = b * (2.5 + 4.5 * near);
-      const face = p.side < 0 ? Math.PI / 2 - 0.25 : -Math.PI / 2 + 0.25; // towards the track, a bit towards the camera
-      q.setFromAxisAngle(UP, face + Math.sin(time * 0.002 + p.ph) * 0.2);
-      m4.compose(v3.set(p.x - p.side * (this.inset || 0), hop, p.z), q, s3.set(k, k, k));
+      let hop = b * (2.5 + 4.5 * near);
+      let face = (p.side < 0 ? Math.PI / 2 - 0.25 : -Math.PI / 2 + 0.25) + Math.sin(time * 0.002 + p.ph) * 0.2; // towards the track, a bit towards the camera
+      let px = hx;
+      let pz = p.z;
+      if (fear > 0) {
+        // away from the fire, then back home facing it: a quick trot, no more cheering
+        const run = ease(fear) * (34 + (p.id % 5) * 6);
+        px += p.fx * run;
+        pz += p.fz * run;
+        const fleeing = time - p.f1 < PANIC_HOLD;
+        const to = fleeing ? Math.atan2(p.fx, p.fz) : Math.atan2(-p.fx, -p.fz);
+        const d = Math.atan2(Math.sin(to - face), Math.cos(to - face));
+        face += d * Math.min(1, fear * 3);
+        hop = hop * (1 - fear) + Math.abs(Math.sin(time * 0.028 + p.ph)) * 3.2 * fear;
+      }
+      q.setFromAxisAngle(UP, face);
+      m4.compose(v3.set(px, hop, pz), q, s3.set(k, k, k));
       if (p.snow) (this.sbody.setMatrixAt(is, m4), this.scarf.setMatrixAt(is, m4), is++);
       else (this.coat.setMatrixAt(iv, m4), this.rest.setMatrixAt(iv, m4), iv++);
       // arms: both up and waving (with a flag for some), body-relative
@@ -1337,10 +1395,13 @@ export class Crowd {
       const off = p.snow ? 4.2 : 3.6;
       for (const s of [-1, 1]) {
         const wave = Math.sin(time * (p.speed * 2.2) + p.ph + (s > 0 ? 1 : 0)) * 0.5;
-        e.set(0, 0, s * (-0.5 - 0.35 * near) + wave * (s > 0 ? 1 : -1) * 0.6);
+        let az = s * (-0.5 - 0.35 * near) + wave * (s > 0 ? 1 : -1) * 0.6;
+        // panic: both arms straight up, flailing
+        if (fear > 0) az += (s * -0.1 + Math.sin(time * 0.05 + p.ph + s * 1.7) * 0.45 - az) * Math.min(1, fear * 2);
+        e.set(0, 0, az);
         qa.setFromEuler(e);
         const local = new THREE.Vector3(s * off * CK, shoulderY * CK, 0).applyQuaternion(q);
-        m4.compose(v3.set(p.x + local.x, local.y + hop, p.z + local.z), q.clone().multiply(qa), s3.set(k, (s > 0 && p.flag ? 1 : 0.7) * k, k));
+        m4.compose(v3.set(px + local.x, local.y + hop, pz + local.z), q.clone().multiply(qa), s3.set(k, (s > 0 && p.flag ? 1 : 0.7) * k, k));
         this.arms.setMatrixAt(i * 2 + (s > 0 ? 1 : 0), m4);
       }
     });
