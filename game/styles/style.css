@@ -539,11 +539,33 @@ body.playing .settings {
   letter-spacing: 0.08em;
   color: var(--blue-d);
 }
+.db-head span {
+  flex: none;
+  white-space: nowrap;
+}
+/* the village name takes the rest of the line, cut with an ellipsis (full name on hover) */
 .db-head b {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: right;
   text-transform: none;
   letter-spacing: 0;
   font-size: 14px;
   color: var(--ink);
+}
+/* a phone: a tighter title leaves the village name more room */
+@media (max-width: 420px) {
+  .db-head {
+    gap: 6px;
+    font-size: 11px;
+    letter-spacing: 0.03em;
+  }
+  .db-head b {
+    font-size: 13px;
+  }
 }
 .db-list {
   list-style: none;

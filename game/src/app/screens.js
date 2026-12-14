@@ -93,7 +93,7 @@ export function renderDead() {
   const rows = runs.slice(0, 5).map((x, i) => runRow(x, i, i === mine));
   if (mine >= 5) rows.push('<li class="gap" aria-hidden="true">…</li>', runRow(runs[mine], mine, true));
   if (!shared) $('dead-list').innerHTML = rows.join('');
-  $('dead-rank').textContent = r?.village?.name || '';
+  $('dead-rank').textContent = $('dead-rank').title = r?.village?.name || '';
   const st = r?.stats;
   const it = (ic, txt, label) => `<span class="stat" title="${label}">${icon(ic, { size: 15, label })}${txt}</span>`;
   $('dead-info').innerHTML = st
