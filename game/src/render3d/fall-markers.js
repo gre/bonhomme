@@ -52,17 +52,60 @@ function lookOf(m) {
   return { key: 'c|' + k.join('|'), colored: true };
 }
 
+/** The snow spots on the scarves: their frequency (per world unit). */
+const SPOT = 0.32;
+
 /** The shader patch of a batch material: roughness, metalness and emission per vertex (same values as
- *  the uniforms of the markers' own materials). */
+ *  the uniforms of the markers' own materials), and the snow settled on the scarves lying in it: small
+ *  spots (a noise of the world position, so each scarf has its own), on what faces up, as many as the
+ *  scarf's amount (aRM.z, 0 elsewhere). */
 function perVertexPbr(shader) {
   shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nattribute vec2 aRM;\nattribute vec3 aEmi;\nvarying vec2 vRM;\nvarying vec3 vEmi;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRM = aRM;\nvEmi = aEmi;');
+    .replace(
+      '#include <common>',
+      '#include <common>\nattribute vec3 aRM;\nattribute vec3 aEmi;\nvarying vec3 vRM;\nvarying vec3 vEmi;\nvarying vec3 vFallWPos;\nvarying vec2 vFallSpot;\nvarying float vFallUp;',
+    )
+    .replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\nvRM = aRM;\nvEmi = aEmi;\nvFallWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvFallSpot = vec2(vFallWPos.x, mod(vFallWPos.z, 1000.0));\nvFallUp = normalize(mat3(modelMatrix) * objectNormal).y;',
+    );
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec2 vRM;\nvarying vec3 vEmi;')
+    .replace(
+      '#include <common>',
+      `#include <common>
+      varying vec3 vRM;
+      varying vec3 vEmi;
+      varying vec3 vFallWPos;
+      varying vec2 vFallSpot; // (z wrapped in the vertex shader: small numbers, even at mediump)
+      varying float vFallUp;
+      // (no sin: far down the run, its argument loses its precision)
+      float fallHash(vec2 p) {
+        vec3 q = fract(p.xyx * 0.1031);
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z);
+      }
+      float fallNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(fallHash(i), fallHash(i + vec2(1.0, 0.0)), f.x), mix(fallHash(i + vec2(0.0, 1.0)), fallHash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }`,
+    )
     .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = vEmi;')
-    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRM.x;')
-    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRM.y;');
+    .replace(
+      '#include <color_fragment>',
+      `float fallSnow = 0.0; // how much snow covers it here (spots, trails): matte, no glow
+      #include <color_fragment>
+      if (vRM.z > 0.0) {
+        float n = fallNoise(vFallSpot * ${SPOT.toFixed(2)}) * 0.7 + fallNoise(vFallSpot * ${(SPOT * 3).toFixed(2)} + 17.0) * 0.3;
+        float th = 0.72 - 0.16 * vRM.z;
+        float spot = smoothstep(th, th + 0.06, n) * smoothstep(0.15, 0.6, vFallUp);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), spot);
+        fallSnow = max(fallSnow, spot);
+      }`,
+    )
+    .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(vRM.x, 0.9, fallSnow);\ntotalEmissiveRadiance *= 1.0 - fallSnow;')
+    .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRM.y * (1.0 - fallSnow);');
 }
 
 /** What lies flat on the snow (the scarves, below FLAT_Y) goes under the snowmen's trails: where one went
@@ -70,21 +113,19 @@ function perVertexPbr(shader) {
 const FLAT_Y = 2.6;
 function underTrails(shader, trails) {
   Object.assign(shader.uniforms, { uTrail: trails.uniforms.uTrail, uTrailMap: trails.uniforms.uTrailMap });
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vFallWPos;')
-    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFallWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\nvarying vec3 vFallWPos;\nuniform sampler2D uTrail; uniform vec4 uTrailMap;')
-    .replace(
-      '#include <color_fragment>',
-      `#include <color_fragment>
+  // (vFallWPos: perVertexPbr's, applied first)
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uTrail; uniform vec4 uTrailMap;').replace(
+    '#include <color_fragment>',
+    `#include <color_fragment>
       if (vFallWPos.y < ${FLAT_Y.toFixed(1)}) {
         float tu = (vFallWPos.x - uTrailMap.x) / uTrailMap.y;
         vec4 tr = texture2D(uTrail, vec2(tu, mod(vFallWPos.z, uTrailMap.z) / uTrailMap.z));
         tr *= smoothstep(0.0, 0.02, tu) * (1.0 - smoothstep(0.98, 1.0, tu));
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), clamp(tr.r * 1.2 + tr.g * (1.0 - tr.r) * 0.5, 0.0, 1.0));
+        float packed = clamp(tr.r * 1.2 + tr.g * (1.0 - tr.r) * 0.5, 0.0, 1.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98), packed);
+        fallSnow = max(fallSnow, packed);
       }`,
-    );
+  );
 }
 
 const nm = new THREE.Matrix3();
@@ -93,6 +134,7 @@ const nm = new THREE.Matrix3();
  *  and removes its meshes from `g` (what stays, the label, is drawn as before). The merged geometries
  *  that belonged to the marker are disposed. */
 export function bakeMarker(g) {
+  const snow = g.userData.snow ?? 0; // the snow on its scarf (renderer.js buildFallMarker)
   g.updateMatrixWorld(true);
   const parts = new Map();
   const meshes = [];
@@ -104,7 +146,7 @@ export function bakeMarker(g) {
     if (!p) parts.set(key, (p = { key, mat: m, colored, recv: o.receiveShadow, cast: o.castShadow, chunks: [] }));
     p.recv ||= o.receiveShadow;
     p.cast ||= o.castShadow;
-    p.chunks.push(bakeGeometry(o.geometry, o.matrixWorld, colored ? m : null));
+    p.chunks.push(bakeGeometry(o.geometry, o.matrixWorld, colored ? m : null, m.userData.groundSnow ? snow : 0));
   }
   for (const o of meshes) {
     o.parent.remove(o);
@@ -115,7 +157,7 @@ export function bakeMarker(g) {
 }
 
 const emi = new THREE.Color();
-function bakeGeometry(geo, mw, m) {
+function bakeGeometry(geo, mw, m, snow) {
   const P = geo.attributes.position;
   const N = geo.attributes.normal;
   const U = geo.attributes.uv;
@@ -124,7 +166,7 @@ function bakeGeometry(geo, mw, m) {
   const nor = new Float32Array(n * 3);
   const uv = new Float32Array(n * 2);
   const col = new Float32Array(n * 3);
-  const rm = new Float32Array(n * 2);
+  const rm = new Float32Array(n * 3); // roughness, metalness, snow
   const em = new Float32Array(n * 3);
   const color = m?.color;
   if (m) emi.copy(m.emissive).multiplyScalar(m.emissiveIntensity); // (what three gives the uniform)
@@ -149,8 +191,9 @@ function bakeGeometry(geo, mw, m) {
     col[i * 3 + 1] = color ? color.g : 1;
     col[i * 3 + 2] = color ? color.b : 1;
     if (m) {
-      rm[i * 2] = m.roughness;
-      rm[i * 2 + 1] = m.metalness;
+      rm[i * 3] = m.roughness;
+      rm[i * 3 + 1] = m.metalness;
+      rm[i * 3 + 2] = snow;
       em[i * 3] = emi.r;
       em[i * 3 + 1] = emi.g;
       em[i * 3 + 2] = emi.b;
@@ -172,7 +215,7 @@ function concat(chunks) {
     nor: new Float32Array(n * 3),
     uv: new Float32Array(n * 2),
     col: new Float32Array(n * 3),
-    rm: new Float32Array(n * 2),
+    rm: new Float32Array(n * 3),
     em: new Float32Array(n * 3),
     idx: new Uint32Array(ni),
     n,
@@ -184,7 +227,7 @@ function concat(chunks) {
     out.nor.set(c.nor, o * 3);
     out.uv.set(c.uv, o * 2);
     out.col.set(c.col, o * 3);
-    out.rm.set(c.rm, o * 2);
+    out.rm.set(c.rm, o * 3);
     out.em.set(c.em, o * 3);
     for (let i = 0; i < c.idx.length; i++) out.idx[oi + i] = c.idx[i] + o;
     o += c.n;
@@ -195,7 +238,7 @@ function concat(chunks) {
 
 function withPbr(geo, c) {
   geo.setAttribute('color', new THREE.BufferAttribute(c.col, 3));
-  geo.setAttribute('aRM', new THREE.BufferAttribute(c.rm, 2));
+  geo.setAttribute('aRM', new THREE.BufferAttribute(c.rm, 3));
   geo.setAttribute('aEmi', new THREE.BufferAttribute(c.em, 3));
 }
 

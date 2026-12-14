@@ -2485,22 +2485,28 @@ const moundAt = (x, z) => 3.2 * Math.sqrt(Math.max(0, 1 - (x / 7.5) ** 2 - (z / 
 /** His scarf spread in the snow, added to `root`: a flat knitted ribbon along one of SCARF_LIES (turned,
  *  bent a little by `r`), fringes at both ends. The meshes whose geometry is its own are returned. */
 function groundScarf(kit, root, color, r) {
+  const FLAT = 0.2; // its thickness, of its width
   const mat = ((kit.groundScarves ||= {})[color] ||= std(color, {
     roughness: 0.85,
     ...(color === '#f2b705' ? { metalness: 0.35, roughness: 0.45, emissive: 0x4a3000, emissiveIntensity: 0.35 } : gfx('man') ? { map: G2.knitTex() } : {}),
   }));
+  mat.userData.groundSnow = true; // spots of snow on it (fall-markers.js bakeMarker)
   const lie = SCARF_LIES[Math.floor(r() * SCARF_LIES.length)](r);
   const turn = r() * TAU;
   const cs = Math.cos(turn);
   const sn = Math.sin(turn);
   // a little crumpled: it rises and sinks along its length
   const raw = new THREE.CatmullRomCurve3(lie.map(([x, z]) => new THREE.Vector3(x * cs - z * sn + (r() - 0.5) * 2, 0, x * sn + z * cs + (r() - 0.5) * 2)));
-  // on top of the snow that holds the carrot, never through it (the tube is flattened ×0.35 below: its
+  // on top of the snow that holds the carrot, never through it (the tube is flattened ×FLAT below: its
   // middle line goes higher by as much)
-  const pts = raw.getSpacedPoints(36).map((v, i) => v.setY(Math.max(0.9 + 0.4 * Math.sin(i * 0.9), moundAt(v.x, v.z) + 1.2) / 0.35));
+  // (its inner edge too, 2.2 nearer the carrot: at most a little sunk in the mound's side)
+  const pts = raw.getSpacedPoints(36).map((v, i) => {
+    const k = Math.max(0, 1 - 2.2 / Math.max(Math.hypot(v.x, v.z), 1e-3));
+    return v.setY(Math.max(0.45 + 0.15 * Math.sin(i * 0.9), moundAt(v.x, v.z) + 0.6, moundAt(v.x * k, v.z * k) + 0.1) / FLAT);
+  });
   const curve = new THREE.CatmullRomCurve3(pts);
   const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 60, 2.2, 6, false), mat);
-  tube.scale.y = 0.35; // flat: knitted wool lying down
+  tube.scale.y = FLAT; // flat: knitted wool lying down, sunk in the snow
   tube.castShadow = true;
   tube.receiveShadow = true;
   tube.userData.ownGeo = true;
@@ -2513,9 +2519,11 @@ function groundScarf(kit, root, color, r) {
     for (let i = 0; i < 4; i++) {
       const f = new THREE.Mesh(kit.geo.box, mat);
       const o = (i - 1.5) * 0.9;
-      f.position.set(p.x + side.x * o * 1.2 + d.x * 1.6, p.y * 0.35 - 0.3, p.z + side.z * o * 1.2 + d.z * 1.6);
+      const fx = p.x + side.x * o * 1.2 + d.x * 1.6;
+      const fz = p.z + side.z * o * 1.2 + d.z * 1.6;
+      f.position.set(fx, Math.max(p.y * FLAT - 0.2, moundAt(fx, fz) + 0.1), fz);
       f.rotation.y = Math.atan2(d.x, d.z);
-      f.scale.set(0.35, 0.3, 2.4);
+      f.scale.set(0.35, 0.2, 2.4);
       f.castShadow = true;
       root.add(f);
     }
@@ -2555,6 +2563,8 @@ function* buildFallMarker(kit, c, seed) {
   // his scarf, always, spread at the carrot's foot: its shape from where he fell (the same carrot, the same
   // scarf, on every device and every visit)
   const own = groundScarf(kit, root, skin.scarf, rngInt(hashStr(`scarf|${Math.round(c.x)}|${Math.round(c.y)}`)));
+  // how much snow has settled on it, in spots (fall-markers.js): some scarves hardly any, some more
+  g.userData.snow = rngInt(hashStr(`snow|${Math.round(c.x)}|${Math.round(c.y)}`))();
   // and the hat tipped over beside it, when the look has one
   if (skin.hat) {
     yield;
