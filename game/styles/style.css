@@ -2647,7 +2647,7 @@ body.playing #btn-help {
 /* Play pressed before the 3D view is warmed up (run.js whenReady): the button stays pushed in, a light
    sweeps across it, until the run starts */
 .play-btn[aria-busy='true'],
-.card.dark .btn.primary[aria-busy='true'] {
+#btn-again[aria-busy='true'] {
   position: relative;
   overflow: hidden;
   transform: translateY(3px);
@@ -2659,7 +2659,7 @@ body.playing #btn-help {
   cursor: progress;
 }
 .play-btn[aria-busy='true']::after,
-.card.dark .btn.primary[aria-busy='true']::after {
+#btn-again[aria-busy='true']::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -2675,7 +2675,7 @@ body.playing #btn-help {
 }
 @media (prefers-reduced-motion: reduce) {
   .play-btn[aria-busy='true']::after,
-  .card.dark .btn.primary[aria-busy='true']::after {
+  #btn-again[aria-busy='true']::after {
     animation: none;
     transform: none;
     background: rgba(255, 255, 255, 0.12);

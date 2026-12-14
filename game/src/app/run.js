@@ -24,16 +24,17 @@ import { t } from '../i18n/i18n.js';
 const RESUME_TICKS = 180; // 3 s countdown after a pause
 
 /** « Play »: a run on the village of the period, as soon as the 3D view is warmed up (at most 8 s). */
-export function startRun() {
+export function startRun(warmed = false) {
   audio.unlock();
   if (inRunMode()) return;
-  if (ctx.renderer.ready === false) return whenReady(startRun);
+  if (!warmed && ctx.renderer.ready === false) return whenReady(() => startRun(true));
   app.village = ctx.backend.village(); // the period may have changed while on the end screen
   beginRun(ctx.backend.startRun(app.village));
 }
 
 let readyWait = null;
-/** The button pressed stays pushed in (aria-busy, style.css) until the 3D view is ready; presses meanwhile do nothing. */
+/** The button pressed stays pushed in (aria-busy, style.css) until the 3D view is ready, then the run starts;
+ *  presses meanwhile do nothing. Leaving the screen (Menu on the end screen) drops the wait. */
 function whenReady(go) {
   if (readyWait) return;
   const btn = $(app.screen === 'dead' ? 'btn-again' : 'btn-play');
@@ -41,11 +42,12 @@ function whenReady(go) {
   const t0 = performance.now();
   btn.setAttribute('aria-busy', 'true');
   readyWait = setInterval(() => {
-    if (ctx.renderer.ready === false && performance.now() - t0 < 8000) return;
+    const left = app.mode !== mode;
+    if (!left && ctx.renderer.ready === false && performance.now() - t0 < 8000) return;
     clearInterval(readyWait);
     readyWait = null;
     btn.removeAttribute('aria-busy');
-    if (app.mode === mode) go();
+    if (!left) go();
   }, 50);
 }
 
