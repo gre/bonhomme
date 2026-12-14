@@ -139,6 +139,10 @@ export function feelEvent(e, sim) {
     case 'baleHit':
       audio.play('bump', 0.25);
       break;
+    case 'baleFlat': // rules ≥ 49: a vehicle bursts a hay bale
+      audio.play('bump', 0.8);
+      audio.play('snow', 0.5);
+      break;
     case 'break':
       audio.play('break');
       gamepad.rumble(160, 0.7);

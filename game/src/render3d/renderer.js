@@ -1324,6 +1324,39 @@ function buildBarrier(kit, b) {
   return { root, blob };
 }
 
+/** Rules ≥ 49: what is left of a hay bale a vehicle burst: the bale goes, a flat mat of straw with a few
+ *  tufts and crumbs of its snow cap stays (laid out the same for everyone: from its id). */
+function flatBale(kit, v, st, id) {
+  const g = kit.geo;
+  kit.strawFlat ||= new THREE.MeshStandardMaterial({ color: 0xdcae4c, roughness: 0.95, flatShading: true });
+  for (const o of v.root.children) if (o !== v.blob) o.visible = false;
+  const w = st.w || 40;
+  const h = st.h || 30;
+  v.blob.scale.set(w + 6, 1, h + 8); // a flat thing: a small shadow
+  const flat = new THREE.Group();
+  const mat = new THREE.Mesh(g.sphereLo, kit.strawFlat);
+  mat.scale.set(w * 0.78, 2.6, h * 0.95);
+  mat.position.y = 0.6;
+  mat.receiveShadow = true;
+  flat.add(mat);
+  let s = (id * 2654435761) >>> 0;
+  const r = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296;
+  for (let i = 0; i < 9; i++) {
+    const a = r() * TAU;
+    const d = 0.55 + r() * 0.6;
+    const snow = i % 3 === 2;
+    const m = new THREE.Mesh(g.sphereLo, snow ? kit.snowSmooth : kit.strawFlat);
+    const sz = snow ? 3 + r() * 3 : 5 + r() * 6;
+    m.scale.set(sz, snow ? 2 : 1.6 + r() * 1.4, sz * (0.5 + r() * 0.5));
+    m.rotation.y = r() * TAU;
+    m.position.set(Math.cos(a) * w * 0.6 * d, 0.8, Math.sin(a) * h * 0.75 * d);
+    m.castShadow = !snow;
+    flat.add(m);
+  }
+  v.root.add(flat);
+  return flat;
+}
+
 // ── map pieces: frozen lake, sled run, river and bridges, pine forest, village, railway ──
 function stripeTex(colors, n = 64) {
   return canvasTex(n, (c, s) => {
@@ -3655,6 +3688,10 @@ export class Renderer3D {
         // rules ≥ 33 (retour 41): the house / chalet a roll went through collapses in a cloud of snow
         quake(e.what === 'house' ? 10 : 6);
         this.#wreckAnim(e);
+      } else if (e.k === 'baleFlat') {
+        // rules ≥ 49: a vehicle bursts a hay bale (it lies flat for the run, #updateBarriers)
+        this.burst(e.x, e.y, 30, { color: [0.91, 0.75, 0.35], speed: 0.18, size: 2 + Math.random() * 3, life: 1000, drag: 0.93, up: 0.24 });
+        this.burst(e.x, e.y, 10, { color: [1, 1, 1], speed: 0.12, size: 4 + Math.random() * 4, life: 700, drag: 0.93, up: 0.18 });
       } else if (e.k === 'bale' || e.k === 'baleHit') {
         this.burst(e.x, e.y, e.k === 'bale' ? 8 : 5, { color: [0.91, 0.75, 0.35], speed: 0.07, size: 2 + Math.random() * 2, life: 500, drag: 0.93, up: 0.14 });
       } else if (e.k === 'break') {
@@ -4284,8 +4321,8 @@ export class Renderer3D {
     };
     for (const c of chunks) {
       for (const b of c.barriers || []) {
-        if (sim.broken?.has(b.id)) continue;
         const st = b.kind === 'bale' ? sim.bales?.get(b.id) : null;
+        if (sim.broken?.has(b.id) && st?.flat == null) continue;
         const by = st ? st.y : b.y;
         if (by < zTop - 60 || by > zBot + 60) continue;
         ensure(b);
@@ -4294,13 +4331,19 @@ export class Renderer3D {
     // rules ≥ 33 (retour 39) & rules ≥ 35 (B13): the hay bales he pushed persist across chunks
     if (sim.bales?.size) {
       for (const [id, st] of sim.bales) {
-        if (sim.broken?.has(id) || st.y < zTop - 60 || st.y > zBot + 60) continue;
+        if ((sim.broken?.has(id) && st.flat == null) || st.y < zTop - 60 || st.y > zBot + 60) continue;
         if (!seen.has(id)) ensure({ id, kind: 'bale', x: st.x, y: st.y, w: st.w || 40, h: st.h || 30, a: st.a });
         const v = this.barriers.get(id);
         if (!v) continue;
         v.root.position.set(st.x, 0, st.y);
         v.root.rotation.y = -st.a;
         for (const m of v.rollers || []) m.rotation.y = -st.roll;
+        // rules ≥ 49: burst under a vehicle, it lies flat, spread on the ground, for the rest of the run
+        if (st.flat != null) {
+          v.flat ||= flatBale(this.kit, v, st, id);
+          const k = Math.min(1, (sim.t - st.flat) / 160);
+          v.flat.scale.setScalar(0.55 + 0.45 * k + Math.sin(k * Math.PI) * 0.1);
+        }
       }
     }
     for (const [id, v] of this.barriers) {
