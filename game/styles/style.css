@@ -1285,12 +1285,38 @@ body.hand-left .jump-btn {
   left: calc(max(18px, env(safe-area-inset-left)) + 106px * var(--btn));
 }
 
-/* emotes (touch): a small round button above the jump button; it opens a wheel of four (app/emotes.js) */
+/* emotes (touch): a small round button centred above the jump button (its hand, its size); it opens a wheel
+   of four (app/emotes.js), fanned toward the middle of the screen */
+.emote-btn,
+.emote-wheel {
+  --emote-x: calc(max(18px, env(safe-area-inset-right)) + 147px * var(--btn) - 26px);
+  --emote-y: calc(max(26px, calc(env(safe-area-inset-bottom) + 14px)) + 96px * var(--btn) + 14px);
+  --fan: -1;
+  right: var(--emote-x);
+  bottom: var(--emote-y);
+}
+body.hand-left .emote-btn,
+body.hand-left .emote-wheel {
+  --emote-x: calc(max(18px, env(safe-area-inset-left)) + 147px * var(--btn) - 26px);
+  --fan: 1;
+  right: auto;
+  left: var(--emote-x);
+}
+/* landscape phones: the pockets make a row above the buttons: the emotes go beside the jump button instead */
+@media (max-height: 520px) {
+  .emote-btn,
+  .emote-wheel {
+    --emote-x: calc(max(18px, env(safe-area-inset-right)) + 202px * var(--btn));
+    --emote-y: calc(max(26px, calc(env(safe-area-inset-bottom) + 14px)) + 55px * var(--btn) - 26px);
+  }
+  body.hand-left .emote-btn,
+  body.hand-left .emote-wheel {
+    --emote-x: calc(max(18px, env(safe-area-inset-left)) + 202px * var(--btn));
+  }
+}
 .emote-btn {
   pointer-events: auto;
   position: absolute;
-  right: max(139px, calc(env(safe-area-inset-right) + 139px));
-  bottom: max(138px, calc(env(safe-area-inset-bottom) + 126px));
   width: 52px;
   height: 52px;
   padding: 6px;
@@ -1316,12 +1342,10 @@ body.hand-left .jump-btn {
 .emote-wheel[hidden] {
   display: none;
 }
-/* a quarter circle around the button: up (hello) to left (brrr) */
+/* a quarter circle around the button: up (hello) to the middle of the screen (brrr) */
 .emote-wheel {
   pointer-events: none;
   position: absolute;
-  right: max(139px, calc(env(safe-area-inset-right) + 139px));
-  bottom: max(138px, calc(env(safe-area-inset-bottom) + 126px));
   width: 52px;
   height: 52px;
 }
@@ -1339,7 +1363,7 @@ body.hand-left .jump-btn {
   box-shadow: 0 4px 12px rgba(10, 30, 70, 0.3);
   touch-action: none;
   cursor: pointer;
-  transform: rotate(calc(var(--i) * -30deg)) translateY(-96px) rotate(calc(var(--i) * 30deg));
+  transform: rotate(calc(var(--i) * 30deg * var(--fan))) translateY(-96px) rotate(calc(var(--i) * -30deg * var(--fan)));
   animation: emote-in 0.14s ease-out backwards;
   animation-delay: calc(var(--i) * 25ms);
 }
