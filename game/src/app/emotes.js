@@ -30,7 +30,9 @@ const send = (e) => can() && ctx.backend.emote(e);
 function picture(e, size) {
   const cv = document.createElement('canvas');
   cv.width = cv.height = size * 2; // sharp on a phone
-  drawEmote(cv.getContext('2d'), e, size * 2);
+  const c = cv.getContext('2d');
+  c.translate(size * 0.1, size * 0.1); // a margin: hello's wave goes a little past its box
+  drawEmote(c, e, size * 1.8);
   cv.setAttribute('aria-hidden', 'true');
   return cv;
 }
@@ -56,8 +58,7 @@ export function bindEmotes() {
   // touch: the button and its wheel
   const btn = $('btn-emote');
   const wheel = $('emote-wheel');
-  const pic = picture(0, 20); // plain on the button's dark disc (no outline)
-  pic.setAttribute('aria-hidden', 'true');
+  const pic = picture(0, 40); // plain on the button's dark disc (no outline)
   btn.append(pic);
   const open = (on) => {
     wheel.hidden = !on;

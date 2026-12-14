@@ -6380,7 +6380,7 @@ export class Renderer3D {
         });
       v.root.visible = true;
       v.label.visible = false;
-      this.#bubble(v, view.me.emote, p.x, (v.root.position.y || 0) + R * 2.9 + 4, p.y, 1);
+      this.#bubble(v, view.me.emote, p.x, (v.root.position.y || 0) + R * 2.9, p.y, 1); // (the picture has a margin under it)
       // paused (frozen, invulnerable): slow blink
       v.root.visible = !(view.me.frozen && Math.floor(time / 300) % 2);
       // the groove he digs: as wide as he is, wet when he melts
@@ -6470,7 +6470,7 @@ export class Renderer3D {
       setLabel(v.label, o.name, o.color, OUTLINED, 40);
       v.label.position.set(o.x, R * 2.9 + 6 + (v.root.position.y || 0), o.y);
       v.label.material.opacity = o.echo ? ECHO_LABEL_ALPHA : (o.alpha ?? 1); // his name fades with him; a ghost's, faint
-      if (o.emote) this.#bubble(v, o.emote, o.x, v.label.position.y + 15, o.y, Math.max(0.6, o.alpha ?? 1)); // above his name
+      if (o.emote) this.#bubble(v, o.emote, o.x, v.label.position.y + 11, o.y, Math.max(0.6, o.alpha ?? 1)); // above his name
       // Live players dig the snow too, but lighter than us (ours stays the most visible); echoes
       // (other moments of the world) leave none. Not in the air; one trail per run (o.trail.id).
       if (o.trail && !o.echo) {
@@ -6597,8 +6597,8 @@ export class Renderer3D {
     const a = emote.age;
     // pop: overshoots a little, then settles; the last moments fade
     const k = a < EMOTE_POP ? Math.sin((a / EMOTE_POP) * Math.PI * 0.75) / Math.sin(Math.PI * 0.75) : 1;
-    const raw = a < EMOTE_POP ? k * (1 + 0.25 * Math.sin((a / EMOTE_POP) * Math.PI)) : 1;
-    const pop = raw > 1 ? 1 + (raw - 1) * 0.5 : raw; // a gentle bounce: half the overshoot
+    // a gentle bounce: halfway between that overshoot and a plain rise
+    const pop = a < EMOTE_POP ? 0.5 * (k * (1 + 0.25 * Math.sin((a / EMOTE_POP) * Math.PI)) + Math.sin(((a / EMOTE_POP) * Math.PI) / 2)) : 1;
     b.scale.set(EMOTE_H * tex.aspect * pop, EMOTE_H * pop, 1);
     const shake = emote.e === 3 ? Math.sin(a * 0.09) * 1.2 : 0; // brrr: he shivers
     b.position.set(x + shake, y + Math.sin(a * 0.004) * 0.75, z);
