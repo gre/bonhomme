@@ -188,7 +188,13 @@ const UP_DIR = 25; // direction index of -π/2 (up the map)
 //  50: he goes as far left and right as the fence along the track (EDGE_RULES): his body touches its posts,
 //      small or big. Before, his centre stayed half his width from the field's edge, a gap of a quarter of
 //      his width plus the posts' distance to the field (more when he is big)
-export const RULES = 50;
+//  51: the neighbour's dog keeps biting (DOG_GNAW_RULES): once on him, he bites DOG_NIP of snow every
+//      DOG_NIP_GAP while they touch and hangs on (DOG_LATCH_V, a bit slower than a walking snowman), until
+//      he gets away (walks off, jumps, rolls, the stone) or the dog has had enough (DOG_HOLD after the first
+//      bite, and still DOG_CHASE after he saw him). Before, a single bite of DOG_BITE and the dog went home
+export const RULES = 51;
+/** Rules ≥ DOG_GNAW_RULES: the dog keeps biting while he is on him (see 51 above). */
+export const DOG_GNAW_RULES = 51;
 /** Rules ≥ EDGE_RULES: his body goes up to the fence along the track (see 50 above, edgeHalf). */
 export const EDGE_RULES = 50;
 /** Rules ≥ BALE_FLAT_RULES: a vehicle flattens a hay bale (see 49 above). */
@@ -249,6 +255,11 @@ const DOG_V = 0.2; // px/ms (a walking snowman is a bit faster: 0.25)
 const DOG_SEE = 230; // he starts chasing when the snowman comes that close
 const DOG_CHASE = 8000; // ms, then he gives up
 const DOG_BITE = 12; // snow he steals
+// rules ≥ DOG_GNAW_RULES: he keeps biting
+export const DOG_NIP = 5; // snow per bite…
+export const DOG_NIP_GAP = 450; // …one bite every 0.45 s while they touch
+export const DOG_HOLD = 3200; // ms after the first bite, then he has had enough (8 bites at most: 40 snow)
+const DOG_LATCH_V = 0.23; // px/ms once he has bitten: he hangs on (a walking snowman, 0.25, slowly gets away)
 const SUN_MELT = 1.5; // extra × melting in a sun patch
 const SUN_V = 0.025; // px/ms (the clouds drift)
 const UFO_MELT = 26; // extra × melting inside a UFO's downward flame cone (rules ≥ 38)
@@ -2393,7 +2404,7 @@ export class Sim {
     this.waves = new Map(); // plough pass → snow taken from its wave
     this.piles = new Set(); // rules ≥ 22: piles of snow left by a plough, taken
     this.tinyTold = new Set(); // rules ≥ 22: fences he was told he is too small to jump
-    this.dogs = new Map(); // dog id → { x, y, mode: 'home' | 'chase' | 'done', since }
+    this.dogs = new Map(); // dog id → { x, y, mode: 'home' | 'chase' | 'done', since, bites, bit0, bit (rules ≥ 51) }
     this.snowMark = this.p.maxProgress; // where he last ate snow (longest stretch without snow)
     this.hitCars = new Set();
     this.summits = new Set(); // rules ≥ 23: roundabout mounds climbed (+10 once)
@@ -2724,20 +2735,36 @@ export class Sim {
             d.mode = 'done';
             continue;
           }
+          const gnaw = this.rules >= DOG_GNAW_RULES;
+          if (gnaw && d.bites && t - d.bit0 > DOG_HOLD) {
+            d.mode = 'done';
+            continue;
+          }
           if (dist < pw + 10 && !p.air) {
             if ((this.rules >= 7 && p.dash > 0) || p.stone > 0) {
               d.mode = 'done';
               this.events.push({ k: 'rollSmash', what: 'dog', x: d.x, y: d.y });
               continue;
             }
-            p.life -= DOG_BITE;
-            this.stats.dogs++;
-            d.mode = 'done';
-            this.events.push({ k: 'dog', x: p.x, y: p.y, v: -DOG_BITE });
-            continue;
+            if (!gnaw) {
+              p.life -= DOG_BITE;
+              this.stats.dogs++;
+              d.mode = 'done';
+              this.events.push({ k: 'dog', x: p.x, y: p.y, v: -DOG_BITE });
+              continue;
+            }
+            if (!d.bites || t - d.bit >= DOG_NIP_GAP) {
+              if (!d.bites) (this.stats.dogs++, (d.bit0 = t));
+              d.bites = (d.bites || 0) + 1;
+              d.bit = t;
+              p.life -= DOG_NIP;
+              this.lastCause = { cause: 'melt', vx: 0 };
+              this.events.push({ k: 'dog', x: p.x, y: p.y, v: -DOG_NIP, n: d.bites });
+            }
           }
-          if (dist > 1) {
-            const step = DOG_V * TICK_MS;
+          // rules ≥ DOG_GNAW_RULES: he stays at his side (not on top of him), faster once he has bitten
+          const step = gnaw ? Math.min((d.bites ? DOG_LATCH_V : DOG_V) * TICK_MS, Math.max(0, dist - pw)) : DOG_V * TICK_MS;
+          if (dist > 1 && step > 0) {
             const nx = d.x + (dx / dist) * step;
             const ny = d.y + (dy / dist) * step;
             // he never runs onto a road (cross one to lose him)
