@@ -37,7 +37,7 @@ function picture(e, size) {
 
 export function bindEmotes() {
   addEventListener('keydown', (e) => {
-    if (e.repeat || !(e.code in KEYS) || e.target.closest?.('input, textarea')) return;
+    if (e.repeat || !(e.code in KEYS) || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea')) return; // Ctrl/Cmd+1: a browser tab
     if (can()) (send(KEYS[e.code]), e.preventDefault());
   });
 

@@ -28,6 +28,7 @@ import {
   RENAME_EVERY_MS,
   EMOTES,
   EMOTE_EVERY_MS,
+  EMOTE_SLACK_MS,
 } from '../../game/src/backend/protocol.js';
 import { nameOr, validName } from './names.js';
 
@@ -209,10 +210,10 @@ export class Room extends Server {
         return;
       }
       case 'm': {
-        // an emote: relayed to the others, never kept; one per EMOTE_EVERY_MS, the others dropped silently
+        // an emote: relayed to the others, never kept; too soon after the last one, dropped silently
         const e = m[1];
         if (!Number.isInteger(e) || e < 0 || e >= EMOTES.length) return send(conn, ['x', 'bad', 'm']);
-        if (at - (st.eAt || 0) < EMOTE_EVERY_MS) return;
+        if (at - (st.eAt || 0) < EMOTE_EVERY_MS - EMOTE_SLACK_MS) return;
         conn.setState({ ...st, eAt: at });
         this.broadcast(JSON.stringify(['m', st.id, e]), [conn.id]);
         return;

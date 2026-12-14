@@ -104,7 +104,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     code: CODE_RE.test(code || '') ? code : null,
     roomKey: null, // the period of the room (its key)
     rules: null, // the rules of the room's period
-    emotes: false, // the room relays emotes (its welcome says so)
+    emotes: 0, // the emotes the room relays (its welcome says how many; an older room: none)
     emote: null, // { e, at } my last emote (at: performance.now())
     players: new Map(), // id → { id, name, skin, samples: [{ t, x, y, life, f }], face, walk, startTick }
     name: cleanName(readText(NAME_KEY, '')) || null,
@@ -206,7 +206,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
         st.id = w.id;
         st.room = w.room;
         st.rules = w.rules;
-        st.emotes = Number.isInteger(w.emotes) && w.emotes > 0;
+        st.emotes = Number.isInteger(w.emotes) ? Math.max(0, Math.min(w.emotes, EMOTES.length)) : 0;
         st.players.clear();
         for (const p of w.players || []) addPlayer(p.id, p.name, p.skin, p.startTick); // startTick: already in a run
         loadBoard(true);
@@ -617,13 +617,13 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     },
 
     /** Emotes can be sent: online, in a room that relays them. */
-    canEmote: () => st.kind === 'online' && st.emotes && sock.open,
+    canEmote: () => st.kind === 'online' && st.emotes > 0 && sock.open,
     /** Show emote `e` (an index of EMOTES) above my snowman, to the others of my room. False when it cannot
      *  (offline, an older server) or too soon after the last one (the room would drop it). */
     emote(e) {
-      if (!api.canEmote() || !(e >= 0 && e < EMOTES.length)) return false;
+      if (!api.canEmote() || !Number.isInteger(e) || e < 0 || e >= st.emotes) return false; // a room relaying fewer would refuse it
       const t = performance.now();
-      if (st.emote && t - st.emote.at < EMOTE_EVERY_MS + 100) return false; // a margin: the room times them as they arrive
+      if (st.emote && t - st.emote.at < EMOTE_EVERY_MS) return false;
       if (!sock.send(['m', e])) return false;
       st.emote = { e, at: t };
       return true;

@@ -636,7 +636,7 @@ function emoteTexture(e) {
   return emoteTex[e];
 }
 /** Emote bubbles: this tall (world units), and a pop in, a fade out. */
-const EMOTE_H = 30;
+const EMOTE_H = 56;
 const EMOTE_POP = 220;
 const EMOTE_FADE = 450;
 
@@ -6587,6 +6587,8 @@ export class Renderer3D {
     if (!v.bubble) {
       v.bubble = makeLabel(EMOTE_H);
       v.bubble.renderOrder = 11; // over the names
+      v.bubble.material.toneMapped = false; // its own colours, not the scene's light
+      v.bubble.material.fog = false;
       this.scene.add(v.bubble);
     }
     const b = v.bubble;

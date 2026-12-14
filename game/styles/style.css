@@ -1339,7 +1339,7 @@ body.hand-left .jump-btn {
   box-shadow: 0 4px 12px rgba(10, 30, 70, 0.3);
   touch-action: none;
   cursor: pointer;
-  transform: rotate(calc(var(--i) * -30deg)) translateY(-74px) rotate(calc(var(--i) * 30deg));
+  transform: rotate(calc(var(--i) * -30deg)) translateY(-96px) rotate(calc(var(--i) * 30deg));
   animation: emote-in 0.14s ease-out backwards;
   animation-delay: calc(var(--i) * 25ms);
 }

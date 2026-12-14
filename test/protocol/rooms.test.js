@@ -150,7 +150,7 @@ describe('limits', () => {
     const m = await b.next('m');
     assert.equal(m[2], 1);
     assert.match(m[1], /^[0-9a-f]{8}$/);
-    for (let i = 0; i < 5; i++) a.send(['m', 2]); // too soon: dropped
+    for (let i = 0; i < 5; i++) a.send(['m', 2]); // too soon (under EMOTE_EVERY_MS - EMOTE_SLACK_MS): dropped
     await sleep(300);
     assert.equal(b.msgs.filter((x) => x[0] === 'm').length, 0);
     await sleep(EMOTE_EVERY_MS);

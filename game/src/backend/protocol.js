@@ -50,8 +50,10 @@ export const MAX_MESSAGE = 1024 * 1024;
 export const MAX_P_PER_S = 6;
 /** The emotes a player shows above his snowman (i18n emote.<name>, drawn by render3d/renderer.js). */
 export const EMOTES = ['hello', 'wow', 'sorry', 'brrr'];
-/** One emote per EMOTE_EVERY_MS per connection, at most (the room drops the others); each shows EMOTE_MS. */
+/** The game sends one emote per EMOTE_EVERY_MS at most; the room drops one that comes less than
+ *  EMOTE_EVERY_MS - EMOTE_SLACK_MS after the last (the network can bring two closer). Each shows EMOTE_MS. */
 export const EMOTE_EVERY_MS = 1500;
+export const EMOTE_SLACK_MS = 500;
 export const EMOTE_MS = 2000;
 /** Start of a run on the server's world clock: at most this far from the server's own tick (2 s). */
 export const START_SLACK = 120;
