@@ -13,10 +13,8 @@ import { ITEMS, DEFAULT_OUTFIT, encodeOutfit } from '../sim/look.js';
 import { readText, writeText } from './storage.js';
 
 const KEY = 'bonhomme:v1:scarf';
-const NAMES = { classique: 'Red', bleue: 'Blue', sapin: 'Green', or: 'Gold' };
-
-/** The scarves to choose from: { id, color, name }. */
-export const SCARVES = ITEMS.scarf.map((s) => ({ id: s.id, color: s.color, name: NAMES[s.id] || s.id }));
+/** The scarves to choose from: { id, color } (their names: i18n scarf.<id>). */
+export const SCARVES = ITEMS.scarf.map((s) => ({ id: s.id, color: s.color }));
 
 const valid = (id) => SCARVES.some((s) => s.id === id);
 // the first time: a colour at random, kept (the carrots of one player look alike, those of two players

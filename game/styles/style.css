@@ -1915,6 +1915,7 @@ body.village-swap #veil {
 }
 .hs-list li.empty {
   justify-content: center;
+  text-align: center;
   background: none;
   font-weight: 500;
   opacity: 0.9;
@@ -2070,6 +2071,14 @@ body.village-swap #veil {
   margin-bottom: 0;
 }
 .hs-scarf span {
+  margin-right: auto;
+  opacity: 0.9;
+}
+/* the language: EN | FR */
+.hs-lang {
+  margin: 8px 4px 0;
+}
+.hs-lang > span {
   margin-right: auto;
   opacity: 0.9;
 }

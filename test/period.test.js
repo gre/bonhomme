@@ -3,7 +3,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dailySeed, dayEpoch } from '../game/src/sim/sim.js';
-import { PERIODS, PERIOD_NAMES, periodKey, periodOf, keyStart, validKey, villageOf, villageAt, joinable, DEFAULT_PERIOD } from '../game/src/local/period.js';
+import {
+  PERIODS,
+  PERIOD_NAMES,
+  periodWords,
+  periodKey,
+  periodOf,
+  keyStart,
+  validKey,
+  villageOf,
+  villageAt,
+  joinable,
+  DEFAULT_PERIOD,
+} from '../game/src/local/period.js';
 import { parseRoom, publicRoom, privateRoom } from '../game/src/backend/protocol.js';
 
 const AT = Date.UTC(2026, 11, 14, 9, 30); // Dec 14 2026, 09:30 UTC
@@ -57,7 +69,9 @@ test('every period is complete, and keys of two periods never look alike', () =>
   for (const p of PERIOD_NAMES) {
     const P = PERIODS[p];
     for (const f of ['key', 'start', 'end', 'seed']) assert.equal(typeof P[f], 'function', `${p}.${f}`);
-    for (const w of ['label', 'title', 'of', 'this', 'This', 'Unit']) assert.ok(P.words[w], `${p}.words.${w}`);
+    const words = periodWords(p);
+    for (const w of ['label', 'title', 'of', 'this', 'This']) assert.ok(words[w] && !words[w].startsWith('period.'), `${p}: ${w}`);
+    assert.match(words.unitBest('1,371'), /1,371/);
     const key = periodKey(at, p);
     assert.equal(periodOf(key), p);
     const v = villageOf(key);

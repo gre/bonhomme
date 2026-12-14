@@ -18,6 +18,7 @@ import { $, esc, fmt, clockText } from './dom.js';
 import { periodWords } from '../local/period.js';
 import { manualLevel, qualityText } from './quality.js';
 import { renderHomeScores, renderDeadOnline, renderPeriod, renderAllScores } from './online-ui.js';
+import { t } from '../i18n/i18n.js';
 
 const SCREENS = ['home', 'help', 'legend', 'credits', 'privacy', 'scores', 'pause', 'dead'];
 
@@ -38,7 +39,7 @@ export function show(name) {
 // ── home ──
 const rankBadge = (i) => `<span class="rk rk${i < 3 ? i + 1 : 'n'}">${i + 1}</span>`;
 const runRow = (r, i, mine) =>
-  `<li class="${mine ? 'me' : ''}">${rankBadge(i)}<span class="nm">${clockText(r.at)}</span><span class="sc">${fmt(r.score)} m</span></li>`;
+  `<li class="${mine ? 'me' : ''}">${rankBadge(i)}<span class="nm">${clockText(r.at)}</span><span class="sc">${t('scores.row', { dist: fmt(r.score) })}</span></li>`;
 
 export function renderHome() {
   const v = app.village;
@@ -48,7 +49,7 @@ export function renderHome() {
   // the « Scores » drawer: my runs of the period on this device, or the ranking of the period (public)
   renderHomeScores(v);
   const all = ctx.backend.allTimeBest();
-  $('home-alltime').innerHTML = all > 0 ? `${icon('star', { size: 16 })}<span>All-time best on this device</span><b>${fmt(all)} m</b>` : '';
+  $('home-alltime').innerHTML = all > 0 ? `${icon('star', { size: 16 })}<span>${t('home.allTime')}</span><b>${t('scores.row', { dist: fmt(all) })}</b>` : '';
   renderClock();
 }
 
@@ -78,11 +79,12 @@ function renderHelp() {
 export function renderDead() {
   const r = app.run;
   const res = r?.result;
-  $('dead-title').textContent = app.cause || 'Melted!';
+  $('dead-title').textContent = app.cause || t('end.melted');
   $('dead-dist').textContent = fmt(r?.score ?? app.sim.score);
   const badges = [];
-  if (res?.newAllTime) badges.push(`<span class="badge gold">${icon('star', { size: 16 })}New all-time best!</span>`);
-  else if (res?.newHourBest) badges.push(`<span class="badge gold">${icon('trophy', { size: 16 })}Best ${periodWords(r?.village?.period).of}!</span>`);
+  if (res?.newAllTime) badges.push(`<span class="badge gold">${icon('star', { size: 16 })}${t('end.newAllTime')}</span>`);
+  else if (res?.newHourBest)
+    badges.push(`<span class="badge gold">${icon('trophy', { size: 16 })}${t('hud.best', { of: periodWords(r?.village?.period).of })}</span>`);
   $('dead-badges').innerHTML = badges.join('');
   // online: the verdict, my name, the ranking of the period; else my runs of this run's village on this device
   const shared = renderDeadOnline(r);
@@ -96,11 +98,11 @@ export function renderDead() {
   const it = (ic, txt, label) => `<span class="stat" title="${label}">${icon(ic, { size: 15, label })}${txt}</span>`;
   $('dead-info').innerHTML = st
     ? [
-        st.gold ? it('carrot', `${st.gold}/3`, 'Golden carrots') : '',
-        it('snow', st.snow, 'Snowballs'),
-        it('flame', st.fire, 'Fireballs'),
-        it('car', st.cars, 'Cars'),
-        it('road', st.roads, 'Roads crossed'),
+        st.gold ? it('carrot', `${st.gold}/3`, t('stat.carrots')) : '',
+        it('snow', st.snow, t('stat.snow')),
+        it('flame', st.fire, t('stat.fire')),
+        it('car', st.cars, t('stat.cars')),
+        it('road', st.roads, t('stat.roads')),
       ].join('')
     : '';
   if ((gamepad.connected || app.lastInputKind === 'keys') && !$('screen-dead').contains(document.activeElement)) $('btn-again').focus({ preventScroll: true });
@@ -114,9 +116,9 @@ export function renderSettings() {
     b.title = label;
     b.setAttribute('aria-label', label);
   };
-  set('btn-mute', audio.muted ? 'mute' : 'sound', audio.muted ? 'Sound off' : 'Sound on');
+  set('btn-mute', audio.muted ? 'mute' : 'sound', audio.muted ? t('settings.soundOff') : t('settings.soundOn'));
   $('btn-mute').classList.toggle('off', audio.muted);
-  set('btn-echo', 'ghost', app.showEcho ? 'Echo of my best run: shown' : 'Echo of my best run: hidden');
+  set('btn-echo', 'ghost', app.showEcho ? t('settings.echoShown') : t('settings.echoHidden'));
   $('btn-echo').classList.toggle('off', !app.showEcho);
   renderQualityBtn();
 }
@@ -137,5 +139,5 @@ export function renderQualityBtn() {
   }
   const note = $('pause-quality');
   note.hidden = !l.nextLong;
-  note.textContent = l.nextLong ? `Picture quality: ${l.nextLong}.` : '';
+  note.textContent = l.nextLong ? t('quality.pause', { next: l.nextLong }) : '';
 }

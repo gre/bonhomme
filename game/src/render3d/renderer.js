@@ -51,6 +51,7 @@ import {
   villageAltitude,
 } from '../sim/sim.js';
 import { lookOf } from '../sim/look.js';
+import { t, num } from '../i18n/i18n.js';
 import { Trails, snowGroundMaterial, snowGroundLite, setGroundLights, roadTrailMaterial } from './trails.js';
 import { gfx } from './flags.js';
 import * as G2 from './models.js';
@@ -2860,7 +2861,7 @@ export class Renderer3D {
   }
 
   /** Draw the period's top 5 on the chalkboard (only when it changes); `when`: « today », « this hour ». */
-  #setScoreboard(rows, title = ['Local hourly', 'score'], when = 'this hour') {
+  #setScoreboard(rows, title = [t('period.hourly.local1'), t('period.hourly.local2')], when = t('period.hourly.this')) {
     const key = JSON.stringify([title, when, rows.map((r) => [r.name, r.score, r.me ? 1 : 0, r.color])]);
     if (this.scoreboard.key === key) return;
     this.scoreboard.key = key;
@@ -2900,11 +2901,11 @@ export class Renderer3D {
     if (!rows.length) {
       ctx.fillStyle = '#f4f1e4';
       ctx.font = `700 38px ${FONT}`;
-      ctx.fillText('No run yet', Wc / 2, 300);
-      ctx.fillText(`${when}.`, Wc / 2, 348);
+      ctx.fillText(t('board.noRun'), Wc / 2, 300);
+      ctx.fillText(t('board.when', { when }), Wc / 2, 348);
       ctx.fillStyle = '#ffb36b';
       ctx.font = `800 46px ${FONT}`;
-      ctx.fillText('Your turn!', Wc / 2, 430);
+      ctx.fillText(t('board.yourTurn'), Wc / 2, 430);
     }
     rows.slice(0, 5).forEach((e, i) => {
       const y = 190 + i * 86;
@@ -2937,7 +2938,7 @@ export class Renderer3D {
       ctx.beginPath();
       ctx.arc(102, y, 9, 0, TAU);
       ctx.fill();
-      const dist = `${Math.round(e.score).toLocaleString('en-US')} m`;
+      const dist = `${num(e.score)} m`;
       ctx.textAlign = 'right';
       ctx.font = `800 36px ${FONT}`;
       ctx.fillStyle = e.me ? '#ffd2a6' : '#ffe27a';
@@ -2952,12 +2953,12 @@ export class Renderer3D {
       ctx.fillStyle = '#ffffff';
       ctx.fillText(name, 122, y + 2);
     });
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
     const m = this.scoreboard.face.material;
     m.map?.dispose();
-    m.map = t;
+    m.map = tex;
     m.needsUpdate = true;
   }
 
@@ -3744,22 +3745,22 @@ export class Renderer3D {
           drag: 0.94,
           up: 0.22,
         });
-        if (e.what === 'car' || e.what === 'train' || e.what === 'plow') this.text(e.x, e.y, 'POOF!', '#2b7bd6', 1.25);
+        if (e.what === 'car' || e.what === 'train' || e.what === 'plow') this.text(e.x, e.y, t('fx.poof'), '#2b7bd6', 1.25);
       } else if (e.k === 'pile') {
         this.burst(e.x, e.y, 18, { color: [1, 1, 1], speed: 0.12, size: 4 + Math.random() * 4, life: 700, up: 0.2, drag: 0.93 });
-        this.text(e.x, e.y, '+ snow', '#2b7bd6', 1);
+        this.text(e.x, e.y, t('fx.snow'), '#2b7bd6', 1);
       } else if (e.k === 'wave') {
         this.burst(e.x, e.y, 24, { color: [1, 1, 1], speed: 0.14, size: 4 + Math.random() * 5, life: 800, up: 0.15, drag: 0.94 });
-        this.text(e.x, e.y, 'Snow wave!', '#2b7bd6', 1.1);
+        this.text(e.x, e.y, t('fx.wave'), '#2b7bd6', 1.1);
       } else if (e.k === 'plow' || e.k === 'truck') {
         quake(e.k === 'plow' ? 12 : 6);
         this.burst(e.x, e.y, 26, { color: [1, 1, 1], speed: 0.2, size: 4 + Math.random() * 5, life: 800, drag: 0.94, up: 0.25 });
-        this.text(e.x, e.y, e.k === 'plow' ? 'BOOM!' : 'Ouch!', '#ff6b00', 1.3);
+        this.text(e.x, e.y, t(e.k === 'plow' ? 'fx.boom' : 'fx.ouch'), '#ff6b00', 1.3);
       } else if (e.k === 'salt') {
         this.burst(e.x, e.y, 10, { color: [0.75, 0.85, 0.95], speed: 0.05, size: 6 + Math.random() * 4, life: 900, grow: 1.5, up: 0.08, alpha: 0.6 });
-        this.text(e.x, e.y, 'Salt!', '#3d5a80', 1.1);
+        this.text(e.x, e.y, t('fx.salt'), '#3d5a80', 1.1);
       } else if (e.k === 'woof') {
-        this.text(e.x, e.y, 'Woof!', '#8b5a2b', 1.2);
+        this.text(e.x, e.y, t('fx.woof'), '#8b5a2b', 1.2);
       } else if (e.k === 'dog') {
         this.burst(e.x, e.y, 16, { color: [1, 1, 1], speed: 0.14, size: 3 + Math.random() * 4, life: 600, drag: 0.93, up: 0.15 });
         num(e.x, e.y, '−' + -e.v, '#e63946');
@@ -3768,7 +3769,7 @@ export class Renderer3D {
       } else if (e.k === 'gate') {
         this.burst(e.x, e.y, 16, { color: [1, 0.85, 0.3], speed: 0.12, size: 3, life: 600, add: true, up: 0.15 });
         num(e.x, e.y, '+' + e.v, '#2b7bd6');
-        if (e.boost) this.text(e.x, e.y - 30, 'FASTER!', '#2b7bd6', 1.1); // rules ≥ 32: on the sled
+        if (e.boost) this.text(e.x, e.y - 30, t('fx.faster'), '#2b7bd6', 1.1); // rules ≥ 32: on the sled
       } else if (e.k === 'sledOn' || e.k === 'sledOff') {
         // rules ≥ 32: climbs on the sled / gets off
         this.burst(e.x, e.y, e.k === 'sledOn' ? 20 : 12, { color: [1, 1, 1], speed: 0.12, size: 3 + Math.random() * 4, life: 600, drag: 0.93, up: 0.12 });
@@ -3782,7 +3783,7 @@ export class Renderer3D {
       } else if (e.k === 'train') {
         quake(14);
         this.burst(e.x, e.y, 34, { color: [1, 1, 1], speed: 0.24, size: 4 + Math.random() * 5, life: 900, drag: 0.93, up: 0.3 });
-        this.text(e.x, e.y, 'CHOO CHOO!', '#c1121f', 1.5);
+        this.text(e.x, e.y, t('fx.choo'), '#c1121f', 1.5);
       } else if (e.k === 'jump') {
         this.burst(e.x, e.y, 8, { color: [1, 1, 1], speed: 0.07, size: 3 + Math.random() * 3, life: 360, up: 0.05 });
       } else if (e.k === 'land') {
@@ -3809,7 +3810,7 @@ export class Renderer3D {
         const c = e.kind === 'fence' ? [1, 0.48, 0.1] : [0.91, 0.72, 0.29];
         this.burst(e.x, e.y, 22, { color: c, speed: 0.2, size: 3 + Math.random() * 4, life: 900, drag: 0.93, up: 0.22 });
         this.burst(e.x, e.y, 14, { color: [1, 1, 1], speed: 0.14, size: 4 + Math.random() * 5, life: 700, drag: 0.93, up: 0.2 });
-        this.text(e.x, e.y, 'CRACK!', '#ff6b00', 1.3);
+        this.text(e.x, e.y, t('fx.crack'), '#ff6b00', 1.3);
       } else if (e.k === 'pop') {
         if (e.kind === 0) this.burst(e.x, e.y, 6, { color: [1, 1, 1], speed: 0.08, size: 3 + 5 * e.s, life: 400, up: 0.1 });
         else {
@@ -3819,7 +3820,7 @@ export class Renderer3D {
       } else if (e.k === 'car') {
         quake(e.life > 0 ? 7 : 12);
         this.burst(e.x, e.y, 26, { color: [1, 1, 1], speed: 0.2, size: 4 + Math.random() * 5, life: 800, drag: 0.94, up: 0.25 });
-        this.text(e.x, e.y, 'BAM!', '#ff6b00', 1.4);
+        this.text(e.x, e.y, t('fx.bam'), '#ff6b00', 1.4);
       } else if (e.k === 'die') {
         quake(e.cause === 'car' || e.cause === 'train' || e.cause === 'plow' ? 16 : 10);
         const R = Math.max(14, playerSize(Math.max(other ? 0 : sim.p.life, 40)).w * 0.25);

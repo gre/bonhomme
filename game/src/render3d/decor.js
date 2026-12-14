@@ -29,6 +29,7 @@ import { FanSigns } from './placards.js';
 import { fansDraw } from '../sim/fans.js';
 import { rochersOf } from '../sim/rocks.js';
 import { buildRocks, buildTrackRocks } from './rocks.js';
+import { t, num } from '../i18n/i18n.js';
 
 const IGLOO_SCALE = 2; // retour 36: « l'igloo doit être 2 fois plus gros »
 
@@ -1145,12 +1146,19 @@ export function plansOf(seed, c, rich) {
 /** Rare painted sign out of the field (panneaux3d.js): at the entrance of a village, beside the
  *  workshop, or a signpost just past a road. At most one per chunk, about one chunk in five. */
 const pick = (r, list) => list[Math.floor(r() * list.length)];
+// the signpost's arrows: where (i18n sign.arrow.<key>), how far, colours
 const ARROWS = {
-  choc: ['Hot cocoa', '50 m', '#6b3e22', '#ffe9c4'],
-  pole: ['North Pole', '2,846 km', '#c8262e', '#ffffff'],
-  luge: ['Sled run', '300 m', '#2f6fbf', '#ffffff'],
-  atelier: ['Workshop', '200 m', '#2a7a4a', '#ffffff'],
-  patin: ['Ice rink', '150 m', '#4cc9f0', '#10324a'],
+  choc: [50, 'm', '#6b3e22', '#ffe9c4'],
+  pole: [2846, 'km', '#c8262e', '#ffffff'],
+  luge: [300, 'm', '#2f6fbf', '#ffffff'],
+  atelier: [200, 'm', '#2a7a4a', '#ffffff'],
+  patin: [150, 'm', '#4cc9f0', '#10324a'],
+};
+/** A sign's words (i18n sign.<id>.top, .name, .sub), in the page's language. */
+const signText = (id) => {
+  const w = { top: t(`sign.${id}.top`), name: t(`sign.${id}.name`) };
+  if (id === 'toys' || id === 'elves' || id === 'gifts') w.sub = t(`sign.${id}.sub`);
+  return w;
 };
 export function signsOf(seed, c) {
   if (c.i < 1) return [];
@@ -1158,30 +1166,18 @@ export function signsOf(seed, c) {
   const z = c.zone;
   const side = r() < 0.5 ? -1 : 1;
   const at = (d) => (side < 0 ? -d : W + d);
-  const arrows = (keys) => keys.map((k, i) => [ARROWS[k][0], ARROWS[k][1], i % 2 ? 1 : -1, ARROWS[k][2], ARROWS[k][3]]);
+  const arrows = (keys) => keys.map((k, i) => [t(`sign.arrow.${k}`), `${num(ARROWS[k][0])} ${ARROWS[k][1]}`, i % 2 ? 1 : -1, ARROWS[k][2], ARROWS[k][3]]);
   let out = null;
   if (z?.kind === 'village' && r() < 0.6) {
     // at the entrance of the village (its near end: the snowman comes from below)
     const kind = pick(r, ['chalet', 'chalet', 'banderole', 'banderole', 'fer-forge', 'fleches']);
     const txt =
       kind === 'chalet'
-        ? pick(r, [
-            { top: 'Welcome to the', name: 'Christmas market' },
-            { top: 'The', name: 'Snowman Inn' },
-            { top: 'Chalet', name: 'Hot cocoa' },
-          ])
+        ? signText(pick(r, ['market', 'inn', 'cocoa']))
         : kind === 'banderole'
-          ? pick(r, [
-              { top: 'Village fair', name: 'MERRY CHRISTMAS' },
-              { top: 'Grand', name: 'CHRISTMAS MARKET' },
-              { top: 'Tonight', name: 'SNOW BALL' },
-            ])
+          ? signText(pick(r, ['fair', 'bigMarket', 'ball']))
           : kind === 'fer-forge'
-            ? pick(r, [
-                { top: 'Since 1924', name: 'Bakery' },
-                { top: 'Here', name: 'Hot cocoa' },
-                { top: 'Woolly', name: 'Hat factory' },
-              ])
+            ? signText(pick(r, ['bakery', 'cocoaHere', 'hats']))
             : arrows(
                 pick(r, [
                   ['choc', 'pole', 'patin'],
@@ -1196,11 +1192,7 @@ export function signsOf(seed, c) {
       kind: 'ampoules',
       x: W + 186,
       z: z.y1 - 36,
-      txt: pick(r, [
-        { top: 'Toy', name: 'WORKSHOP', sub: 'Express delivery' },
-        { top: '★ ★ ★', name: 'ELVES', sub: 'Night shift' },
-        { top: 'Big', name: 'GIFT', sub: 'factory' },
-      ]),
+      txt: signText(pick(r, ['toys', 'elves', 'gifts'])),
     };
   } else if (!z && c.roads.length && r() < 0.18) {
     // a signpost just past the first road

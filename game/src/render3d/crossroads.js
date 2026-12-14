@@ -16,6 +16,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { mergeStaticSteps } from './models.js';
 import { W, LANE, ROND, CROSSWALK, FOUNTAIN_R, lightsAt } from '../sim/crossroads.js';
+import { t } from '../i18n/i18n.js';
 
 const TAU = Math.PI * 2;
 const PITCH = Math.PI / 3; // the game camera looks down at 60°
@@ -159,7 +160,7 @@ function stopTex() {
     c.font = `800 36px ${FONT}`;
     c.textAlign = 'center';
     c.textBaseline = 'middle';
-    c.fillText('STOP', 64, 67);
+    c.fillText(t('sign.stop'), 64, 67);
   });
 }
 function yieldTex() {
@@ -628,7 +629,7 @@ export function* buildCarrefourSteps(kit, z, man) {
           rect(paint, mx - o.uy * w, my + o.ux * w, o.ux, o.uy, CROSSWALK / 2 - 2, 5);
         }
       } else if (r.axis === 'minor') {
-        word('STOP', r.path, r.stop - 112); // behind a waiting car (its nose on the line): still readable
+        word(t('sign.stop'), r.path, r.stop - 112); // behind a waiting car (its nose on the line): still readable
       }
     }
     yield;

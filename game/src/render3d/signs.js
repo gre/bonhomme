@@ -22,6 +22,7 @@ import { hashStr } from '../sim/sim.js';
 import { layoutName, fitSize } from '../sim/placards.js';
 import { std } from './renderer.js';
 import { mergeStatic, mergeStaticSteps, drain } from './models.js';
+import { t, num } from '../i18n/i18n.js';
 
 const PI = Math.PI;
 
@@ -453,9 +454,9 @@ function townActuel(kit, H, plate = false) {
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.font = `700 ${Math.round(CH * 0.24)}px ${F_SIGN}`;
-        ctx.fillText(w.race ? 'GOOD LUCK' : 'TWINNED WITH', CW / 2, CH * 0.31);
+        ctx.fillText(t(w.race ? 'sign.goodLuck' : 'sign.twinned'), CW / 2, CH * 0.31);
         ctx.font = `700 ${Math.round(CH * 0.42)}px ${F_SIGN}`;
-        ctx.fillText(w.race ? 'EVERYONE!' : 'NORTH POLE', CW / 2, CH * 0.66);
+        ctx.fillText(t(w.race ? 'sign.everyone' : 'sign.northPole'), CW / 2, CH * 0.66);
       });
     },
   };
@@ -616,11 +617,13 @@ export class TownSign {
       this.root.add(this.cur.root);
       this.look = look;
     }
+    const leTop = raw.startsWith('Le ') && t('sign.welcomeLe') !== '-' ? t('sign.welcomeLe') : '';
     this.cur.setText({
       race,
-      top: race ? '' : 'Welcome to',
-      name: race ? 'RACE' : raw.toUpperCase(),
-      sub: race || !alt ? '' : `alt. ${alt.toLocaleString('en-US')} m`,
+      // « Le Mont » in French: « Bienvenue au MONT » (sign.welcomeLe is empty in English: « Welcome to LE MONT »)
+      top: race ? '' : leTop ? leTop : t('sign.welcome'),
+      name: race ? t('sign.race') : (leTop ? raw.slice(3) : raw).toUpperCase(),
+      sub: race || !alt ? '' : t('sign.alt', { alt: num(alt) }),
     });
   }
 }

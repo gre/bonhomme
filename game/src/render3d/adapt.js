@@ -28,6 +28,8 @@
 // The level reached is remembered by main.js on the device (`restoreAuto`) for the next page load.
 // Pure logic (no DOM): tested by tests/adapt.mjs.
 
+import { t } from '../i18n/i18n.js';
+
 export const WINDOW_MS = 2500;
 export const SLOW_MS = 30; // frame time above which the drawing gets lighter
 export const FAST_MS = 18; // frame time under which the drawing gets richer again (~55 i/s)
@@ -174,28 +176,29 @@ export function restoreAuto(memo, choice, top, levels) {
   return out.level || out.scale ? out : null;
 }
 
-export const LEVEL_NAMES = { ultra: 'ultra', high: 'high', medium: 'medium', low: 'low' };
+/** The name of a level in the page's language (« high », « haute »). */
+const levelName = (level) => (level ? t(`quality.${level}`) : '');
 
 /** What the « Image » button says (#186): automatic or not, the level really drawn, the height of the
  *  picture in pixels (the short side of the drawing buffer, as « 1080p »: always in auto, by hand only when
  *  lowered) and the change waiting for the next run (`pending` from Adapt). `w`/`h`: drawing buffer.
  *  Returns { main: 'Auto · high', res: '900p' | '', next: 'medium' | '900p' | '', title }. */
 export function qualityLabel({ auto, level, scale = 1, w, h, pending = null, levels }) {
-  const name = LEVEL_NAMES[level] || level;
+  const name = levelName(level);
   const px = Math.round(Math.min(w, h)) || 0;
   const res = px && (auto || scale < 0.99) ? `${px}p` : '';
   let next = '';
   let nextLong = '';
   if (pending?.level) {
-    next = LEVEL_NAMES[levels[levels.indexOf(level) + pending.level]] || '';
-    if (next) nextLong = `${next} from the next run`;
+    next = levelName(levels[levels.indexOf(level) + pending.level]);
+    if (next) nextLong = t('quality.nextRun', { next });
   } else if (pending?.scale && px) {
     next = `${Math.round((px * pending.scale) / (scale || 1))}p`;
-    nextLong = `${next} from the next run`;
+    nextLong = t('quality.nextRun', { next });
   }
-  const main = auto ? `Auto · ${name}` : name[0].toUpperCase() + name.slice(1);
-  const how = auto ? `automatic, ${name} right now` : `${name}, picked by hand`;
-  const size = w && h ? `, ${Math.round(w)} × ${Math.round(h)} pixels${scale < 0.99 ? ' (lowered: the device is struggling)' : ''}` : '';
-  const title = `Picture quality: ${how}${size}${nextLong ? `; ${nextLong}` : ''} (this device)`;
+  const main = auto ? t('quality.auto', { name }) : name[0].toUpperCase() + name.slice(1);
+  const how = t(auto ? 'quality.howAuto' : 'quality.howManual', { name });
+  const size = w && h ? t('quality.size', { w: Math.round(w), h: Math.round(h) }) + (scale < 0.99 ? t('quality.lowered') : '') : '';
+  const title = t('quality.title', { how, size, next: nextLong ? t('quality.sep', { next: nextLong }) : '' });
   return { main, res, next, nextLong, title };
 }

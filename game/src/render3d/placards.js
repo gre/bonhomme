@@ -17,6 +17,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { W, hashStr } from '../sim/sim.js';
 import { FAN_SPOTS } from '../sim/fans.js';
+import { t } from '../i18n/i18n.js';
 
 const S = 1.5; // the crowd's scale (biomes3d.js CK)
 const TILT = -0.55; // placards lean back towards the high camera
@@ -231,14 +232,14 @@ const STYLES = {
       c.textBaseline = 'middle';
       c.fillStyle = '#d0202e';
       if (name) {
-        fit(c, 'GO', w * 0.6, 64, F_ROUND);
-        c.fillText('GO', w / 2, h * 0.3);
-        fit(c, name + '!', w * 0.84, 104, F_ROUND);
+        fit(c, t('placard.go'), w * 0.6, 64, F_ROUND);
+        c.fillText(t('placard.go'), w / 2, h * 0.3);
+        fit(c, t('placard.name', { name }), w * 0.84, 104, F_ROUND);
         c.fillStyle = '#1d3f8f';
-        c.fillText(name + '!', w / 2, h * 0.66);
+        c.fillText(t('placard.name', { name }), w / 2, h * 0.66);
       } else {
-        fit(c, 'GO GO!', w * 0.8, 130, F_ROUND);
-        c.fillText('GO GO!', w / 2, h * 0.53);
+        fit(c, t('placard.goGo'), w * 0.8, 130, F_ROUND);
+        c.fillText(t('placard.goGo'), w / 2, h * 0.53);
       }
     });
     P.face(uv, 0, Y, Z, PW, PH);
@@ -254,7 +255,7 @@ const STYLES = {
     const CW = 32,
       CH = 20;
     sign.put(geos().box, '#a8804f', 0, 26, -0.2, CW, CH, 0.9, TILT, 0, -0.07);
-    const txt = 'GO ' + name + '!';
+    const txt = t('placard.goName', { name });
     const uv = A.cell(320, 200, (c, w, h) => {
       c.fillStyle = '#c9a26a';
       c.fillRect(0, 0, w, h);
@@ -266,10 +267,10 @@ const STYLES = {
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillStyle = '#121212';
-      const s = fit(c, 'GO', w * 0.5, 66, F_MARKER, 700);
-      c.fillText('GO', -w * 0.18, -h * 0.22);
-      fit(c, name + '!', w * 0.9, Math.max(s, 70), F_MARKER, 700);
-      c.fillText(name + '!', 0, h * 0.2);
+      const s = fit(c, t('placard.go'), w * 0.5, 66, F_MARKER, 700);
+      c.fillText(t('placard.go'), -w * 0.18, -h * 0.22);
+      fit(c, t('placard.name', { name }), w * 0.9, Math.max(s, 70), F_MARKER, 700);
+      c.fillText(t('placard.name', { name }), 0, h * 0.2);
       c.restore();
       c.fillStyle = '#555';
       for (const [x, y] of [
@@ -356,8 +357,8 @@ const STYLES = {
       c.textAlign = 'center';
       c.textBaseline = 'middle';
       c.fillStyle = '#ffffff';
-      const s = fit(c, 'FAN CLUB ' + name, w * 0.92, 92, F_BLOCK);
-      c.fillText('FAN CLUB ' + name, w / 2, h / 2 + s * 0.04);
+      const s = fit(c, t('placard.fanClub', { name }), w * 0.92, 92, F_BLOCK);
+      c.fillText(t('placard.fanClub', { name }), w / 2, h / 2 + s * 0.04);
     });
     const cloth = new Part();
     cloth.face(uv, 0, 0, 0, 2 * X, Y1 - Y0, 0, 0, '#ffffff', (G.cloth ||= new THREE.PlaneGeometry(1, 1, 16, 2)));

@@ -9,6 +9,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
     <meta name="theme-color" content="#2f6fdf" />
     <meta
+      data-i18n-attr="content:meta.description"
       name="description"
       content="Bonhomme: guide a snowman as far as you can through a new snowy village every day, or every hour. Christmas Experiments 2026 edition by @greweb."
     />
@@ -19,7 +20,7 @@
     <link rel="stylesheet" href="styles/style.css" />
   </head>
   <body class="menu">
-    <canvas id="game" aria-label="Playing field"></canvas>
+    <canvas id="game" aria-label="Playing field" data-i18n-attr="aria-label:a11y.field"></canvas>
     <div id="danger-vignette" aria-hidden="true"></div>
 
     <!-- in-run HUD -->
@@ -28,26 +29,31 @@
         <div id="hud-dist">0<small> m</small></div>
         <div id="hud-rank"></div>
       </div>
-      <div class="hud-size" title="Snowman size">
+      <div class="hud-size" title="Snowman size" data-i18n-attr="title:hud.size">
         <span class="flake" data-icon="snow" data-size="20"></span>
         <div class="bar"><i id="hud-bar"></i></div>
         <b id="hud-size">2.0</b>
       </div>
-      <button id="btn-pause" class="hud-btn" aria-label="Pause"><span data-icon="pause"></span></button>
+      <button id="btn-pause" class="hud-btn" aria-label="Pause" data-i18n-attr="aria-label:hud.pause"><span data-icon="pause"></span></button>
       <div class="hud-loot">
-        <span id="hud-flakes" class="chip gold" hidden title="Golden snowflakes: for the merchant"
+        <span id="hud-flakes" class="chip gold" hidden title="Golden snowflakes: for the merchant" data-i18n-attr="title:hud.flakes"
           ><span data-icon="flake" data-size="18"></span><b>0</b><i class="next"></i
         ></span>
-        <span id="hud-gold" class="chip gold" hidden title="Golden carrots"><span data-icon="carrot" data-size="18"></span><b>0/3</b></span>
+        <span id="hud-gold" class="chip gold" hidden title="Golden carrots" data-i18n-attr="title:hud.carrots"
+          ><span data-icon="carrot" data-size="18"></span><b>0/3</b></span
+        >
         <span id="hud-power" class="chip power" hidden><span class="ic"></span><b></b><i></i></span>
-        <span id="hud-roll" class="chip roll" hidden title="The roll is recharging"
+        <span id="hud-roll" class="chip roll" hidden title="The roll is recharging" data-i18n-attr="title:hud.rollCharging"
           ><span class="ring"><span data-icon="dash" data-size="16"></span></span><b></b
         ></span>
       </div>
-      <button id="btn-dash" class="dash-btn" aria-label="Roll (costs snow, recharges in 30 s)" hidden>
-        <i class="cd-ring" aria-hidden="true"></i><span data-icon="dash" data-size="34"></span><small>Roll</small><b class="cd-s" aria-hidden="true"></b>
+      <button id="btn-dash" class="dash-btn" aria-label="Roll (costs snow, recharges in 30 s)" data-i18n-attr="aria-label:hud.rollBtn" hidden>
+        <i class="cd-ring" aria-hidden="true"></i><span data-icon="dash" data-size="34"></span><small data-i18n="ctl.roll">Roll</small
+        ><b class="cd-s" aria-hidden="true"></b>
       </button>
-      <button id="btn-jump" class="dash-btn jump-btn" aria-label="Jump" hidden><span data-icon="jump" data-size="30"></span><small>Jump</small></button>
+      <button id="btn-jump" class="dash-btn jump-btn" aria-label="Jump" data-i18n-attr="aria-label:ctl.jump" hidden>
+        <span data-icon="jump" data-size="30"></span><small data-i18n="ctl.jump">Jump</small>
+      </button>
     </div>
     <div id="hint" hidden></div>
     <div id="stick" hidden><i></i></div>
@@ -59,25 +65,33 @@
     <div id="net-info" class="net-info" aria-hidden="true"></div>
 
     <!-- device settings, at the top right (home, pause and in the run) -->
-    <div id="settings" class="settings" role="group" aria-label="Settings">
+    <div id="settings" class="settings" role="group" aria-label="Settings" data-i18n-attr="aria-label:settings.label">
       <button id="btn-mute" class="set-btn"></button>
       <button id="btn-echo" class="set-btn"></button>
       <button id="btn-quality" class="set-btn"></button>
-      <button id="btn-help" class="set-btn" aria-label="Help: controls and objects" title="Help: controls and objects">
-        <span data-icon="help" data-size="20"></span><small>Help</small>
+      <button
+        id="btn-help"
+        class="set-btn"
+        aria-label="Help: controls and objects"
+        title="Help: controls and objects"
+        data-i18n-attr="aria-label:settings.help title:settings.help"
+      >
+        <span data-icon="help" data-size="20"></span><small data-i18n="settings.helpShort">Help</small>
       </button>
     </div>
 
     <!-- home -->
     <section id="screen-home" class="screen home-d">
-      <p class="home-credit"><a href="https://github.com/gre/bonhomme" target="_blank" rel="noopener">Bonhomme by @greweb</a> • XMASXP 2026 Edition</p>
+      <p class="home-credit" data-i18n-html="home.credit">
+        <a href="https://github.com/gre/bonhomme" target="_blank" rel="noopener">Bonhomme by @greweb</a> • XMASXP 2026 Edition
+      </p>
       <div class="home-bar">
         <!-- the panel of the home screen (the Customize button, or the snowman by the title): me, how I play, the scores -->
         <div id="home-drawer" class="home-drawer" hidden>
           <section class="dr-sec">
-            <div class="dr-head dr-title"><span>You</span></div>
+            <div class="dr-head dr-title"><span data-i18n="home.you">You</span></div>
             <div id="home-name-row" class="dr-row" hidden>
-              <label for="home-name-input">Nickname</label>
+              <label for="home-name-input" data-i18n="name.label">Nickname</label>
               <input
                 id="home-name-input"
                 class="name-input"
@@ -89,27 +103,45 @@
                 spellcheck="false"
                 placeholder="NICKNAME"
                 aria-label="Your nickname (1 to 12 letters, digits, spaces)"
+                data-i18n-attr="placeholder:name.placeholder aria-label:name.aria"
                 aria-describedby="home-name-help"
               />
-              <button id="home-name-clear" class="name-clear" type="button" aria-label="No nickname" title="No nickname" hidden>×</button>
-              <span id="home-name-help" class="name-tip" role="tooltip">Shown to everyone online: not your real name</span>
+              <button
+                id="home-name-clear"
+                class="name-clear"
+                type="button"
+                aria-label="No nickname"
+                title="No nickname"
+                data-i18n-attr="aria-label:name.clear title:name.clear"
+                hidden
+              >
+                ×
+              </button>
+              <span id="home-name-help" class="name-tip" role="tooltip" data-i18n="name.tip">Shown to everyone online: not your real name</span>
             </div>
 
-            <div id="home-scarf" class="dr-row hs-scarf" role="radiogroup" aria-label="Scarf"><span>Scarf</span></div>
+            <div id="home-scarf" class="dr-row hs-scarf" role="radiogroup" aria-label="Scarf" data-i18n-attr="aria-label:home.scarf">
+              <span data-i18n="home.scarf">Scarf</span>
+            </div>
+            <div class="dr-row hs-lang">
+              <span data-i18n="home.lang">Language</span>
+              <!-- EN | FR (i18n/i18n.js LANGS), made by app/controls.js -->
+              <div id="lang" class="seg" role="radiogroup" aria-label="Language" data-i18n-attr="aria-label:home.lang"></div>
+            </div>
           </section>
           <section id="home-play" class="dr-sec" hidden>
             <div class="dr-head dr-title">
-              <span>Play</span>
+              <span data-i18n="home.play">Play</span>
               <!-- one button per way to play (app/online-ui.js PLAY_MODES) -->
-              <div id="play-mode" class="seg" role="radiogroup" aria-label="Play"></div>
+              <div id="play-mode" class="seg" role="radiogroup" aria-label="Play" data-i18n-attr="aria-label:home.play"></div>
             </div>
             <div id="home-room" class="hs-room" hidden>
               <div class="room-row">
-                <span>Your room <b id="room-code-shown">—</b></span>
-                <button id="btn-room-copy" class="link-btn">Copy the link</button>
+                <span><span data-i18n="room.yours">Your room</span> <b id="room-code-shown">—</b></span>
+                <button id="btn-room-copy" class="link-btn" data-i18n="room.copy">Copy the link</button>
               </div>
               <form id="room-join" class="room-row room-join">
-                <span>A friend’s room</span>
+                <span data-i18n="room.friend">A friend’s room</span>
                 <span class="room-join-in">
                   <input
                     id="room-code"
@@ -119,17 +151,18 @@
                     spellcheck="false"
                     placeholder="CODE"
                     aria-label="Code of a friend’s room"
+                    data-i18n-attr="placeholder:room.code aria-label:room.codeAria"
                   />
-                  <button class="btn small" type="submit">Join</button>
+                  <button class="btn small" type="submit" data-i18n="room.join">Join</button>
                 </span>
               </form>
             </div>
           </section>
           <section class="dr-sec">
-            <div class="dr-head dr-title"><span>Scores</span><small id="home-scores-title">Today · this device</small></div>
+            <div class="dr-head dr-title"><span data-i18n="scores.title">Scores</span><small id="home-scores-title">Today · this device</small></div>
             <p id="home-online" class="hs-status" hidden></p>
             <ol id="home-scores" class="hs-list"></ol>
-            <button id="btn-scores-all" class="link-btn hs-more" hidden>See all <span aria-hidden="true">›</span></button>
+            <button id="btn-scores-all" class="link-btn hs-more" hidden><span data-i18n="scores.all">See all</span> <span aria-hidden="true">›</span></button>
             <p id="home-alltime" class="hs-all"></p>
           </section>
         </div>
@@ -144,6 +177,7 @@
                 aria-controls="home-drawer"
                 aria-label="Your snowman: name, scarf, how you play"
                 title="Your snowman"
+                data-i18n-attr="aria-label:home.meAria title:home.me"
               >
                 <svg viewBox="0 0 40 46" aria-hidden="true">
                   <circle cx="20" cy="33" r="12" fill="#fff" />
@@ -156,20 +190,20 @@
                 </svg>
               </button>
             </span>
-            <span class="bar-by">by <a href="https://greweb.me" target="_blank" rel="noopener">@greweb</a></span>
+            <span class="bar-by" data-i18n-html="home.by">by <a href="https://greweb.me" target="_blank" rel="noopener">@greweb</a></span>
           </div>
           <span class="bar-sep" aria-hidden="true"></span>
           <!-- two rows: the periods and the village's name; the scores and the countdown -->
           <div class="bar-village">
             <!-- one button per period (local/period.js), made by app/online-ui.js -->
-            <div id="period" class="seg seg-period" role="radiogroup" aria-label="A new village every"></div>
+            <div id="period" class="seg seg-period" role="radiogroup" aria-label="A new village every" data-i18n-attr="aria-label:period.aria"></div>
             <b class="js-village">…</b>
             <button id="btn-scores" class="scores-btn" aria-expanded="false" aria-controls="home-drawer">
-              <span data-icon="pencil" data-size="14"></span><span>Customize</span><span class="chev" aria-hidden="true">▴</span>
+              <span data-icon="pencil" data-size="14"></span><span data-i18n="home.customize">Customize</span><span class="chev" aria-hidden="true">▴</span>
             </button>
-            <span>new village in <b class="js-countdown num">–</b></span>
+            <span><span data-i18n="home.newVillageIn">new village in</span> <b class="js-countdown num">–</b></span>
           </div>
-          <button id="btn-play" class="play-btn"><span data-icon="play" data-size="22"></span><span>Play</span></button>
+          <button id="btn-play" class="play-btn"><span data-icon="play" data-size="22"></span><span data-i18n="home.play">Play</span></button>
         </div>
       </div>
     </section>
@@ -178,45 +212,52 @@
     <section id="screen-help" class="screen" hidden>
       <div class="howto">
         <div class="howto-head">
-          <button class="icon-btn" data-back aria-label="Back"><span data-icon="back"></span></button>
-          <h2>How to play</h2>
+          <button class="icon-btn" data-back aria-label="Back" data-i18n-attr="aria-label:back"><span data-icon="back"></span></button>
+          <h2 data-i18n="help.title">How to play</h2>
         </div>
-        <p class="howto-more howto-intro">
+        <p class="howto-more howto-intro" data-i18n="help.intro">
           Every day (Daily) or every hour (Hourly), a new village, the same for everybody: each has its own scores. Your runs are kept on this device, and the
           echo of your best one runs beside you.
         </p>
         <div class="rules">
           <div class="rule">
             <span class="rule-ico grow" data-icon="grow" data-size="22"></span>
-            <h3>Grow</h3>
-            <p>Snowballs, sled runs, fir trees and the plow’s wave make you bigger.</p>
+            <h3 data-i18n="help.grow">Grow</h3>
+            <p data-i18n="help.growText">Snowballs, sled runs, fir trees and the plow’s wave make you bigger.</p>
           </div>
           <div class="rule">
             <span class="rule-ico melt" data-icon="flame" data-size="22"></span>
-            <h3>Don’t melt</h3>
-            <p>Fire, sun, salt, rivers and lava melt you. Go as far as you can before you do.</p>
+            <h3 data-i18n="help.melt">Don’t melt</h3>
+            <p data-i18n="help.meltText">Fire, sun, salt, rivers and lava melt you. Go as far as you can before you do.</p>
           </div>
           <div class="rule">
             <span class="rule-ico squash" data-icon="car" data-size="22"></span>
-            <h3>Don’t get squashed</h3>
-            <p>Cars, trains and the plow’s blade. The bigger you are, the easier you get hit, and a car rarely leaves you standing.</p>
+            <h3 data-i18n="help.squash">Don’t get squashed</h3>
+            <p data-i18n="help.squashText">
+              Cars, trains and the plow’s blade. The bigger you are, the easier you get hit, and a car rarely leaves you standing.
+            </p>
           </div>
         </div>
         <div class="ctl ctl-keys">
           <div class="kg">
             <div class="arrows"><kbd class="kc up">↑</kbd><kbd class="kc">←</kbd><kbd class="kc">↓</kbd><kbd class="kc">→</kbd></div>
-            <span>Move</span>
+            <span data-i18n="ctl.move">Move</span>
           </div>
-          <div class="kg"><kbd class="kc wide">Space</kbd><span>Jump</span></div>
-          <div class="kg"><kbd class="kc">C</kbd><span>Roll</span></div>
+          <div class="kg"><kbd class="kc wide" data-i18n="key.space">Space</kbd><span data-i18n="ctl.jump">Jump</span></div>
+          <div class="kg"><kbd class="kc">C</kbd><span data-i18n="ctl.roll">Roll</span></div>
           <div class="kg">
             <div class="row"><kbd class="kc">V</kbd><kbd class="kc">B</kbd><kbd class="kc">N</kbd></div>
-            <span>Items</span>
+            <span data-i18n="ctl.items">Items</span>
           </div>
-          <div class="kg"><kbd class="kc">Esc</kbd><span>Pause</span></div>
+          <div class="kg"><kbd class="kc">Esc</kbd><span data-i18n="ctl.pause">Pause</span></div>
         </div>
         <!-- the gamepad (keys and gamepad share the same screens: hidden on touch devices) -->
-        <p class="ctl ctl-keys ctl-pad-fig" role="img" aria-label="Gamepad: left stick to move, A jump, B or X roll, LB, Y, RB items, Start pause">
+        <p
+          class="ctl ctl-keys ctl-pad-fig"
+          role="img"
+          aria-label="Gamepad: left stick to move, A jump, B or X roll, LB, Y, RB items, Start pause"
+          data-i18n-attr="aria-label:pad.aria"
+        >
           <svg viewBox="0 0 540 200" aria-hidden="true">
             <path
               d="M152 62 Q152 42 178 42 L342 42 Q368 42 368 62 L392 150 Q400 186 368 189 Q345 191 330 162 L318 142 L202 142 L190 162 Q175 191 152 189 Q120 186 128 150 Z"
@@ -240,54 +281,59 @@
             <circle cx="322" cy="108" r="10" fill="#2fa35a" />
             <text class="pad-k" x="322" y="108">A</text>
             <path class="pad-line" d="M176 84 H112" />
-            <text x="106" y="88" text-anchor="end">Move</text>
+            <text x="106" y="88" text-anchor="end" data-i18n="ctl.move">Move</text>
             <path class="pad-line" d="M272 68 V12" />
-            <text x="278" y="16">Pause (Start)</text>
+            <text x="278" y="16" data-i18n="pad.pause">Pause (Start)</text>
             <path class="pad-line" d="M332 58 L372 40 H412" />
             <path class="pad-line" d="M354 33 H412" />
-            <text x="418" y="40">Items: LB · Y · RB</text>
+            <text x="418" y="40" data-i18n="pad.items">Items: LB · Y · RB</text>
             <path class="pad-line" d="M354 86 H412" />
-            <text x="418" y="90">Roll: B or X</text>
+            <text x="418" y="90" data-i18n="pad.roll">Roll: B or X</text>
             <path class="pad-line" d="M332 112 L372 132 H412" />
-            <text x="418" y="136">Jump: A</text>
+            <text x="418" y="136" data-i18n="pad.jump">Jump: A</text>
           </svg>
         </p>
         <div class="ctl ctl-touch">
-          <p class="touch-steer"><span data-icon="slide" data-size="22"></span><b>Swipe or drag to steer</b></p>
+          <p class="touch-steer"><span data-icon="slide" data-size="22"></span><b data-i18n="touch.steer">Swipe or drag to steer</b></p>
           <div class="touch-btns">
-            <span class="tb jump"><span data-icon="jump" data-size="20"></span>Jump</span>
-            <span class="tb roll"><span data-icon="dash" data-size="20"></span>Roll</span>
-            <p>Bottom right. Rolling costs snow and recharges in 30 s.</p>
+            <span class="tb jump"><span data-icon="jump" data-size="20"></span><span data-i18n="ctl.jump">Jump</span></span>
+            <span class="tb roll"><span data-icon="dash" data-size="20"></span><span data-i18n="ctl.roll">Roll</span></span>
+            <p data-i18n="touch.where">Bottom right. Rolling costs snow and recharges in 30 s.</p>
           </div>
         </div>
         <div class="howto-foot">
-          <button id="btn-legend" class="ghost-pill">Everything you can meet in the village <span aria-hidden="true">›</span></button>
+          <button id="btn-legend" class="ghost-pill">
+            <span data-i18n="help.legend">Everything you can meet in the village</span> <span aria-hidden="true">›</span>
+          </button>
           <span class="howto-links"
-            ><button id="btn-credits" class="linkish">Credits</button> · <button id="btn-privacy" class="linkish">Privacy</button> ·
-            <a href="https://github.com/gre/bonhomme" target="_blank" rel="noopener">Source (GPL-3.0)</a></span
+            ><button id="btn-credits" class="linkish" data-i18n="credits.title">Credits</button> ·
+            <button id="btn-privacy" class="linkish" data-i18n="privacy.title">Privacy</button> ·
+            <a href="https://github.com/gre/bonhomme" target="_blank" rel="noopener" data-i18n="help.source">Source (GPL-3.0)</a></span
           >
         </div>
-        <p class="edition-note">Christmas Experiments 2026 edition: alpha demo, Dec 12th 2026, local version, in active development.</p>
+        <p class="edition-note" data-i18n="help.edition">
+          Christmas Experiments 2026 edition: alpha demo, Dec 12th 2026, local version, in active development.
+        </p>
       </div>
     </section>
 
     <section id="screen-legend" class="screen" hidden>
       <div class="card wide objets dark">
         <div class="card-head">
-          <button class="btn ghost back-btn" data-back aria-label="Back"><span data-icon="back"></span></button>
-          <h2>In the village</h2>
+          <button class="btn ghost back-btn" data-back aria-label="Back" data-i18n-attr="aria-label:back"><span data-icon="back"></span></button>
+          <h2 data-i18n="legend.title">In the village</h2>
         </div>
         <div class="ob-cols">
           <div>
-            <h3 class="ob-h">To pick up</h3>
+            <h3 class="ob-h" data-i18n="legend.pick">To pick up</h3>
             <ul id="ob-pick" class="ob-list"></ul>
           </div>
           <div>
-            <h3 class="ob-h">On the way</h3>
+            <h3 class="ob-h" data-i18n="legend.road">On the way</h3>
             <ul id="ob-road" class="ob-list"></ul>
           </div>
           <div>
-            <h3 class="ob-h">At the merchant</h3>
+            <h3 class="ob-h" data-i18n="legend.shop">At the merchant</h3>
             <ul id="ob-shop" class="ob-list"></ul>
           </div>
         </div>
@@ -299,8 +345,8 @@
     <section id="screen-scores" class="screen" hidden>
       <div class="card dark">
         <div class="card-head">
-          <button class="btn ghost back-btn" data-back aria-label="Back"><span data-icon="back"></span></button>
-          <h2>Scores</h2>
+          <button class="btn ghost back-btn" data-back aria-label="Back" data-i18n-attr="aria-label:back"><span data-icon="back"></span></button>
+          <h2 data-i18n="scores.title">Scores</h2>
           <small id="all-scores-sub" class="card-sub"></small>
         </div>
         <ol id="all-scores" class="hs-list all-scores"></ol>
@@ -310,21 +356,23 @@
     <section id="screen-credits" class="screen" hidden>
       <div class="card dark">
         <div class="card-head">
-          <button class="btn ghost back-btn" data-back aria-label="Back"><span data-icon="back"></span></button>
-          <h2>Credits</h2>
+          <button class="btn ghost back-btn" data-back aria-label="Back" data-i18n-attr="aria-label:back"><span data-icon="back"></span></button>
+          <h2 data-i18n="credits.title">Credits</h2>
         </div>
         <div class="credits">
-          <p>
+          <p data-i18n-html="credits.by">
             <b>Bonhomme</b> by <a href="https://greweb.me" target="_blank" rel="noopener">@greweb</a>. First made for Ludum Dare 31 (December 2014), reborn for
             the Christmas Experiments 2026.
           </p>
-          <p>
+          <p data-i18n-html="credits.music">
             Music: <a href="https://opengameart.org/content/snow-city-theme" target="_blank" rel="noopener">“Snow City Theme”</a> by Tarush Singhal and
             <a href="https://opengameart.org/content/icy-heights" target="_blank" rel="noopener">“Icy Heights”</a> by Écrivain, both CC0, from OpenGameArt.
           </p>
-          <p>Font: Luckiest Guy by Astigmatic (Apache License 2.0).</p>
-          <p>3D: <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT).</p>
-          <p>Code and pictures: GPL-3.0-or-later. <a href="https://github.com/gre/bonhomme" target="_blank" rel="noopener">github.com/gre/bonhomme</a></p>
+          <p data-i18n="credits.font">Font: Luckiest Guy by Astigmatic (Apache License 2.0).</p>
+          <p data-i18n-html="credits.3d">3D: <a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> (MIT).</p>
+          <p data-i18n-html="credits.license">
+            Code and pictures: GPL-3.0-or-later. <a href="https://github.com/gre/bonhomme" target="_blank" rel="noopener">github.com/gre/bonhomme</a>
+          </p>
         </div>
       </div>
     </section>
@@ -333,16 +381,16 @@
     <section id="screen-privacy" class="screen" hidden>
       <div class="card dark">
         <div class="card-head">
-          <button class="btn ghost back-btn" data-back aria-label="Back"><span data-icon="back"></span></button>
-          <h2>Privacy</h2>
+          <button class="btn ghost back-btn" data-back aria-label="Back" data-i18n-attr="aria-label:back"><span data-icon="back"></span></button>
+          <h2 data-i18n="privacy.title">Privacy</h2>
         </div>
         <div class="credits">
-          <p>No cookies, no ads, no analytics.</p>
-          <p>
+          <p data-i18n="privacy.none">No cookies, no ads, no analytics.</p>
+          <p data-i18n-html="privacy.online">
             Playing <b>Online</b> or in a <b>Private</b> room, your nickname and scores are shown to everyone for the day or the hour (don't use your real
             name), then deleted 48 hours later. <b>Offline</b>, everything stays on this device.
           </p>
-          <p>Questions or erasure: greweb at protonmail.com</p>
+          <p data-i18n="privacy.contact">Questions or erasure: greweb at protonmail.com</p>
         </div>
       </div>
     </section>
@@ -350,9 +398,9 @@
     <!-- pause -->
     <section id="screen-pause" class="screen" hidden>
       <div class="card narrow dark">
-        <h2 class="center">Pause</h2>
-        <button id="btn-resume" class="btn big primary"><span data-icon="play"></span><span>Resume</span></button>
-        <button id="btn-quit" class="btn">Stop this run</button>
+        <h2 class="center" data-i18n="ctl.pause">Pause</h2>
+        <button id="btn-resume" class="btn big primary"><span data-icon="play"></span><span data-i18n="pause.resume">Resume</span></button>
+        <button id="btn-quit" class="btn" data-i18n="pause.quit">Stop this run</button>
         <p id="pause-quality" class="pause-note" hidden></p>
       </div>
     </section>
@@ -361,7 +409,7 @@
     <section id="screen-dead" class="screen" hidden>
       <div class="card narrow dead dark">
         <div class="dead-head">
-          <div id="dead-title" class="dead-title">Melted!</div>
+          <div id="dead-title" class="dead-title" data-i18n="end.melted">Melted!</div>
           <div class="dead-score"><span id="dead-dist">0</span><small> m</small></div>
         </div>
         <div id="dead-badges" class="badges"></div>
@@ -380,11 +428,12 @@
               spellcheck="false"
               placeholder="NICKNAME"
               aria-label="Your nickname (1 to 12 letters, digits, spaces)"
+              data-i18n-attr="placeholder:name.placeholder aria-label:name.aria"
             />
-            <button class="btn small primary" type="submit">Save</button>
-            <button class="btn small" type="button" data-cancel>Later</button>
+            <button class="btn small primary" type="submit" data-i18n="name.save">Save</button>
+            <button class="btn small" type="button" data-cancel data-i18n="name.later">Later</button>
           </div>
-          <small id="dead-name-help" class="name-help">1 to 12 letters, digits or spaces. Shown to everyone: not your real name.</small>
+          <small id="dead-name-help" class="name-help" data-i18n="name.help">1 to 12 letters, digits or spaces. Shown to everyone: not your real name.</small>
         </form>
         <div id="dead-board" class="day-board">
           <div class="db-head"><span id="dead-board-title">Local daily score</span><b id="dead-rank"></b></div>
@@ -392,8 +441,8 @@
         </div>
         <div id="dead-info" class="dead-info"></div>
         <div class="dead-actions">
-          <button id="btn-again" class="btn big primary"><span data-icon="again"></span><span>Play again</span></button>
-          <button id="btn-menu" class="btn">Menu</button>
+          <button id="btn-again" class="btn big primary"><span data-icon="again"></span><span data-i18n="end.again">Play again</span></button>
+          <button id="btn-menu" class="btn" data-i18n="end.menu">Menu</button>
         </div>
       </div>
     </section>
@@ -402,7 +451,7 @@
     <section id="no-webgl" class="screen" hidden>
       <div class="card narrow">
         <h2>Bonhomme</h2>
-        <p class="sub">
+        <p class="sub" data-i18n="noWebgl">
           This game needs WebGL 2, which this browser or device does not offer. Try a recent Chrome, Firefox or Safari, with hardware acceleration on.
         </p>
       </div>

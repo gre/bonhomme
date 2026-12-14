@@ -14,6 +14,7 @@ import { app, ctx, inRunMode } from './state.js';
 import { fmt, clockText } from './dom.js';
 import { periodOf, periodWords } from '../local/period.js';
 import { publicShown } from './online-ui.js';
+import { t } from '../i18n/i18n.js';
 
 const ECHO_COLOR = '#7fb2ff';
 const BEST_TINT = '#ffc24d'; // the period's best run: a golden ghost, apart from my blue one
@@ -30,12 +31,12 @@ export { lerpAngle };
 export function echoes() {
   if (!app.showEcho || !inRunMode()) return [];
   const out = [];
-  const mine = ghost(app.echo, 'echo', 'My best', ECHO_COLOR);
+  const mine = ghost(app.echo, 'echo', t('world.myBest'), ECHO_COLOR);
   if (mine) out.push(mine);
   // online: the period's best run (everyone's), replayed by the server, when it beats mine (offline, or
   // mine on top: my echo alone). Golden, under the player's name.
   const pub = ctx.backend.publicEcho(app.run?.key);
-  const best = pub && ghost(pub, 'echo-public', `${pub.name} (best)`, BEST_TINT, BEST_TINT);
+  const best = pub && ghost(pub, 'echo-public', t('world.theirBest', { name: pub.name }), BEST_TINT, BEST_TINT);
   if (best) out.push(best);
   return out;
 }
@@ -86,13 +87,13 @@ function refresh() {
   const w = periodWords(periodOf(key));
   let board;
   if (top) {
-    const rows = top.slice(0, 5).map((t, i) => ({ name: t.name, score: t.score, rank: i + 1, me: t.me, color: t.me ? '#ff7b00' : '#7fb2ff' }));
-    board = { rows, flags: [], title: [w.label, 'ranking'], when: w.this };
+    const rows = top.slice(0, 5).map((e, i) => ({ name: e.name, score: e.score, rank: i + 1, me: e.me, color: e.me ? '#ff7b00' : '#7fb2ff' }));
+    board = { rows, flags: [], title: [w.board1, w.board2], when: w.this };
   } else {
     const runs = ctx.backend.hourRuns(key);
     const best = runs[0];
     const rows = runs.slice(0, 5).map((r, i) => ({ name: clockText(r.at), score: r.score, rank: i + 1, me: r === best, color: '#ff7b00' }));
-    board = { rows, flags: [], title: [`Local ${w.label.toLowerCase()}`, 'score'], when: w.this };
+    board = { rows, flags: [], title: [w.local1, w.local2], when: w.this };
   }
   cache = { key, rev, top: want, carrots, board };
   return cache;
@@ -105,5 +106,5 @@ export const worldBoard = () => refresh().board;
 export function worldLines() {
   const key = shownKey();
   const best = app.mode === 'menu' ? ctx.backend.hourBest(key) : app.bestAtStart;
-  return best >= 5 ? [{ y: -best * 10, label: `Best ${periodWords(periodOf(key)).of} ${fmt(best)} m`, color: '#ff7b00' }] : [];
+  return best >= 5 ? [{ y: -best * 10, label: t('world.bestLine', { of: periodWords(periodOf(key)).of, dist: fmt(best) }), color: '#ff7b00' }] : [];
 }

@@ -10,6 +10,8 @@
 // The crowd's placards at the start (retour 33): which names, what they say, and how a name fits in its
 // box. Pure (no DOM, no three.js) so that tests/pancartes.mjs checks the very same layout code.
 
+import { t } from '../i18n/i18n.js';
+
 /** The placards change at most once per window of 5 minutes, and only when a new run starts. */
 export const FAN_WINDOW = 5 * 60 * 1000;
 /** A cheer is kept only if its text is at least this big (× the box height); else a shorter one. */
@@ -45,12 +47,14 @@ export function pickFans(names, key) {
  *  `name` is a list of variants, from the fullest cheer to the bare name (layoutName picks one). */
 export function crowdSigns(names, W) {
   const N = names.slice(0, 4).map((n) => String(n).toLocaleUpperCase('en'));
-  if (!N.length) return [{ kind: 'bonhommes', x: W + 180, z: 330, txt: { name: 'GO GO!' } }];
+  if (!N.length) return [{ kind: 'bonhommes', x: W + 180, z: 330, txt: { name: t('placard.goGo') } }];
+  // the words in the page's language (i18n placard.*); '|': where a two-line variant breaks
+  const say = (k, name) => t(k, { name }).replace('|', '\n');
   const spots = [
-    (n) => ({ kind: 'bonhommes', x: W + 180, z: 330, txt: { name: ['GO ' + n + '!', 'GO\n' + n + '!', n + '!', n] } }),
-    (n) => ({ kind: 'banderole', x: -175, z: 300, txt: { top: 'Fan club', name: [n + ' CHAMPION', n + '\nCHAMPION', n] } }),
-    (n) => ({ kind: 'ampoules', x: W + 186, z: 470, txt: { top: '★ ★ ★', name: [n], sub: 'Faster!' } }),
-    (n) => ({ kind: 'bonhommes', x: -180, z: 470, txt: { name: ['COME ON ' + n + '!', 'COME ON\n' + n + '!', n + '!', n] } }),
+    (n) => ({ kind: 'bonhommes', x: W + 180, z: 330, txt: { name: [say('placard.goName', n), say('placard.goName2', n), say('placard.name', n), n] } }),
+    (n) => ({ kind: 'banderole', x: -175, z: 300, txt: { top: t('placard.fanClubTop'), name: [say('placard.champion', n), say('placard.champion2', n), n] } }),
+    (n) => ({ kind: 'ampoules', x: W + 186, z: 470, txt: { top: '★ ★ ★', name: [n], sub: t('placard.faster') } }),
+    (n) => ({ kind: 'bonhommes', x: -180, z: 470, txt: { name: [say('placard.comeOn', n), say('placard.comeOn2', n), say('placard.name', n), n] } }),
   ];
   return N.map((n, k) => spots[k](n));
 }

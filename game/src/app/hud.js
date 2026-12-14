@@ -16,6 +16,7 @@ import { icon } from '../ui/icons.js';
 import { app, ctx, inRunMode } from './state.js';
 import { $, fmt, sizeOf } from './dom.js';
 import { periodWords } from '../local/period.js';
+import { t } from '../i18n/i18n.js';
 
 export const touchUI = () => app.lastInputKind === 'touch' || matchMedia('(pointer: coarse)').matches;
 
@@ -44,7 +45,7 @@ export function updateHud() {
   const size = sizeOf(p.life);
   const best = app.bestAtStart;
   const w = periodWords(app.run?.village?.period);
-  const rank = best >= 10 ? (score > best ? `Best ${w.of}!` : `${w.Unit} best ${fmt(best)} m`) : '';
+  const rank = best >= 10 ? (score > best ? t('hud.best', { of: w.of }) : w.unitBest(fmt(best))) : '';
   const key = `${score}|${size}|${rank}`;
   if (key === hudCache) return;
   hudCache = key;
@@ -76,11 +77,11 @@ function renderRoll() {
   btn.style.setProperty('--cd', frac.toFixed(3));
   btn.querySelector('.cd-s').textContent = secs;
   el.style.setProperty('--cd', frac.toFixed(3));
-  el.querySelector('b').textContent = `${secs} s`;
+  el.querySelector('b').textContent = t('hud.secs', { n: secs });
 }
 
 // ── golden snowflakes, golden carrots, the power-up and its time left ──
-const POWER = { scarf: ['scarf', 'Fireproof'], magnet: ['magnet', 'Snow magnet'], cocoa: ['cup', 'Turbo'] }; // what it does, not its name
+const POWER = { scarf: 'scarf', magnet: 'magnet', cocoa: 'cup' }; // its icon; its label (i18n power.<kind>) says what it does, not its name
 export function renderLoot() {
   renderRoll();
   const sim = app.sim;
@@ -101,8 +102,8 @@ export function renderLoot() {
   if (!kind) return;
   if (el.dataset.kind !== kind) {
     el.dataset.kind = kind;
-    el.querySelector('.ic').innerHTML = icon(POWER[kind][0], { size: 18 });
-    el.querySelector('b').textContent = POWER[kind][1];
+    el.querySelector('.ic').innerHTML = icon(POWER[kind], { size: 18 });
+    el.querySelector('b').textContent = t(`power.${kind}`);
   }
   el.querySelector('i').style.width = `${Math.round((p[kind] / powerTicks(kind, sim.rules)) * 100)}%`;
 }
@@ -110,30 +111,30 @@ export function renderLoot() {
 // ── controls help at the start of a run (until 100 m), in the side margin, for the input in use ──
 const HELP_ROWS = {
   touch: [
-    ['<b class="ctl-wide">Swipe</b>', 'Move'],
-    [icon('jump', { size: 18 }), 'Jump'],
-    [icon('dash', { size: 18 }), 'Roll'],
+    [`<b class="ctl-wide">${t('hud.swipe')}</b>`, 'ctl.move'],
+    [icon('jump', { size: 18 }), 'ctl.jump'],
+    [icon('dash', { size: 18 }), 'ctl.roll'],
   ],
   keys: [
-    ['<kbd>↑</kbd><kbd>←</kbd><kbd>→</kbd>', 'Move'],
-    ['<kbd class="ctl-wide">Space</kbd>', 'Jump'],
-    ['<kbd>C</kbd>', 'Roll'],
-    ['<kbd>V</kbd><kbd>B</kbd><kbd>N</kbd>', 'Items'],
-    ['<kbd class="ctl-wide">Esc</kbd>', 'Pause'],
+    ['<kbd>↑</kbd><kbd>←</kbd><kbd>→</kbd>', 'ctl.move'],
+    [`<kbd class="ctl-wide">${t('key.space')}</kbd>`, 'ctl.jump'],
+    ['<kbd>C</kbd>', 'ctl.roll'],
+    ['<kbd>V</kbd><kbd>B</kbd><kbd>N</kbd>', 'ctl.items'],
+    ['<kbd class="ctl-wide">Esc</kbd>', 'ctl.pause'],
   ],
   mouse: [
-    ['<b class="ctl-wide">Click + drag</b>', 'Move'],
-    ['<kbd class="ctl-wide">Space</kbd>', 'Jump'],
-    ['<kbd>C</kbd>', 'Roll'],
-    ['<kbd>V</kbd><kbd>B</kbd><kbd>N</kbd>', 'Items'],
-    ['<kbd class="ctl-wide">Esc</kbd>', 'Pause'],
+    [`<b class="ctl-wide">${t('hud.clickDrag')}</b>`, 'ctl.move'],
+    [`<kbd class="ctl-wide">${t('key.space')}</kbd>`, 'ctl.jump'],
+    ['<kbd>C</kbd>', 'ctl.roll'],
+    ['<kbd>V</kbd><kbd>B</kbd><kbd>N</kbd>', 'ctl.items'],
+    ['<kbd class="ctl-wide">Esc</kbd>', 'ctl.pause'],
   ],
   pad: [
-    ['<kbd class="ctl-pad">L</kbd>', 'Move'],
-    ['<kbd class="ctl-pad ctl-a">A</kbd>', 'Jump'],
-    ['<kbd class="ctl-pad ctl-b">B</kbd>', 'Roll'],
-    ['<kbd class="ctl-wide">LB</kbd><kbd class="ctl-pad">Y</kbd><kbd class="ctl-wide">RB</kbd>', 'Items'],
-    ['<kbd class="ctl-wide">Start</kbd>', 'Pause'],
+    ['<kbd class="ctl-pad">L</kbd>', 'ctl.move'],
+    ['<kbd class="ctl-pad ctl-a">A</kbd>', 'ctl.jump'],
+    ['<kbd class="ctl-pad ctl-b">B</kbd>', 'ctl.roll'],
+    ['<kbd class="ctl-wide">LB</kbd><kbd class="ctl-pad">Y</kbd><kbd class="ctl-wide">RB</kbd>', 'ctl.items'],
+    ['<kbd class="ctl-wide">Start</kbd>', 'ctl.pause'],
   ],
 };
 export function showHint() {
@@ -141,8 +142,8 @@ export function showHint() {
   const k = HELP_ROWS[app.lastInputKind] ? app.lastInputKind : 'keys';
   h.dataset.kind = k;
   h.innerHTML =
-    HELP_ROWS[k].map(([key, label]) => `<div class="ctl-row"><span class="ctl-k">${key}</span><span class="ctl-t">${label}</span></div>`).join('') +
-    '<div class="ctl-note">Rolling costs snow and recharges in 30 s</div>';
+    HELP_ROWS[k].map(([key, label]) => `<div class="ctl-row"><span class="ctl-k">${key}</span><span class="ctl-t">${t(label)}</span></div>`).join('') +
+    `<div class="ctl-note">${t('hud.rollNote')}</div>`;
   h.style.opacity = '';
   h.hidden = false;
   placeHint();
