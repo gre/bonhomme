@@ -97,7 +97,7 @@ export default {
     const m = hourRoute(url.pathname);
     if (m) {
       const { key, echo } = m;
-      if (!knownKey(key, now)) return json({ error: 'key' }, origin, { status: 404 });
+      if (!knownKey(key, now) || m.echoes) return json({ error: 'key' }, origin, { status: 404 }); // (echoes: a host that keeps several ghosts)
       const hour = () => stub(env.Hour, key);
       if (echo) return cached(request, ctx, 30, async () => (await hour()).echo());
       return cached(request, ctx, boardMaxAge(key, now), async () => (await hour()).snapshot());

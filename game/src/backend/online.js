@@ -119,6 +119,7 @@ export function createOnlineBackend(host, { code = null, period = null, name = n
     board: null, // { key, rules, rev, top, carrots } of /api/hour/<key>
     boardAt: 0,
     echo: null, // { key, score, every, track, name } of /api/hour/<key>/echo
+    echoes: null, // { key, rev, list: [{ id, score, every, track, name, skin }] } of /api/hour/<key>/echoes (a server that keeps several)
     liveCarrots: [], // [{ key, u, x, y, score, name, at }]
     verdicts: new Map(), // runId → { ok, status, score, rank, hourBest, why, lag }
     trace: { opens: 0, errors: [], ends: [], offline: null }, // what explains a verdict (tests): sockets opened, the last 'x', the ends sent, the last run not sent
@@ -346,6 +347,7 @@ export function createOnlineBackend(host, { code = null, period = null, name = n
         );
         st.rev++;
         if ((b.top[0]?.score || 0) !== best || st.echo?.key !== key) loadEcho(key, b.top[0]?.score || 0);
+        if (b.echoes > 1 && (st.echoes?.key !== key || st.echoes.rev !== b.rev)) loadEchoes(key, b.rev);
         changed('board');
       }
     })().finally(() => {
@@ -367,6 +369,16 @@ export function createOnlineBackend(host, { code = null, period = null, name = n
     // older than the ranking (the edge cache answers its copy for a second after a record) or failed: asked
     // again a little later, else the best run's ghost would wait for the next record
     if ((echo.score || 0) < best && tries > 1) setTimeout(() => st.echo === echo && loadEcho(key, best, tries - 1), 2000);
+  }
+
+  /** The ghosts of a server that keeps several (its ranking says so: `echoes`), read again when the ranking changes. */
+  async function loadEchoes(key, rev) {
+    const was = st.echoes?.key === key ? st.echoes.list : [];
+    st.echoes = { key, rev, list: was };
+    const e = await getJSON(`${http}/api/hour/${key}/echoes?v=${rev}`);
+    if (st.echoes?.key !== key || st.echoes.rev !== rev || !Array.isArray(e)) return;
+    // a ghost whose run did not change keeps its object (world-view.js keeps its heading on it)
+    st.echoes.list = e.filter((g) => Array.isArray(g?.track)).map((g) => was.find((o) => o.id === g.id && o.score === g.score) || g);
   }
 
   // The podium of the period before (yesterday, the hour before): read once, it no longer changes once its
@@ -587,6 +599,14 @@ export function createOnlineBackend(host, { code = null, period = null, name = n
       if (!e?.track || e.key !== key) return null;
       if (e.score <= local.hourBest(key)) return null; // mine is better: my echo shows the way
       return e;
+    },
+
+    /** The other players' best runs of the period, best first, from a server that keeps several ghosts ([]
+     *  from the others): `best` on the period's best run. Mine is not among them (my echo is). */
+    publicEchoes(key) {
+      const e = st.echoes;
+      if (!e || e.key !== key || st.kind !== 'online') return [];
+      return e.list.filter((g) => g.id !== st.id).map((g) => ((g.best = g === e.list[0]), g));
     },
 
     carrots(key) {

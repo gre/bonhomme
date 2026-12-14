@@ -82,6 +82,7 @@ export function createLocalBackend({ period: asked = null } = {}) {
     setEnabled: () => false,
     status: () => 'off',
     publicEcho: () => null,
+    publicEchoes: () => [],
     board: () => null,
     prevBoard: () => null,
     room: () => ({ name: null, code: null, players: 0 }),

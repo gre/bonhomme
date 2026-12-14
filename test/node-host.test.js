@@ -86,3 +86,61 @@ test('periods over for 48 h: their files are deleted when the host starts', asyn
   await host.close();
   assert.deepEqual(readdirSync(dir), ['notes.txt']);
 });
+
+test('ghosts: a host that keeps several gives the best run of each of its top players', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bonhomme-host-'));
+  const host = createHost({ open: await nodeSqlite(), dir, ghosts: 2 });
+  try {
+    const v = villageAt(Date.now(), 'daily');
+    const get = async (path) => JSON.parse((await host.api('GET', new URL(`http://x${path}`))).body);
+    const { room } = await get(`/api/join?key=${v.key}`);
+    const scores = {};
+    // three players, runs of different lengths (so of different scores); the shortest falls out of the two kept
+    for (const [player, ticks] of [
+      ['a', 180],
+      ['b', 150],
+      ['c', 120],
+    ]) {
+      const ws = fakeSocket();
+      host.connect(ws, room, new URLSearchParams({ skin: 'classique', rules: String(RULES) }), { player, name: `P ${player}` });
+      await ws.next('w');
+      const startTick = Math.floor((Date.now() - v.epoch) / TICK_MS) - 110;
+      const sim = new Sim(v.seed, { startTick });
+      const bot = newBot(3);
+      const inputs = [];
+      while (sim.tick < ticks && !sim.p.dead) {
+        const d = botInput(sim, bot);
+        inputs.push(d);
+        sim.step(d);
+      }
+      ws.say(['s', `run-${player}`, startTick]);
+      ws.say(['e', `run-${player}`, sim.score, Math.round(sim.p.x), Math.round(sim.p.y), sim.tick, encodeRle(inputs)]);
+      assert.equal((await ws.next('v'))[2], true);
+      scores[player] = sim.score;
+    }
+    assert.ok(scores.a > scores.b && scores.b > scores.c, `three different scores: ${JSON.stringify(scores)}`);
+    assert.equal((await get(`/api/hour/${v.key}`)).echoes, 2);
+    const ghosts = await get(`/api/hour/${v.key}/echoes`);
+    assert.deepEqual(
+      ghosts.map((g) => [g.name, g.score, g.track.length > 0]),
+      [
+        ['P A', scores.a, true],
+        ['P B', scores.b, true],
+      ],
+    );
+  } finally {
+    await host.close();
+  }
+});
+
+test('ghosts: a host that keeps the one echo has no /echoes and does not announce any', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bonhomme-host-'));
+  const host = createHost({ open: await nodeSqlite(), dir });
+  try {
+    const v = villageAt(Date.now(), 'daily');
+    assert.equal((await host.api('GET', new URL(`http://x/api/hour/${v.key}/echoes`))).status, 404);
+    assert.equal('echoes' in JSON.parse((await host.api('GET', new URL(`http://x/api/hour/${v.key}`))).body), false);
+  } finally {
+    await host.close();
+  }
+});

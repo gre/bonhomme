@@ -25,10 +25,10 @@ export function knownKey(key, now) {
 export const boardMaxAge = (key, now) => (now > villageOf(key).end + FINAL_MS ? 600 : 5);
 /** A period one can join now: the current one, or one just before or after (local/period.js joinable). */
 export const joinableKey = (key, now) => knownKey(key, now) && joinable(key, now);
-/** /api/hour/<key>[/echo] → { key, echo } or null. */
+/** /api/hour/<key>[/echo | /echoes] → { key, echo, echoes } or null. */
 export function hourRoute(pathname) {
-  const m = /^\/api\/hour\/(\d{8}|\d{10})(\/echo)?$/.exec(pathname);
-  return m ? { key: m[1], echo: !!m[2] } : null;
+  const m = /^\/api\/hour\/(\d{8}|\d{10})(\/echo|\/echoes)?$/.exec(pathname);
+  return m ? { key: m[1], echo: m[2] === '/echo', echoes: m[2] === '/echoes' } : null;
 }
 
 /** Origins allowed: the game on GitHub Pages, on xmasxp.com, its previews on Netlify (preprod:

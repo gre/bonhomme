@@ -8,7 +8,7 @@
  */
 
 // The online server as a plain Node process, for this machine and the tests (the Worker's routes, the same
-// paths): node server/node/serve.js [--port 8787] [--dir <folder>] [--thread]
+// paths): node server/node/serve.js [--port 8787] [--dir <folder>] [--thread] [--ghosts <n>]
 // Then the game on http://localhost:4173/game/?online=localhost:8787. Needs Node 22.5 (node:sqlite) and the
 // `ws` package.
 import http from 'node:http';
@@ -31,6 +31,7 @@ const host = createHost({
   dir,
   allowedOrigin,
   thread: process.argv.includes('--thread'),
+  ghosts: Number(arg('ghosts', 1)),
   env: { BANNED: process.env.BANNED || '', TEST: process.env.TEST || '0', BENCH: process.env.BENCH || '0' },
 });
 

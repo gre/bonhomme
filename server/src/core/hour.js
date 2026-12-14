@@ -23,6 +23,8 @@
 //   @property {() => any} deleteAll             everything kept is dropped
 //   @property {(name: string) => any} room      a room of the period: { headcount(), bump(rev) }
 //   @property {{ BANNED?: string, TEST?: string, BENCH?: string }} env
+//   @property {number} [ghosts]                 the best runs of the period whose trace is kept, one per player
+//                                               (default 1: the echo of the best run alone)
 //   @property {(run: object, opt: object) => any} [verify]   replays a run in place of verifyRun (may be async)
 //   @property {(run: { key, player, name, runId, score, ticks, x, y, at }) => void} [onRun]   after each verified run
 import { RULES, TICK_MS, TRACK_EVERY, MAX_TICKS, W } from '../../../game/src/sim/sim.js';
@@ -72,6 +74,10 @@ CREATE TABLE IF NOT EXISTS echo (
   id INTEGER PRIMARY KEY CHECK (id = 1), run_id TEXT NOT NULL, score INTEGER NOT NULL, every INTEGER NOT NULL,
   name TEXT NOT NULL, track BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS traces (
+  player TEXT PRIMARY KEY, run_id TEXT NOT NULL, score INTEGER NOT NULL, every INTEGER NOT NULL, name TEXT NOT NULL,
+  track BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS rooms (name TEXT PRIMARY KEY, shard INTEGER, players INTEGER NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 `;
@@ -88,6 +94,10 @@ export class HourCore {
 
   now() {
     return Date.now() + this.#skew;
+  }
+
+  get #ghosts() {
+    return Math.max(1, Math.min(TOP_N, Math.floor(this.host.ghosts) || 1));
   }
 
   get key() {
@@ -337,6 +347,19 @@ export class HourCore {
         track.buffer,
       );
     }
+    // a host that shows more ghosts than the best run's: this player's best trace, among the top ones
+    if (this.#ghosts > 1 && r.track) {
+      this.#sql(
+        'INSERT INTO traces (player, run_id, score, every, name, track) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (player) DO UPDATE SET run_id = excluded.run_id, score = excluded.score, every = excluded.every, name = excluded.name, track = excluded.track',
+        player,
+        runId,
+        Math.round(score),
+        TRACK_EVERY,
+        name,
+        new Int32Array(r.track).buffer,
+      );
+      this.#sql('DELETE FROM traces WHERE player NOT IN (SELECT player FROM traces ORDER BY score DESC LIMIT ?)', this.#ghosts);
+    }
     const rev = this.#bump();
     await this.#notify(rev, fromRoom);
     try {
@@ -355,6 +378,7 @@ export class HourCore {
     if (!n) return { rev: +this.#meta('rev', 0), changed: false };
     this.#sql('UPDATE runs SET name = ? WHERE player = ?', name, player);
     this.#sql('UPDATE echo SET name = ? WHERE run_id IN (SELECT run_id FROM runs WHERE player = ?)', name, player);
+    this.#sql('UPDATE traces SET name = ? WHERE player = ?', name, player);
     const rev = this.#bump();
     await this.#notify(rev, fromRoom);
     return { rev, changed: true };
@@ -394,7 +418,8 @@ export class HourCore {
       this.#banned(),
       CARROTS_N,
     ).map((r) => ({ u: `${r.player.slice(0, 8)}:${r.run_id.slice(0, 8)}`, x: r.x, y: r.y, score: r.score, name: r.name, skin: r.skin || undefined }));
-    return { key: this.key, rules: +this.#meta('rules'), rev: +this.#meta('rev', 0), top, carrots };
+    // echoes: this server keeps that many ghosts (/api/hour/<key>/echoes); not said when it keeps the one echo
+    return { key: this.key, rules: +this.#meta('rules'), rev: +this.#meta('rev', 0), top, carrots, ...(this.#ghosts > 1 ? { echoes: this.#ghosts } : {}) };
   }
 
   async echo() {
@@ -407,6 +432,29 @@ export class HourCore {
     // skin: the look its runner wore (the ghost wears it too; older clients ignore it)
     const e = this.#sql('SELECT e.score, e.every, e.name, e.track, r.skin FROM echo e LEFT JOIN runs r ON r.run_id = e.run_id WHERE e.id = 1')[0];
     return e ? { score: e.score, every: e.every, name: e.name, track: Array.from(new Int32Array(e.track)), ...(e.skin ? { skin: e.skin } : {}) } : null;
+  }
+
+  /** The ghosts of the period: the best run of each of its top players, best first (a host with `ghosts`). */
+  async echoes() {
+    await this.#init();
+    if (!this.#reads.has('echoes')) this.#reads.set('echoes', this.#echoes());
+    return this.#reads.get('echoes');
+  }
+
+  #echoes() {
+    if (this.#ghosts <= 1) return [];
+    return this.#sql(
+      'SELECT t.player, t.score, t.every, t.name, t.track, r.skin FROM traces t LEFT JOIN runs r ON r.run_id = t.run_id WHERE t.player NOT IN (SELECT value FROM json_each(?)) ORDER BY t.score DESC LIMIT ?',
+      this.#banned(),
+      this.#ghosts,
+    ).map((e) => ({
+      id: e.player.slice(0, 8),
+      score: e.score,
+      every: e.every,
+      name: e.name,
+      track: Array.from(new Int32Array(e.track)),
+      ...(e.skin ? { skin: e.skin } : {}),
+    }));
   }
 
   /** A mismatch kept for replaying by hand. */

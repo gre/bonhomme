@@ -36,6 +36,14 @@ export function echoes() {
   if (mine) out.push(mine);
   // online: the period's best run (everyone's), replayed by the server, when it beats mine (offline, or
   // mine on top: my echo alone). Golden, under the player's name.
+  // a server that keeps several ghosts: the best run of each of the others (the period's best one golden)
+  const many = ctx.backend.publicEchoes(app.run?.key);
+  for (const g of many) {
+    const gold = g.best ? BEST_TINT : null;
+    const one = ghost(g, `echo-${g.id}`, g.best ? t('world.theirBest', { name: g.name }) : g.name, gold || ECHO_COLOR, gold, g.skin);
+    if (one) out.push(one);
+  }
+  if (many.length) return out;
   const pub = ctx.backend.publicEcho(app.run?.key);
   const best = pub && ghost(pub, 'echo-public', t('world.theirBest', { name: pub.name }), BEST_TINT, BEST_TINT, pub.skin); // what its runner wore (servers before it: bare)
   if (best) out.push(best);

@@ -23,6 +23,8 @@
 //   thread         true: runs are replayed on a thread of their own (verify-worker.js)
 //   onRun          ({ key, player, name, runId, score, ticks, x, y, at }) after each verified run (a new best of
 //                  its player in the period)
+//   ghosts         how many of the period's best runs keep their trace, one per player (default 1: the echo of
+//                  the best run). More: /api/hour/<key>/echoes gives them, and the game shows each as a ghost
 //   fixedNames     true: the embedding process names the players (connect's `who`), the game cannot rename them
 // A process with accounts of its own passes `who` to connect(): { player: its id for him (any string), name }.
 // The player's secret id and name of the query are then ignored, and onRun gets `player` back as it was given.
@@ -35,11 +37,11 @@ import { RoomCore } from '../src/core/room.js';
 import { knownKey, boardMaxAge, joinableKey, hourRoute } from '../src/core/api.js';
 import { parseRoom, CODE_RE } from '../../game/src/backend/protocol.js';
 
-const HOUR_METHODS = ['info', 'join', 'setCount', 'ticket', 'end', 'rename', 'snapshot', 'echo', 'mismatches', 'bench', 'setSkew', 'onAlarm'];
+const HOUR_METHODS = ['info', 'join', 'setCount', 'ticket', 'end', 'rename', 'snapshot', 'echo', 'echoes', 'mismatches', 'bench', 'setSkew', 'onAlarm'];
 const SWEEP_MS = 30 * 60_000;
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
 
-export function createHost({ open, dir, env = {}, allowedOrigin = () => false, thread = false, onRun = null, fixedNames = false }) {
+export function createHost({ open, dir, env = {}, allowedOrigin = () => false, thread = false, onRun = null, fixedNames = false, ghosts = 1 }) {
   fs.mkdirSync(dir, { recursive: true });
   const hours = new Map(); // key → { api, close }
   const rooms = new Map(); // name → { core, conns }
@@ -79,7 +81,9 @@ export function createHost({ open, dir, env = {}, allowedOrigin = () => false, t
     let h = hours.get(key);
     if (h) return h.api;
     const db = open(fileOf(key));
+    let shut = false;
     const close = () => {
+      shut = true;
       hours.delete(key);
       try {
         db.close();
@@ -87,11 +91,12 @@ export function createHost({ open, dir, env = {}, allowedOrigin = () => false, t
     };
     const core = new HourCore({
       key,
-      sql: db.sql,
+      sql: (q, ...args) => (shut ? [] : db.sql(q, ...args)), // (a timer of the Hour after its file is closed: nothing)
       setAlarm() {}, // the sweep below does it: a timer would not survive a restart
       deleteAll: () => (close(), remove(key)),
       room: roomApi,
       env,
+      ghosts,
       verify: thread ? verifyInThread : undefined,
       onRun: onRun && ((run) => onRun({ ...run, player: accounts.get(run.player) ?? run.player })),
     });
@@ -225,6 +230,7 @@ export function createHost({ open, dir, env = {}, allowedOrigin = () => false, t
     if (m) {
       if (!knownKey(m.key, now)) return json({ error: 'key' }, { status: 404 });
       if (m.echo) return json(await hourOf(m.key).echo(), { maxAge: 30 });
+      if (m.echoes) return ghosts > 1 ? json(await hourOf(m.key).echoes(), { maxAge: 30 }) : json({ error: 'key' }, { status: 404 });
       return json(await hourOf(m.key).snapshot(), { maxAge: boardMaxAge(m.key, now) });
     }
     return json({ error: 'not found' }, { status: 404 });
