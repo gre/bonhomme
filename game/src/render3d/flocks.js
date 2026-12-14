@@ -9,7 +9,8 @@
 
 // Flocks of birds on the snow (render-only, medium+ quality): sparrows, robins or crows hop about,
 // peck at the snow and leave little three-toed prints; when a snowman comes near (the player, the
-// others, the echoes) they take off in a burst and fly away, not to come back for the run.
+// others, the echoes) they take off in a burst and fly away; once the coast is clear they come back,
+// circle down and land around their spot again, one after another.
 // All the birds are one instanced mesh (wings and head posed in the vertex shader), all the prints
 // another (they fade in the shader): two draw calls, none when no flock is in view.
 import * as THREE from '../../vendor/three/three.module.min.js';
@@ -22,6 +23,8 @@ const MAX_BIRDS = 128;
 const MAX_PRINTS = 512;
 const PER_FLOCK = { medium: 18, high: 25, ultra: 25 }; // low: none
 const SCARE_R = FLOCK_R + 90; // a snowman this close to the flock's centre: they all fly away
+const CLEAR_R = 200; // they come back once nobody is this close to their spot (20 m)
+const AWAY_MS = 2200; // flight out before they are out of sight (then they wait, not drawn)
 const PRINT_LIFE = 40000; // ms a print takes to fade away
 const SIZE = 1.6; // world units per model unit (a sparrow ≈ 9.5 long: a bit bigger than life, to read at this distance)
 const FOLD = -1.3; // wing angle at rest (along the flank)
@@ -139,7 +142,6 @@ export class Flocks {
     this.scene = scene;
     this.specs = new Map(); // chunk key -> flock spec or null
     this.live = new Map(); // flock id -> { spec, birds, fled }
-    this.flown = new Set(); // flocks gone for this run
     this.sim = null; // the run (a new Sim: the flocks come back, the prints go)
     this.w = 0;
     this.now = 0; // ms of world time: the birds and the prints' fade stop with the game (pause, countdown)
@@ -193,7 +195,6 @@ export class Flocks {
 
   #reset() {
     this.live.clear();
-    this.flown.clear();
     this.nPrint = 0;
     this.prints.count = 0;
     this.prints.visible = false;
@@ -278,11 +279,12 @@ export class Flocks {
         if (this.specs.size > 96) this.specs.delete(this.specs.keys().next().value);
       }
       const spec = this.specs.get(key);
-      if (!spec || this.flown.has(spec.id)) continue;
+      if (!spec) continue;
       want.add(spec.id);
       if (!this.live.has(spec.id)) this.live.set(spec.id, this.#spawn(spec, cap));
     }
-    for (const [id, f] of this.live) if (!want.has(id) && !f.fled) this.live.delete(id);
+    // out of view: forgotten (back on the ground next time), unless some birds are still flying in sight
+    for (const [id, f] of this.live) if (!want.has(id) && !f.birds.some((b) => b.mode === 'fly' || b.mode === 'back')) this.live.delete(id);
 
     const actors = [];
     const p = sim.p;
@@ -290,32 +292,35 @@ export class Flocks {
     for (const o of view.others || []) if (!o.dead) actors.push({ x: o.x, y: o.y, local: false });
     // a snowball or a fireball flying through the flock scares it too (only if a flock is still on the ground)
     let balls = null;
+    const nearest = (sp, R) => {
+      let near = null;
+      let best = R * R;
+      for (const a of actors) {
+        const d2 = (a.x - sp.x) ** 2 + (a.y - sp.z) ** 2;
+        if (d2 < best) ((best = d2), (near = a));
+      }
+      if (!near) {
+        balls ||= sim.balls;
+        const R2 = (FLOCK_R + 15) ** 2; // (a ball: only through the flock itself)
+        near = balls.find((bl) => (bl.x - sp.x) ** 2 + (bl.y - sp.z) ** 2 < R2) || null;
+      }
+      return near;
+    };
 
     let n = 0;
     const A = this.aBird.array;
     for (const [id, f] of this.live) {
       const sp = f.spec;
       if (!f.fled) {
-        let near = null;
-        let best = SCARE_R * SCARE_R;
-        for (const a of actors) {
-          const d2 = (a.x - sp.x) ** 2 + (a.y - sp.z) ** 2;
-          if (d2 < best) ((best = d2), (near = a));
-        }
-        if (!near) {
-          balls ||= sim.balls;
-          const R2 = (FLOCK_R + 15) ** 2;
-          near = balls.find((bl) => (bl.x - sp.x) ** 2 + (bl.y - sp.z) ** 2 < R2) || null;
-        }
+        const near = nearest(sp, SCARE_R);
         if (near) this.#scare(f, near, p);
-      }
-      let alive = 0;
+      } else if (f.birds.every((b) => b.mode === 'away') && (f.t -= step) <= 0 && !nearest(sp, CLEAR_R)) this.#back(f, p);
       for (const b of f.birds) {
-        if (b.mode === 'gone') continue;
-        alive++;
+        if (b.mode === 'away') continue;
         if (b.mode === 'fly') this.#fly(b, step);
+        else if (b.mode === 'back') this.#land(b, f, step, p);
         else this.#ground(b, f, step);
-        if (n >= MAX_BIRDS) continue;
+        if (n >= MAX_BIRDS || b.mode === 'away' || (b.mode === 'back' && b.back.t <= 0)) continue; // (not yet on its way back: unseen)
         E.set(b.pitch, b.h, 0);
         Q.setFromEuler(E);
         M.compose(P.set(b.x, b.y, b.z), Q, S.setScalar(b.s));
@@ -325,7 +330,6 @@ export class Flocks {
         A[n * 4 + 2] = b.peck;
         n++;
       }
-      if (!alive) this.live.delete(id);
     }
     this.birds.count = n;
     this.birds.visible = n > 0;
@@ -343,10 +347,11 @@ export class Flocks {
 
   #scare(f, a, p) {
     f.fled = true;
-    this.flown.add(f.spec.id);
+    f.t = 600 + f.birds[0].r() * 1600; // at least this long away (after their flight out)
     let dmin = Infinity;
     for (const b of f.birds) dmin = Math.min(dmin, Math.hypot(b.x - a.x, b.z - a.y));
     for (const b of f.birds) {
+      if (b.mode === 'away' || b.mode === 'fly') continue;
       const r = b.r;
       const dx = b.x - a.x;
       const dz = b.z - a.y;
@@ -363,6 +368,8 @@ export class Flocks {
         ph: r() * 6.28,
         t: 0,
       };
+      // coming down: off again at once
+      if (b.mode === 'back') ((b.mode = 'fly'), (b.fly.delay = 0), (b.fly.v = 0.2), (b.fly.vy = 0.08));
     }
     // a soft flutter: loud for him, softer for one scared by somebody else near him
     const dp = p && !p.dead ? Math.hypot(f.spec.x - p.x, f.spec.z - p.y) : Infinity;
@@ -462,6 +469,61 @@ export class Flocks {
     b.pitch = -0.45;
     b.peck = -0.15;
     b.wing = 0.15 + Math.sin(F.ph + F.t * 0.055) * 1.0;
-    if (F.t > 3000 || b.y > 400) b.mode = 'gone';
+    if (F.t > AWAY_MS || b.y > 400) b.mode = 'away';
+  }
+
+  /** The coast is clear: the birds come back one after another, each to a new spot around the flock's. */
+  #back(f, p) {
+    f.fled = false;
+    const sp = f.spec;
+    for (const b of f.birds) {
+      const r = b.r;
+      const a = r() * Math.PI * 2;
+      const d = Math.sqrt(r()) * FLOCK_R * 0.85;
+      // from where it went (high, out of sight), down a spiral: about one turn around its landing spot
+      const tx = sp.x + Math.cos(a) * d;
+      const tz = sp.z + Math.sin(a) * d;
+      const r0 = Math.min(260, Math.hypot(b.x - tx, b.z - tz));
+      const a0 = Math.atan2(b.z - tz, b.x - tx);
+      b.back = {
+        tx,
+        tz,
+        r0,
+        a0,
+        y0: Math.min(b.y, 200),
+        turn: (r() < 0.5 ? -1 : 1) * (1.2 + r() * 1.2) * Math.PI,
+        ms: 2200 + r() * 1200,
+        t: -r() * 1800,
+        ph: r() * 6.28,
+      };
+      b.mode = 'back';
+      b.fly = null;
+    }
+    f.landed = false;
+  }
+
+  #land(b, f, step, p) {
+    const B = b.back;
+    B.t += step;
+    const u = Math.max(0, Math.min(1, B.t / B.ms));
+    const k = (1 - u) ** 1.4;
+    const a = B.a0 + B.turn * u;
+    const x = B.tx + Math.cos(a) * B.r0 * k;
+    const z = B.tz + Math.sin(a) * B.r0 * k;
+    if (u > 0 && (x !== b.x || z !== b.z)) b.h = Math.atan2(x - b.x, z - b.z);
+    b.x = x;
+    b.z = z;
+    b.y = B.y0 * (1 - u) ** 1.8;
+    b.pitch = u > 0.85 ? -0.6 : 0.1; // the last metres: nose up, braking
+    b.peck = -0.1;
+    b.wing = u > 0.85 ? 0.1 + Math.sin(B.ph + B.t * 0.08) * 1.1 : 0.2 + Math.sin(B.ph + B.t * 0.04) * 0.6;
+    if (u < 1) return;
+    ((b.y = 0), (b.pitch = 0), (b.peck = 0), (b.wing = FOLD), (b.mode = 'idle'), (b.t = 300 + b.r() * 900), (b.back = null));
+    this.#feet(b);
+    if (!f.landed) {
+      // a softer flutter as the first one lands, if he is around
+      f.landed = true;
+      if (p && !p.dead && Math.hypot(f.spec.x - p.x, f.spec.z - p.y) < 450) audio.play?.('flock', 0.2);
+    }
   }
 }

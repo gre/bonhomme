@@ -14,6 +14,11 @@ import { reactifsOf } from './reactives.js';
 import { cannonReaches } from './items.js';
 
 export const FLOCK_R = 34; // the birds peck within this radius of the flock's centre
+/** Flock sizes: min + floor((max - min + 1) * u^skew), u uniform. Skewed toward small flocks:
+ *  small birds mostly 3–8 (median 5), sometimes ~12 (1 in 4), rarely up to 25 (1 in 10 above 19);
+ *  crows mostly 2–4, rarely up to 10. */
+export const FLOCK_SIZE = { birds: { min: 3, max: 25, skew: 3 }, crows: { min: 2, max: 10, skew: 3 } };
+const sizeOf = ({ min, max, skew }, u) => Math.min(max, min + Math.floor((max - min + 1) * u ** skew));
 const CLEAR = FLOCK_R + 16; // free snow around the centre (the birds walk a little past FLOCK_R)
 
 /** How often this village tries a flock: chance per chunk (50 m), 0.36 to 0.7. Most chunks have no free
@@ -58,7 +63,7 @@ export function flockOf(seed, c, near = () => null, boxes = []) {
     if (!free(x, y)) continue;
     const u = r();
     const species = u < 0.55 ? 0 : u < 0.8 ? 1 : 2;
-    const n = species === 2 ? 8 + Math.floor(r() * 7) : 10 + Math.floor(r() * 16); // crows: 8–14, small birds: 10–25
+    const n = sizeOf(species === 2 ? FLOCK_SIZE.crows : FLOCK_SIZE.birds, r());
     return { id: `${c.i}:flock`, x: Math.round(x), z: Math.round(y), n, species, seed: (r() * 1e9) >>> 0 };
   }
   return null;

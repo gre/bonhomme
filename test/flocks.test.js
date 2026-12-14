@@ -29,7 +29,7 @@ test('flocks: the same for everybody, now and then', () => {
     assert.deepEqual(a, b);
     // one every few hundred metres
     assert.ok(a.length >= N / 16 && a.length <= N / 3, `${seed}: ${a.length} flocks in ${N} chunks`);
-    for (const f of a) assert.ok(f.n >= 8 && f.n <= 25 && f.x > 0 && f.x < 320);
+    for (const f of a) assert.ok(f.n >= 2 && f.n <= 25 && f.x > 0 && f.x < 320);
   }
 });
 
