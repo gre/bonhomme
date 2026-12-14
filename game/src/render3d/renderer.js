@@ -70,6 +70,7 @@ import { Jalons } from './milestones.js';
 import { Reactifs } from './reactives.js';
 import { Faune } from './fauna.js';
 import { buildUfo } from './ufo.js';
+import { Splashes } from './splashes.js';
 // shared time for the v2 shaders (wind in the pines, river flow)
 const gfxTime = { value: 0 };
 // The world's animations (belts, water, lava, floes, lamps, spectators…) follow the shared world clock
@@ -3077,6 +3078,7 @@ export class Renderer3D {
     this.contacts.count = 0;
     this.contacts.visible = CONTRAST;
     this.scene.add(this.snowballs, this.fireballs, this.fireGlow.points, this.ballBlobs, this.contacts);
+    this.splashes = new Splashes(kit, this.scene); // the shots that die burst on the ground
   }
 
   #setupParticles() {
@@ -3424,6 +3426,7 @@ export class Renderer3D {
   // ── effects API (same as the 2D renderer) ──
   clearFx() {
     this.fx = [];
+    this.splashes.clear();
     for (const w of this.wrecks || []) this.scene.remove(w.g);
     this.wrecks = [];
     if (this.debris) ((this.debris.live = 0), this.debris.list.forEach((d) => (d.age = d.life)));
@@ -3889,6 +3892,7 @@ export class Renderer3D {
     if (this.wrecks?.length || this.debris?.live) this.#stepWrecks(dt);
     for (const p of this.fx) stepParticle(p, dt);
     this.fx = this.fx.filter((p) => p.age < p.life);
+    this.splashes.update(dt);
     for (const t of this.texts) {
       if (!t.sprite.visible) continue;
       t.age += dt;
@@ -5610,20 +5614,39 @@ export class Renderer3D {
     };
     for (const b of sim.own) visitBall(b);
     for (const cw of sim.active.values()) for (const b of cw.balls) visitBall(b);
-    // fireballs that just went out on the snow (not eaten, not on a car: those have their own events)
-    const prevSeen = this.fireSeen;
-    const live = (this._fireSeenNext ||= new Map());
+    // shots gone since the last frame (on a car, a hay bale, the snowman, at the end of their life, out
+    // of the field) burst and spread on the ground (splashes.js); not when a run starts or the clock jumps
+    const prevSeen = this.ballSeen;
+    const live = (this._ballSeenNext ||= new Map());
     live.clear();
-    for (let i = 0; i < fires.length; i++) live.set(fires[i].id, fires[i]);
-    if (prevSeen) {
+    for (const b of sim.own) live.set(b.id, b);
+    for (const cw of sim.active.values()) for (const b of cw.balls) live.set(b.id, b);
+    if (prevSeen && this.ballSim === sim && sim.t >= this.ballT && sim.t - this.ballT < 1000) {
       for (const [id, b] of prevSeen) {
-        if (live.has(id) || sim.t < b.die - 60 || b.x < -20 || b.x > W + 20) continue;
-        G2.fireFizzle(this, b.x, b.y, b.scale);
-        this.trails.stamp(b.x, b.y, ballHalf(b) * 2.6, 0, 0, 0.5);
+        if (live.has(id) || b.y < zTop || b.y > zBot) continue;
+        if (id[0] !== 'o' && !sim.active.has(parseInt(id, 10))) continue; // its piece of the map is no longer simulated
+        const fire = b.kind === 1;
+        this.splashes.add(this.fx, b, ballHalf(b) * (fire ? 1.4 : 1.25), fire);
+        // a fireball that just went out on the snow (not eaten, not on a car): steam and a wet print
+        if (fire && sim.t >= b.die - 60 && b.x > -20 && b.x < W + 20) {
+          G2.fireFizzle(this, b.x, b.y, b.scale);
+          this.trails.stamp(b.x, b.y, ballHalf(b) * 2.6, 0, 0, 0.5);
+        }
       }
     }
-    this.fireSeen = live;
-    this._fireSeenNext = prevSeen || new Map();
+    this.ballSeen = live;
+    this._ballSeenNext = prevSeen || new Map();
+    this.ballSim = sim;
+    this.ballT = sim.t;
+    // the balls of those splashes flatten on the ground (their first frames)
+    this.splashes.squash((x, y, z, sxz, sy, fire) => {
+      if (fire) {
+        if (nf >= 1500) return;
+        this.fireballs.setMatrixAt(nf, m.compose(v3.set(x, y, z), q, s3.set(sxz, sy, sxz)));
+        this.fireGlow.set(nf, x, y, z, sxz * 2.2, 1, 0.36, 0.04, 0.3);
+        this.fireHalo.set(nf++, x, y, z, sxz * 2.0, 0.55, 0.22, 0.02, 0.5);
+      } else if (ns < 1500) this.snowballs.setMatrixAt(ns++, m.compose(v3.set(x, y, z), q, s3.set(sxz, sy, sxz)));
+    });
     this.snowballs.count = ns;
     this.fireballs.count = nf;
     this.ballBlobs.count = nb;
