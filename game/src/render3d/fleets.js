@@ -17,6 +17,39 @@
 // Rendering only: reads the cars of the simulation's view, never changes them.
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { car2Parts } from './models.js';
+import { crossCars } from '../sim/crossroads.js';
+
+// ── a car's life (rules ≥ 23 crossings): read from the simulation's own timetable, the same for all ──
+// The crossing cars brake to their line, wait, pull away (carS). From their speed a little before and
+// after now (crossCars at t ± D, read only), each gets: `pitch` (−1 braking hard … +1 pulling away: the
+// nose dips, the tail squats) and `brake` (its brake lights: slowing to its line or held at it, off just
+// before it goes). Lit brake lights say « this car is about to wait »: the moment it is safe to pass.
+const D = 160; // ms: speed difference window (the braking lasts ~570 ms, the pulling away 900 ms)
+const LOOK = 700; // ms: the brake lights come on this long before it slows (the driver sees the line)
+const speeds = (z, t) => {
+  const m = new Map();
+  for (const c of crossCars(z, t, [], false)) m.set(c.key, Math.hypot(c.vx, c.vy));
+  return m;
+};
+/** Sets pitch and brake on the crossing cars list[from…] (all of zone z, at time t). */
+export function carMotion(z, t, list, from = 0) {
+  if (list.length <= from) return;
+  const before = speeds(z, t - D);
+  const after = speeds(z, t + D);
+  const later = speeds(z, t + LOOK);
+  const full = z.v;
+  for (let i = from; i < list.length; i++) {
+    const c = list[i];
+    const v = Math.hypot(c.vx, c.vy);
+    const v0 = before.get(c.key) ?? v;
+    const v1 = after.get(c.key) ?? v;
+    const v2 = later.get(c.key) ?? v;
+    // full speed lost in ~570 ms braking, gained in 900 ms: both near ±1
+    c.pitch = Math.max(-1, Math.min(1, ((v1 - v0) / (2 * D)) * (600 / full)));
+    const still = v < 0.05 * full;
+    c.brake = still ? (v1 < 0.05 * full ? 1 : 0) : v2 < v * 0.8 || v1 < v0 * 0.97 ? 1 : 0;
+  }
+}
 
 /** Marks the first `n` items of a dynamic attribute for upload, not the whole array (three sends the
  *  update ranges only). Weak devices pay for every byte sent to the GPU process each frame. */
@@ -39,6 +72,11 @@ const turn = new THREE.Quaternion(); // a car of a road crossing (any heading)
 // a car (86 long), its light cones (to 154 ahead) and its shadow (~65 towards +x +z): this sphere
 // around (x + 30 ahead, 15, y + 20)
 const REACH = 135;
+const PITCH = 0.09; // rad at pitch ±1: the nose of a braking car dips ~4 (axle height pivot)
+const pitchQ = new THREE.Quaternion();
+const AXIS_Z = new THREE.Vector3(0, 0, 1);
+const pivot = new THREE.Matrix4();
+const unpivot = new THREE.Matrix4();
 
 /** Local matrix of a part (position, uniform rotation none, scale). */
 const at = (x, y, z, sx, sy, sz) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz));
@@ -60,6 +98,15 @@ export class CarFleet {
       blending: THREE.AdditiveBlending,
     });
     this.haloGeo = new THREE.PlaneGeometry(1, 1);
+    // brake lights: a red glow behind the car (instanced like the halos, no material per car)
+    this.brakeMat = new THREE.MeshBasicMaterial({
+      map: kit.glowTex,
+      color: '#ff1a0a',
+      transparent: true,
+      opacity: 1,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
     this.cargoMat = new THREE.MeshStandardMaterial({ color: '#eef2f7', roughness: 0.55, metalness: 0.1 });
     // parts: geometry, material, colour by paint?, shadow (cast, receive), which vehicles
     // Feedback #68: 4 vehicle styles (sedan, compact, van, truck) + optional roof snow (~30% of vehicles)
@@ -71,6 +118,7 @@ export class CarFleet {
       recv: !b.mat,
       who: 'all',
       cone: b.mat === kit.coneMat,
+      wheel: b.mat === kit.rubber || b.mat === kit.hubcap, // the body pitches over its wheels
     }));
     parts.push(
       { geo: G.cabin, mat: kit.glass, cast: true, recv: true, who: 'car' },
@@ -87,6 +135,7 @@ export class CarFleet {
       { geo: kit.car2Snow, mat: kit.snowSmooth, recv: true, who: 'carSnow', local: at(0, 0, 0, 1, 1, 1.1) },
       { geo: kit.car2Snow, mat: kit.snowSmooth, recv: true, who: 'vanSnow', local: at(-4, 4, 0, 1.7, 1, 1.1) },
       { geo: g.plane, mat: kit.blob, who: 'blob', local: at(4, 0.3, 5, 110, 1, 70) },
+      { geo: this.haloGeo, mat: this.brakeMat, who: 'brake' },
       { geo: this.haloGeo, mat: this.haloMat, who: 'halo' },
     );
     this.parts = parts;
@@ -100,7 +149,7 @@ export class CarFleet {
     for (const m of this.meshes) (this.scene.remove(m), m.dispose());
     this.cap = cap;
     this.meshes = this.parts.map((p) => {
-      const n = p.who === 'halo' ? cap * 2 : cap;
+      const n = p.who === 'halo' || p.who === 'brake' ? cap * 2 : cap;
       const m = new THREE.InstancedMesh(p.geo, p.mat, n);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       if (p.paint) {
@@ -130,6 +179,8 @@ export class CarFleet {
     this.haloMat.color.copy(this.kit.lampGlow.color);
     for (const p of this.parts) p.n = 0;
     const root = new THREE.Matrix4();
+    const body = new THREE.Matrix4();
+    const brakeP = this.parts[this.parts.length - 2];
     for (const c of cars) {
       const back = c.vx > 0 ? 0 : 1;
       // a car of a road crossing has its own heading (c.ca, c.sa: carrefour.js); else along its road
@@ -147,9 +198,18 @@ export class CarFleet {
       const hasSnow = hv % 3 === 0; // only ~1/3 of vehicles carry roof snow
       const rotQ = c.cross ? turn.setFromAxisAngle(UP, -Math.atan2(fy, fx)) : ROT[back];
       root.compose(v3.set(c.x, 0, c.y), rotQ, s3.set(1, 1, 1));
+      // the body pitches about the axles' height (the wheels stay on the road)
+      const pitch = c.pitch || 0;
+      if (pitch) {
+        pitchQ.setFromAxisAngle(AXIS_Z, pitch * PITCH);
+        body
+          .multiplyMatrices(root, pivot.makeTranslation(0, 7, 0))
+          .multiply(unpivot.makeRotationFromQuaternion(pitchQ))
+          .multiply(pivot.makeTranslation(0, -7, 0));
+      } else body.copy(root);
       for (const p of this.parts) {
         const w = p.who;
-        if (w === 'halo') continue;
+        if (w === 'halo' || w === 'brake') continue;
         if (p.cone && !cones) continue;
         if (w === 'car' && style !== 'car') continue;
         if (w === 'compact' && style !== 'compact') continue;
@@ -165,16 +225,19 @@ export class CarFleet {
           p.n++;
           continue;
         }
-        p.mesh.setMatrixAt(p.n, p.local ? m4.multiplyMatrices(root, p.local) : root);
+        const r = p.wheel ? root : body;
+        p.mesh.setMatrixAt(p.n, p.local ? m4.multiplyMatrices(r, p.local) : r);
         if (p.paint) p.mesh.setColorAt(p.n, c.look.color);
         p.n++;
       }
       // headlight halos (were sprites): 16 wide, facing the camera
       if (halos) {
         const h = this.parts[this.parts.length - 1];
-        for (const z of [-13, 13])
-          h.mesh.setMatrixAt(h.n++, m4.compose(v3.set(c.x + 45 * fx - z * fy, 10, c.y + 45 * fy + z * fx), camera.quaternion, s3.set(16, 16, 1)));
+        for (const z of [-13, 13]) h.mesh.setMatrixAt(h.n++, m4.compose(v3.set(45, 10, z).applyMatrix4(body), camera.quaternion, s3.set(16, 16, 1)));
       }
+      // brake lights: two red glows on the tail lamps, a broad one, as long as it brakes or waits
+      if (c.brake)
+        for (const z of [-13, 13]) brakeP.mesh.setMatrixAt(brakeP.n++, m4.compose(v3.set(-50, 11, z).applyMatrix4(body), camera.quaternion, s3.set(36, 36, 1)));
     }
     for (const p of this.parts) {
       if (warm && p.n === 0 && (!p.cone || cones) && (p.who !== 'halo' || halos)) {

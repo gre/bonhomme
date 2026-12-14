@@ -62,7 +62,7 @@ import { Decor, signsOf } from './decor.js';
 import { StartFence } from './start-fence.js';
 import { createLookStack } from './looks.js';
 import { Jobs } from './jobs.js';
-import { CarFleet, FlakeFleet, sendFirst } from './fleets.js';
+import { CarFleet, FlakeFleet, sendFirst, carMotion } from './fleets.js';
 import { FallBatch, bakeMarker } from './fall-markers.js';
 import { buildCarrefourSteps, crossBlocks, moundHeight } from './crossroads.js';
 import { crossCars, makeCrossing } from '../sim/crossroads.js';
@@ -5657,7 +5657,12 @@ export class Renderer3D {
     const ext = this.q.carExt != null ? Math.max(this.q.carExt, Math.ceil(visHalfX - W / 2 + 120)) : CAR_EXT;
     for (const c of chunks) if (c.roads.some((r) => r.y < czBot && r.y + ROAD_H > czTop)) carsVisual(c, sim.t, ext, list);
     // rules ≥ 23: the cars of a road crossing, any heading, on their whole way (in and out of view)
-    for (const c of chunks) if (c.zone?.kind === 'carrefour' && c.zone.y0 < czBot + 300 && c.zone.y1 > czTop - 300) crossCars(c.zone, sim.t, list, false);
+    for (const c of chunks)
+      if (c.zone?.kind === 'carrefour' && c.zone.y0 < czBot + 300 && c.zone.y1 > czTop - 300) {
+        const from = list.length;
+        crossCars(c.zone, sim.t, list, false);
+        carMotion(c.zone, sim.t, list, from); // braking, waiting, pulling away (pitch, brake lights)
+      }
     const maxX = this.q.carMaxX > 0 ? Math.max(this.q.carMaxX, visHalfX + 120, W / 2 + ext) : 0;
     if (czPad != null || maxX > 0) {
       for (let i = list.length; i--;) {
@@ -5682,6 +5687,7 @@ export class Renderer3D {
         halos: (this.q.carHalos ?? 1) !== 0,
         cones: (this.q.carCones ?? 1) !== 0,
       });
+      this.#exhaust(list, zTop, zBot);
     }
     for (const c of gfx('car') ? [] : list) {
       seen.add(c.key);
@@ -5719,6 +5725,34 @@ export class Renderer3D {
       this.scene.remove(v.root);
       this.cars.delete(key);
       this.carPool.push(v);
+    }
+  }
+
+  /** Exhaust in the cold: a faint puff now and then from the cars in view, a few more from one
+   *  pulling away (pitch > 0), none from one that brakes. At most 3 a frame. */
+  #exhaust(list, zTop, zBot) {
+    if (this.quality === 'low') return;
+    const dt = this.lastDt || 16;
+    let left = 3;
+    for (const c of list) {
+      if (c.y < zTop - 40 || c.y > zBot + 40 || c.x < -40 || c.x > W + 40) continue;
+      const pull = c.pitch > 0.2 ? c.pitch : 0;
+      const rate = c.brake ? 0.0004 : pull ? 0.012 * pull : 0.0012; // puffs per ms
+      if (Math.random() > rate * dt) continue;
+      const fx = c.cross ? c.ca : Math.sign(c.vx) || 1;
+      const fy = c.cross ? c.sa : 0;
+      // the pipe: under the back bumper, on the right side (local x -46, z 11)
+      G2.puff(this, c.x - 47 * fx - 11 * fy, 3, c.y - 47 * fy + 11 * fx, {
+        vx: -fx * 0.02 + (Math.random() - 0.5) * 0.01,
+        vz: -fy * 0.02 + (Math.random() - 0.5) * 0.01,
+        vy: 0.015,
+        size: 3 + Math.random() * 2 + 2 * pull,
+        grow: 2,
+        life: 900 + 500 * pull,
+        alpha: 0.28 + 0.2 * pull,
+        color: [0.86, 0.88, 0.92],
+      });
+      if (!--left) break;
     }
   }
 
