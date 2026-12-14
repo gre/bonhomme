@@ -667,10 +667,16 @@ body.playing .settings {
 #hud[hidden] {
   display: none;
 }
+/* the top-left stack: distance, snow gauge, the record; one column that flows, so the record never lands on
+   the gauge. On a wide screen the gauge leaves it for the top centre. */
 .hud-left {
   position: absolute;
   top: max(12px, env(safe-area-inset-top));
-  left: 16px;
+  left: max(16px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 #hud-dist {
   font-family: var(--display);
@@ -689,8 +695,7 @@ body.playing .settings {
   opacity: 0.9;
 }
 #hud-rank {
-  margin-top: 6px;
-  display: inline-block;
+  max-width: calc(100vw - 150px); /* clear of the loot chips at the right: a long record wraps */
   background: rgba(15, 30, 60, 0.55);
   backdrop-filter: blur(8px);
   color: #fff;
@@ -703,7 +708,7 @@ body.playing .settings {
   display: none;
 }
 .hud-size {
-  position: absolute;
+  position: fixed;
   top: max(16px, env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
@@ -779,7 +784,7 @@ body.playing .settings {
   pointer-events: auto;
   position: absolute;
   top: max(12px, env(safe-area-inset-top));
-  right: 12px;
+  right: max(12px, env(safe-area-inset-right));
   width: 50px;
   height: 50px;
   border-radius: 14px;
@@ -1241,13 +1246,19 @@ body.playing .jeux-badge {
   #hud-dist {
     font-size: 36px;
   }
-  .hud-size {
-    top: max(70px, env(safe-area-inset-top));
-    left: 16px;
-    transform: none;
+  /* the settings and pause fill the top row: the stack starts under them */
+  .hud-left {
+    top: calc(max(12px, env(safe-area-inset-top)) + 58px);
   }
   #hud-race {
     top: 74px;
+  }
+}
+@media (max-width: 900px) {
+  /* phones and small windows: no room at the top centre (the settings), the gauge joins the stack */
+  .hud-size {
+    position: static;
+    transform: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1392,7 +1403,7 @@ body.hand-left .dash-btn {
 .hud-loot {
   position: absolute;
   top: max(70px, calc(env(safe-area-inset-top) + 58px));
-  right: 12px;
+  right: max(12px, env(safe-area-inset-right));
   display: flex;
   flex-direction: column;
   align-items: flex-end;

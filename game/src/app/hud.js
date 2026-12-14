@@ -176,7 +176,7 @@ function placeHint() {
   const wide = edgeAt(innerHeight * 0.6) - 8 >= 190;
   h.classList.toggle('compact', !wide);
   const hudBottom = $('hud')?.querySelector('.hud-left')?.getBoundingClientRect().bottom || 0;
-  const t = wide ? Math.round(innerHeight * 0.42 - h.offsetHeight / 2) : Math.round(Math.max(hudBottom + 10, innerHeight * 0.14));
+  const t = Math.round(Math.max(hudBottom + 10, wide ? innerHeight * 0.42 - h.offsetHeight / 2 : innerHeight * 0.14)); // under the top-left stack
   const edge = edgeAt(t + h.offsetHeight); // the lowest point of the panel is where the margin is narrowest
   h.style.top = `${t}px`;
   h.style.left = `${Math.max(4, wide ? edge - 12 - h.offsetWidth : Math.min(6, edge - 4 - h.offsetWidth))}px`;
