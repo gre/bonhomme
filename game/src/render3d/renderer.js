@@ -92,6 +92,10 @@ const DIVE_PITCH = (46 * Math.PI) / 180;
 const DIVE_FOV = 42;
 const DIVE_IN = 40; // starts this much before the entrance of the run (y1), so it is under way as one enters
 const ECHO_COLOR = new THREE.Color('#9cc8ff');
+const ECHO_GLOW = new THREE.Color(0x1c3d66);
+/** A ghost's colours: blue (my echo), or its own tint (the period's best run: world-view.js). */
+const echoLook = (tint) =>
+  tint ? { color: new THREE.Color(tint), mix: 0.8, glow: new THREE.Color(tint).multiplyScalar(0.3) } : { color: ECHO_COLOR, mix: 0.55, glow: ECHO_GLOW };
 const ECHO_ALPHA = 0.3;
 const OTHER_DEATH_MS = 3200; // somebody else's death animation, then his remains sink into the snow
 const OTHER_TRAIL = 0.45; // the trails of the other live players: this much of the depth of ours
@@ -722,8 +726,9 @@ function std(color, o = {}) {
 /** `merge` (the snowmen of the run, not the previews nor the giant, which pick parts by name): the
  *  still parts are merged per material (~38 meshes → ~12; a ghost's own translucent copies are shared
  *  per source material for that). Same picture: the body moves as a whole, arms and scarf tail stay apart. */
-function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fade = false) {
+function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fade = false, tint = null) {
   const skin = lookOf(skinId);
+  const look = echoLook(tint);
   const g = kit.geo;
   const root = new THREE.Group();
   const body = new THREE.Group();
@@ -739,8 +744,8 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
       m.transparent = true;
       m.opacity = ECHO_ALPHA;
       m.depthWrite = false;
-      if (m.color) m.color.lerp(ECHO_COLOR, 0.55);
-      m.emissive = new THREE.Color(0x1c3d66);
+      if (m.color) m.color.lerp(look.color, look.mix);
+      m.emissive = look.glow.clone();
       m.emissiveIntensity = 0.6;
     } else if (fade) {
       // another live player: his own copy of each material, so that he can fade when we cross him
@@ -1064,7 +1069,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
     body.traverse((o) => {
       if (!o.isMesh || o.isInstancedMesh || !o.visible || Array.isArray(o.material)) return;
       parts.push([o.geometry, new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)]);
-      cols.push([o.geometry.attributes.position.count, o.material.color || ECHO_COLOR]);
+      cols.push([o.geometry.attributes.position.count, o.material.color || look.color]);
       olds.push(o);
     });
     for (const o of olds) {
@@ -1085,7 +1090,8 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
       emissive: 0x1c3d66,
       emissiveIntensity: 0.6,
     });
-    const mat = kit.echoLite.clone(); // own opacity (fades with the echo)
+    const mat = kit.echoLite.clone(); // own opacity (fades with the echo), own glow (its tint)
+    mat.emissive.copy(look.glow);
     const m = new THREE.Mesh(geo, mat);
     m.userData.ownGeo = true;
     m.castShadow = false;
@@ -1114,7 +1120,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
     }
   }
   body.rotation.order = 'YXZ'; // yaw (facing) first, then the roll around its own side axis
-  return { root, body, arms, tail, mats: mats2, skin: skinId, echo, lite, fade };
+  return { root, body, arms, tail, mats: mats2, skin: skinId, echo, lite, fade, tint };
 }
 
 // ── car model (length along x, facing +x) ────────────────────────────────
@@ -5743,11 +5749,12 @@ export class Renderer3D {
     this.#falls().sync(batch, this.jobs, zTop);
   }
 
-  #snowman(id, skin, echo, fade = false) {
+  #snowman(id, skin, echo, fade = false, tint = null) {
     let v = this.men.get(id);
     const lite = echo && Boolean(this.q.liteEchoes); // low: echoes in 2 draw calls (buildSnowman)
     fade = fade && !echo;
-    if (v && (v.skin !== skin || v.echo !== echo || Boolean(v.lite) !== lite || Boolean(v.fade) !== fade)) {
+    tint = (echo && tint) || null;
+    if (v && (v.skin !== skin || v.echo !== echo || Boolean(v.lite) !== lite || Boolean(v.fade) !== fade || v.tint !== tint)) {
       this.#poolMan(v);
       this.men.delete(id);
       v = null;
@@ -5755,7 +5762,7 @@ export class Renderer3D {
     // a snowman of the same look put aside (a ghost of the last run, the menu's bot): no rebuild
     // (buildSnowman is ~25 ms for a few ghosts on the Mali tablet, at every run start)
     if (!v) {
-      const key = `${skin}|${Boolean(echo)}|${lite}|${fade}`;
+      const key = `${skin}|${Boolean(echo)}|${lite}|${fade}|${tint}`;
       v = this.manPool?.get(key)?.pop();
       if (v) {
         v.root.visible = true;
@@ -5763,8 +5770,8 @@ export class Renderer3D {
       }
     }
     if (!v) {
-      v = buildSnowman(this.kit, skin, echo, true, lite, fade);
-      v.poolKey = `${skin}|${Boolean(echo)}|${lite}|${fade}`;
+      v = buildSnowman(this.kit, skin, echo, true, lite, fade, tint);
+      v.poolKey = `${skin}|${Boolean(echo)}|${lite}|${fade}|${tint}`;
       v.label = makeLabel(13);
       v.puddle = new THREE.Mesh(
         this.kit.geo.disc,
@@ -6014,7 +6021,7 @@ export class Renderer3D {
       // live players: their events (car, train, jump, death, sled…) with the same effects as ours (client/live.js)
       if (o.events) this.onEvents(o.events, sim, { other: true, id: o.trail?.id || o.id, r: w * 0.25 });
       if (o.hidden) continue; // just died: his death animation stands in for him
-      const v = this.#snowman(o.id, o.skin || 'classique', Boolean(o.echo), !o.echo);
+      const v = this.#snowman(o.id, o.skin || 'classique', Boolean(o.echo), !o.echo, o.tint);
       const R = this.#placeMan(v, { x: o.x, y: o.y, w, face: o.face, walk: o.walk, alpha: o.echo ? 1 : (o.alpha ?? 1) });
       if (o.roll >= 0) this.#rollPose(v, R, o.roll, sim.rules);
       else v.body.rotation.x = 0;
@@ -6060,7 +6067,8 @@ export class Renderer3D {
       }
       v.root.visible = true;
       v.label.visible = true;
-      setLabel(v.label, o.name, o.color, o.echo ? 'rgba(40,80,140,0.55)' : OUTLINED, 40);
+      // the ghosts: a plate of their colour (my echo blue, the best run's golden); the live players: their name
+      setLabel(v.label, o.name, o.color, o.echo ? (o.tint ? 'rgba(130,78,0,0.78)' : 'rgba(40,80,140,0.55)') : OUTLINED, 40);
       v.label.position.set(o.x, R * 2.9 + 6 + (v.root.position.y || 0), o.y);
       v.label.material.opacity = o.echo ? 1 : (o.alpha ?? 1); // his name fades with him
       // Live players dig the snow too, but lighter than us (ours stays the most visible); echoes

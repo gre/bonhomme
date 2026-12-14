@@ -341,10 +341,14 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     return boardLoading;
   }
 
-  async function loadEcho(key, best = 0) {
+  async function loadEcho(key, best = 0, tries = 3) {
     // ?v=<best score>: a new record is a new echo, past the edge cache
     const e = await getJSON(`${http}/api/hour/${key}/echo?v=${best}`);
-    st.echo = e && !e.error && Array.isArray(e.track) ? { key, ...e } : { key, track: null };
+    const echo = e && !e.error && Array.isArray(e.track) ? { key, ...e } : { key, track: null };
+    st.echo = echo;
+    // older than the ranking (the edge cache answers its copy for a second after a record) or failed: asked
+    // again a little later, else the best run's ghost would wait for the next record
+    if ((echo.score || 0) < best && tries > 1) setTimeout(() => st.echo === echo && loadEcho(key, best, tries - 1), 2000);
   }
 
   // the period turns (in the menu): the room of the new one; the clock again now and then (in the menu)
