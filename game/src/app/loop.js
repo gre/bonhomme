@@ -108,6 +108,7 @@ function sounds(sim, p) {
     }
   }
   audio.updateCars(sim.cars, p, true);
+  audio.honks(sim.cars, p, sim.hitCars);
   const moving = p.vx || p.vy;
   // the music fades in once the run really starts (50 m → 100 m)
   const ramp = Math.max(0, Math.min(1, ((sim.score || 0) - 50) / 50));
