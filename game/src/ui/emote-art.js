@@ -142,28 +142,32 @@ export function drawEmote(c, e, s) {
 /** A canvas: emote `e` alone, no plate, readable on the snow as the players' names are (a soft dark
  *  outline and a shadow under it). */
 export function emoteSprite(e, size = 128) {
-  const k = Math.round(size * 0.84);
-  const art = document.createElement('canvas');
-  art.width = art.height = k;
-  drawEmote(art.getContext('2d'), e, k);
-  // its silhouette, in the names' outline colour
-  const sil = document.createElement('canvas');
-  sil.width = sil.height = k;
-  const sc = sil.getContext('2d');
-  sc.drawImage(art, 0, 0);
-  sc.globalCompositeOperation = 'source-in';
-  sc.fillStyle = 'rgba(20,32,56,0.8)';
-  sc.fillRect(0, 0, k, k);
-  const cv = document.createElement('canvas');
-  cv.width = cv.height = size;
-  const c = cv.getContext('2d');
+  // the art with a margin all around: hello's wave goes a little past its box, the outline and the shadow
+  // need room too
+  const k = Math.round(size * 0.72);
   const o = (size - k) / 2;
-  const w = size * 0.03; // the outline's width
+  const canvas = () => Object.assign(document.createElement('canvas'), { width: size, height: size });
+  const art = canvas();
+  const ac = art.getContext('2d');
+  ac.translate(o, o - size * 0.01); // a little high: room for the shadow below
+  drawEmote(ac, e, k);
+  // the outline: its silhouette, opaque, around it (8 copies), then drawn once, light, with one soft shadow
+  const ring = canvas();
+  const rc = ring.getContext('2d');
+  const w = size * 0.015;
+  for (let a = 0; a < 8; a++) rc.drawImage(art, Math.cos((a * Math.PI) / 4) * w, Math.sin((a * Math.PI) / 4) * w);
+  rc.globalCompositeOperation = 'source-in';
+  rc.fillStyle = 'rgb(20,32,56)';
+  rc.fillRect(0, 0, size, size);
+  const cv = canvas();
+  const c = cv.getContext('2d');
+  c.globalAlpha = 0.4;
   c.shadowColor = 'rgba(10,20,40,0.55)';
-  c.shadowBlur = size * 0.06;
+  c.shadowBlur = size * 0.05;
   c.shadowOffsetY = size * 0.015;
-  for (let a = 0; a < 8; a++) c.drawImage(sil, o + Math.cos((a * Math.PI) / 4) * w, o - size * 0.01 + Math.sin((a * Math.PI) / 4) * w);
+  c.drawImage(ring, 0, 0);
+  c.globalAlpha = 1;
   c.shadowColor = 'transparent';
-  c.drawImage(art, o, o - size * 0.01); // a little high: room for the shadow below
+  c.drawImage(art, 0, 0);
   return cv;
 }

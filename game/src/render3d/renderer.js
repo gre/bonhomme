@@ -636,7 +636,7 @@ function emoteTexture(e) {
   return emoteTex[e];
 }
 /** Emotes above a head: this tall (world units), and a pop in, a fade out. */
-const EMOTE_H = 46;
+const EMOTE_H = 54;
 const EMOTE_POP = 220;
 const EMOTE_FADE = 450;
 
@@ -6597,10 +6597,11 @@ export class Renderer3D {
     const a = emote.age;
     // pop: overshoots a little, then settles; the last moments fade
     const k = a < EMOTE_POP ? Math.sin((a / EMOTE_POP) * Math.PI * 0.75) / Math.sin(Math.PI * 0.75) : 1;
-    const pop = a < EMOTE_POP ? k * (1 + 0.25 * Math.sin((a / EMOTE_POP) * Math.PI)) : 1;
+    const raw = a < EMOTE_POP ? k * (1 + 0.25 * Math.sin((a / EMOTE_POP) * Math.PI)) : 1;
+    const pop = raw > 1 ? 1 + (raw - 1) * 0.5 : raw; // a gentle bounce: half the overshoot
     b.scale.set(EMOTE_H * tex.aspect * pop, EMOTE_H * pop, 1);
     const shake = emote.e === 3 ? Math.sin(a * 0.09) * 1.2 : 0; // brrr: he shivers
-    b.position.set(x + shake, y + Math.sin(a * 0.004) * 1.5, z);
+    b.position.set(x + shake, y + Math.sin(a * 0.004) * 0.75, z);
     b.material.opacity = alpha * clamp((EMOTE_MS - a) / EMOTE_FADE, 0, 1);
     b.visible = true;
   }

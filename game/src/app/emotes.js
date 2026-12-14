@@ -13,7 +13,7 @@
 // opens a wheel of four.
 import { gamepad } from '../input/gamepad.js';
 import { EMOTES } from '../backend/protocol.js';
-import { emoteSprite, drawEmote } from '../ui/emote-art.js';
+import { drawEmote } from '../ui/emote-art.js';
 import { t } from '../i18n/i18n.js';
 import { app, ctx } from './state.js';
 import { $ } from './dom.js';
@@ -56,7 +56,7 @@ export function bindEmotes() {
   // touch: the button and its wheel
   const btn = $('btn-emote');
   const wheel = $('emote-wheel');
-  const pic = emoteSprite(0, 64);
+  const pic = picture(0, 20); // plain on the button's dark disc (no outline)
   pic.setAttribute('aria-hidden', 'true');
   btn.append(pic);
   const open = (on) => {
