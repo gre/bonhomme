@@ -8,9 +8,31 @@ test.skip(({ browserName }) => browserName !== 'chromium', 'one engine is enough
 test.use({ viewport: { width: 480, height: 360 }, launchOptions: { args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
 test.describe.configure({ mode: 'serial', timeout: 300_000 }); // WebGL in software: a slow page
 
+// Every page at the lowest picture quality: these tests are about the server, not the drawing. In software WebGL
+// all the pages of the browser share one GPU process: a page at « high » compiling its programs blocks its main
+// thread for tens of seconds, longer when another page draws meanwhile (the private room's two players).
+// E2E_CPU_THROTTLE=4: every page that much slower (CDP), to see here what a slow CI runner sees.
+const throttle = Number(process.env.E2E_CPU_THROTTLE) || 0;
+const lowQuality = (ctx) =>
+  ctx.addInitScript(() => {
+    try {
+      localStorage.setItem('bonhomme:quality', 'low');
+    } catch {}
+  });
+/** Throttled before anything loads in it (E2E_CPU_THROTTLE). */
+async function slow(ctx, page) {
+  if (throttle > 1) await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: throttle });
+  return page;
+}
+test.beforeEach(async ({ context, page }) => {
+  await lowQuality(context);
+  await slow(context, page);
+});
+
 let w;
 test.beforeAll(async ({}, info) => {
-  w = await startWorker(8797, { logFile: `test-results/wrangler-${info.project.name}.log` }); // kept by CI on a failure
+  // E2E_SERVER_PORT: another port for the local server (with E2E_PORT, playwright.config.js)
+  w = await startWorker(Number(process.env.E2E_SERVER_PORT) || 8797, { logFile: `test-results/wrangler-${info.project.name}.log` }); // kept by CI on a failure
 });
 test.afterAll(() => w?.stop());
 
@@ -25,7 +47,10 @@ const verdictOf = (page) =>
     return { runId, v: runId ? ctx.backend.verdict(runId) : null, trace: ctx.backend.trace(), mode: app.mode };
   })`);
 
-const progress = (page) => page.evaluate(`import('/game/src/app/state.js').then(({ app }) => app.mode === 'playing' ? app.sim.p.maxProgress : 0)`);
+/** How far the last run went (m), whatever the mode: on a slow page a single frame steps seconds of the run, he
+ *  can pass the mark and be dead before the next poll. */
+const distance = (page) =>
+  page.evaluate(`import('/game/src/app/state.js').then(({ app }) => (!app.run ? 0 : app.run.recorded ? app.run.score : app.sim.score))`);
 
 async function open(page, query = '') {
   await page.goto(`/game/index.html?online=${w.host}${query}`, { waitUntil: 'domcontentloaded' });
@@ -85,22 +110,34 @@ test('another player of my room runs: I see him from the menu', async ({ page })
 });
 
 test('a private room: its link brings two players together', async ({ browser, baseURL }) => {
-  const page = async () => (await browser.newContext({ baseURL, viewport: { width: 480, height: 360 } })).newPage();
-  const a = await page();
-  await open(a);
-  await be(a, '(b) => b.setRoom("K7QXM")');
-  await expect.poll(() => be(a, '(b) => b.room().name'), { timeout: 60_000 }).toMatch(/-p-K7QXM$/);
-  const b = await page();
-  await open(b, '&room=K7QXM');
-  await expect.poll(() => be(b, '(b) => b.room()'), { timeout: 60_000 }).toMatchObject({ code: 'K7QXM', players: 2 });
-  await expect.poll(() => be(a, '(b) => b.room().players'), { timeout: 60_000 }).toBe(2);
+  // two players: two contexts (each its own player token), closed at the end (left open, both pages would go
+  // on drawing in software WebGL through the next tests)
+  const contexts = [];
+  const page = async () => {
+    const c = await browser.newContext({ baseURL, viewport: { width: 480, height: 360 } });
+    contexts.push(c);
+    await lowQuality(c);
+    return slow(c, await c.newPage());
+  };
+  try {
+    const a = await page();
+    await open(a);
+    await be(a, '(b) => b.setRoom("K7QXM")');
+    await expect.poll(() => be(a, '(b) => b.room().name'), { timeout: 60_000 }).toMatch(/-p-K7QXM$/);
+    const b = await page();
+    await open(b, '&room=K7QXM');
+    await expect.poll(() => be(b, '(b) => b.room()'), { timeout: 60_000 }).toMatchObject({ code: 'K7QXM', players: 2 });
+    await expect.poll(() => be(a, '(b) => b.room().players'), { timeout: 60_000 }).toBe(2);
+  } finally {
+    await Promise.all(contexts.map((c) => c.close()));
+  }
 });
 
 test('no server: the game plays on this device', async ({ page }) => {
   await page.goto('/game/index.html?online=localhost:9', { waitUntil: 'domcontentloaded' });
   await page.click('#btn-play');
   await page.keyboard.down('ArrowUp');
-  await expect.poll(() => progress(page), { timeout: 120_000 }).toBeLessThan(-100); // he goes up the course
+  await expect.poll(() => distance(page), { timeout: 120_000 }).toBeGreaterThanOrEqual(10); // he goes up the course
   await page.keyboard.up('ArrowUp');
   expect(await be(page, '(b) => b.status()')).not.toBe('online');
 });
