@@ -16,6 +16,9 @@
 // Stamps use the original 2014 footprint brushes (assets/textures/footprints.png, the author’s own art) to get
 // a grainy, packed-snow edge. The ground shader reads this texture to darken the bottom of the
 // groove (shadow), light the rim, and bend the normals (the sun then shades both sides).
+//
+// Tyre tracks: a second texture on the same ring (same mapping, same clearing), where the cars'
+// wheels draw thin lines of slush (R) that fade with the world clock; only the roads read it.
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TRACE } from './flags.js';
 
@@ -44,6 +47,8 @@ const TW = 720;
 const TH = 2048; // ring length along z (world units)
 const SIZES = { low: [384, 1024], medium: [512, 1536], high: [1024, 2048] };
 const MAX_STAMPS = 768;
+const MAX_TYRES = 192; // wheel segments per flush (2 per car per frame): the cars past it wait a frame
+const TYRE_FADE = 14000; // ms of world time for a fresh track to fade out (linear)
 
 const TRAIL_STYLE = { neige: 0, pattes: 0, paillettes: 0.25 };
 
@@ -68,6 +73,7 @@ export class Trails {
       uTrail: { value: null },
       uTrailMap: { value: new THREE.Vector4(X0, TW, TH, 0) },
       uTrailTime: { value: 0 },
+      uTyre: { value: null },
     };
     this.camera = new THREE.OrthographicCamera(X0, X0 + TW, TH, 0, -10, 10);
     this.scene = new THREE.Scene();
@@ -148,6 +154,75 @@ export class Trails {
       this.clearScene.add(m);
       return m;
     });
+    // tyre tracks: instanced segments (a capsule from a to b), MAX blending like the stamps
+    const tg = new THREE.InstancedBufferGeometry();
+    tg.setIndex(quad.index);
+    tg.setAttribute('position', quad.attributes.position);
+    this.tA = new THREE.InstancedBufferAttribute(new Float32Array(MAX_TYRES * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    this.tW = new THREE.InstancedBufferAttribute(new Float32Array(MAX_TYRES * 2), 2).setUsage(THREE.DynamicDrawUsage);
+    tg.setAttribute('aAB', this.tA);
+    tg.setAttribute('aW', this.tW);
+    this.tyreMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.MaxEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+      vertexShader: `
+        attribute vec4 aAB; attribute vec2 aW;
+        varying vec2 vP; varying float vS; varying vec2 vW;
+        void main() {
+          vec2 a = aAB.xy, b = aAB.zw;
+          vec2 d = b - a;
+          float len = length(d);
+          vec2 u = len > 1e-3 ? d / len : vec2(1.0, 0.0);
+          vec2 n = vec2(-u.y, u.x);
+          float hw = aW.x;
+          // the quad covers the segment, its round caps and the slush on both sides (1.8 half-widths)
+          vec2 p = mix(a - u * hw * 1.8, b + u * hw * 1.8, position.x * 0.5 + 0.5) + n * position.y * hw * 1.8;
+          vP = vec2(dot(p - a, u), position.y * 1.8);
+          vS = len;
+          vW = aW;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 0.0, 1.0);
+        }`,
+      fragmentShader: `
+        varying vec2 vP; varying float vS; varying vec2 vW;
+        void main() {
+          // distance to the segment, in half-widths: a capsule with a soft edge (R), the slush it
+          // pushes to both sides (G)
+          float t = clamp(vP.x, 0.0, vS);
+          float d = length(vec2((vP.x - t) / vW.x, vP.y));
+          float line = 1.0 - smoothstep(0.5, 0.95, d);
+          float rim = smoothstep(0.7, 1.0, d) * (1.0 - smoothstep(1.25, 1.8, d));
+          gl_FragColor = vec4(line, rim * 0.8, 0.0, 0.0) * vW.y;
+        }`,
+    });
+    this.tyreMesh = new THREE.Mesh(tg, this.tyreMat);
+    this.tyreMesh.frustumCulled = false;
+    this.tyreScene = new THREE.Scene();
+    this.tyreScene.add(this.tyreMesh);
+    // the fading: now and then, the whole tyre texture loses a little (subtracted: 8 bits never stall)
+    this.fadeMat = new THREE.ShaderMaterial({
+      uniforms: { uK: { value: 0 } },
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.ReverseSubtractEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneFactor,
+      vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform float uK; void main() { gl_FragColor = vec4(uK); }',
+    });
+    this.fadeQuad = new THREE.Mesh(new THREE.PlaneGeometry(TW + 4, TH + 4), this.fadeMat);
+    this.fadeQuad.position.set(X0 + TW / 2, TH / 2, 0);
+    this.fadeQuad.frustumCulled = false;
+    this.fadeScene = new THREE.Scene();
+    this.fadeScene.add(this.fadeQuad);
+    this.tn = 0;
+    this.wheels = new Map(); // car key -> its two rear wheels' last points [xL, zL, xR, zR, seen]
     this.n = 0;
     this.last = new Map();
     this.gain = 1; // strength of the next stamps (the other players' trails are lighter, see render3d)
@@ -167,6 +242,17 @@ export class Trails {
     });
     this.rt.texture.wrapT = THREE.RepeatWrapping;
     this.uniforms.uTrail.value = this.rt.texture;
+    // tyre tracks: half the resolution across (they mostly run along x), the same along z
+    this.tyreRT?.dispose();
+    this.tyreRT = new THREE.WebGLRenderTarget(w >> 1, h, {
+      depthBuffer: false,
+      stencilBuffer: false,
+      generateMipmaps: false,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+    });
+    this.tyreRT.texture.wrapT = THREE.RepeatWrapping;
+    this.uniforms.uTyre.value = this.tyreRT.texture;
     this.reset();
   }
 
@@ -175,7 +261,62 @@ export class Trails {
     this.needClear = true;
     this.clearedTo = null;
     this.last.clear();
+    this.wheels.clear();
     this.n = 0;
+    this.tn = 0;
+  }
+
+  /** Tyre tracks of the cars (render only, from their simulated places): each car's two rear wheels draw a
+   *  thin line of slush from where they were at the last call. cars: [{ key, x, y, vx, ca?, sa?, cross? }],
+   *  already limited to the ones in view; past MAX_TYRES segments, the others wait for the next flush. */
+  tyres(cars) {
+    for (const c of cars) {
+      const full = this.tn + 4 > MAX_TYRES; // (2 segments, each maybe twice at the seam)
+      // heading: the crossroads' cars turn (ca, sa), the others drive along x
+      const ux = c.cross ? c.ca : c.vx < 0 ? -1 : 1;
+      const uz = c.cross ? c.sa : 0;
+      // rear axle 27 behind the centre, the wheels 20 on each side (models.js, the v2 car)
+      const bx = c.x - ux * 27;
+      const bz = c.y - uz * 27;
+      const xL = bx - uz * 20;
+      const zL = bz + ux * 20;
+      const xR = bx + uz * 20;
+      const zR = bz - ux * 20;
+      let w = this.wheels.get(c.key);
+      if (!w) this.wheels.set(c.key, (w = [xL, zL, xR, zR, true]));
+      w[4] = true;
+      if (full) continue; // past the cap: it keeps its last points and draws the whole way next time
+      const d = Math.abs(w[0] - xL) + Math.abs(w[1] - zL);
+      if (d < 0.5) continue; // stopped (a red light) or just seen: nothing new, the last point stays
+      if (d < 160) {
+        this.#segment(w[0], w[1], xL, zL);
+        this.#segment(w[2], w[3], xR, zR);
+      }
+      ((w[0] = xL), (w[1] = zL), (w[2] = xR), (w[3] = zR));
+    }
+  }
+
+  #segment(x0, z0, x1, z1) {
+    if (this.clearedTo == null) return;
+    if (Math.max(x0, x1) < X0 || Math.min(x0, x1) > X0 + TW) return;
+    if (Math.min(z0, z1) < this.clearedTo || Math.max(z0, z1) > this.clearedTo + TH - 96) return;
+    const zr = ((z0 % TH) + TH) % TH;
+    const z1r = zr + z1 - z0;
+    this.#pushTyre(x0, zr, x1, z1r);
+    // near the seam of the ring: also on the other side
+    if (Math.min(zr, z1r) < 7) this.#pushTyre(x0, zr + TH, x1, z1r + TH);
+    else if (Math.max(zr, z1r) > TH - 7) this.#pushTyre(x0, zr - TH, x1, z1r - TH);
+  }
+
+  #pushTyre(x0, z0, x1, z1) {
+    if (this.tn >= MAX_TYRES) return;
+    const i = this.tn++;
+    this.tA.array[i * 4] = x0;
+    this.tA.array[i * 4 + 1] = z0;
+    this.tA.array[i * 4 + 2] = x1;
+    this.tA.array[i * 4 + 3] = z1;
+    this.tW.array[i * 2] = 3.5; // half a tyre track (the tyre is 6 wide, models.js, plus its splash)
+    this.tW.array[i * 2 + 1] = 0.5 + Math.random() * 0.2; // a little uneven: slush, not paint
   }
 
   /** One stamp at world (x, z), radius r. kind: { groove, rim, wet } in 0..1. */
@@ -337,17 +478,23 @@ export class Trails {
   }
 
   /** Before each frame: clear the rows that are about to appear ahead, render the new stamps. */
-  flush(zTop, zBot = zTop) {
+  flush(zTop, zBot = zTop, wt = 0) {
     const gl = this.gl;
     this.uniforms.uTrailTime.value = performance.now() / 1000;
     // retour 40: the ring also follows the view downwards (the practice village, below the start)
     const down = this.clearedTo != null && ringMove(this.clearedTo, zTop, zBot).to > this.clearedTo;
+    // the tyre tracks fade with the world clock (a paused game keeps them), by whole steps of 1/255 (what
+    // an 8-bit target subtracts), 2 at least; the remainder carries over. Only while some can be left.
+    if (this.tn) this.tyreWt = wt;
+    const dt = wt - (this.fadeT ?? wt);
+    const steps = dt > 0 ? Math.min(255, Math.floor((dt / TYRE_FADE) * 255)) : 0;
+    const fadeNow = steps >= 2 && wt - (this.tyreWt ?? -Infinity) < TYRE_FADE * 1.2;
+    if (dt <= 0 || dt > TYRE_FADE) this.fadeT = wt; // (the clock went back or jumped: start again from here)
+    else if (fadeNow) this.fadeT += (steps / 255) * TYRE_FADE;
+    else if (steps >= 2) this.fadeT = wt; // nothing left to fade
     // nothing to clear nor stamp this frame: skip the render-target switch (a full tile flush on mobile GPUs)
-    if (!this.needClear && !this.n && !down && this.clearedTo != null && zTop - 64 >= this.clearedTo) {
-      for (const [id, l] of this.last) {
-        if (!l.seen) this.last.delete(id);
-        else l.seen = false;
-      }
+    if (!this.needClear && !this.n && !this.tn && !fadeNow && !down && this.clearedTo != null && zTop - 64 >= this.clearedTo) {
+      this.#forget();
       return;
     }
     const prevTarget = gl.getRenderTarget();
@@ -359,6 +506,9 @@ export class Trails {
       const ca = gl.getClearAlpha();
       gl.setClearColor(0x000000, 0);
       gl.clear(true, false, false);
+      gl.setRenderTarget(this.tyreRT);
+      gl.clear(true, false, false);
+      gl.setRenderTarget(this.rt);
       gl.setClearColor(cc, ca);
       this.needClear = false;
       this.clearedTo = zTop;
@@ -377,11 +527,37 @@ export class Trails {
       gl.render(this.scene, this.camera);
       this.n = 0;
     }
+    if (this.tn || fadeNow) {
+      gl.setRenderTarget(this.tyreRT);
+      if (fadeNow) {
+        this.fadeMat.uniforms.uK.value = steps / 255;
+        gl.render(this.fadeScene, this.camera);
+      }
+      if (this.tn) {
+        for (const a of [this.tA, this.tW]) {
+          a.clearUpdateRanges();
+          a.addUpdateRange(0, this.tn * a.itemSize);
+          a.needsUpdate = true;
+        }
+        this.tyreMesh.geometry.instanceCount = this.tn;
+        gl.render(this.tyreScene, this.camera);
+        this.tn = 0;
+      }
+    }
     gl.setRenderTarget(prevTarget);
     gl.autoClear = prevAuto;
+    this.#forget();
+  }
+
+  /** The paths (snowmen, cars) not seen since the last flush are forgotten. */
+  #forget() {
     for (const [id, l] of this.last) {
       if (!l.seen) this.last.delete(id);
       else l.seen = false;
+    }
+    for (const [k, w] of this.wheels) {
+      if (!w[4]) this.wheels.delete(k);
+      else w[4] = false;
     }
   }
 
@@ -403,6 +579,9 @@ export class Trails {
       q.scale.set(TW + 4, p[1] + 1, 1);
     });
     this.gl.render(this.clearScene, this.camera);
+    this.gl.setRenderTarget(this.tyreRT);
+    this.gl.render(this.clearScene, this.camera);
+    this.gl.setRenderTarget(this.rt);
   }
 }
 
@@ -557,21 +736,30 @@ export function roadTrailMaterial(trails) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform sampler2D uTrail; uniform vec4 uTrailMap;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform sampler2D uTrail; uniform sampler2D uTyre; uniform vec4 uTrailMap;')
       .replace(
         '#include <map_fragment>',
         `vec2 wp = vWPos.xz;
         float tu = (wp.x - uTrailMap.x) / uTrailMap.y;
-        vec4 tr = texture2D(uTrail, vec2(tu, mod(wp.y, uTrailMap.z) / uTrailMap.z));
-        tr *= smoothstep(0.0, 0.02, tu) * (1.0 - smoothstep(0.98, 1.0, tu));
+        vec2 tuv = vec2(tu, mod(wp.y, uTrailMap.z) / uTrailMap.z);
+        float edge = smoothstep(0.0, 0.02, tu) * (1.0 - smoothstep(0.98, 1.0, tu));
+        vec4 tr = texture2D(uTrail, tuv) * edge;
+        vec2 ty = texture2D(uTyre, tuv).rg * edge;   // the cars' tyre tracks (fading): wet line, slush pushed aside
         // smooth snow trail on the dark asphalt; darker slush where wet (fireballs / melting)
-        float a = clamp(tr.r * 0.9 + tr.g * (1.0 - tr.r) * 0.45 + tr.b * 0.25, 0.0, 1.0);
-        if (a < 0.01) discard;
+        float a = clamp(tr.r * 0.9 + tr.g * (1.0 - tr.r) * 0.45 + tr.b * 0.25, 0.0, 1.0) * 0.62;
+        float at = ty.r * 0.85;
+        float ar = ty.g * (1.0 - ty.r) * 0.35;
+        float am = max(a, max(at, ar));
+        if (am < 0.006) discard;
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.49, 0.58), clamp(tr.b * 0.85, 0.0, 1.0));
-        diffuseColor.a *= a * 0.62;`,
+        // tyre tracks: a dark wet line edged with grey slush on the asphalt, dark furrows through the
+        // snow the snowmen left there
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.8, 0.87), ar / am);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.11, 0.13, 0.16), at / am);
+        diffuseColor.a *= am;`,
       );
   };
-  mat.customProgramCacheKey = () => 'bonhomme-road-trails-3';
+  mat.customProgramCacheKey = () => 'bonhomme-road-trails-4';
   return mat;
 }
 

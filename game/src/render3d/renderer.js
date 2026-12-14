@@ -3478,6 +3478,7 @@ export class Renderer3D {
     this.camAlt = 0;
     for (const id of [...this.deathAnims.keys()]) this.#clearDeathAnim(id);
     this.trails.reset();
+    this.furrowW = 0;
     for (const t of this.texts) t.sprite.visible = false;
     this.fenceCell = null;
     this.crossPosts?.clear();
@@ -4236,7 +4237,7 @@ export class Renderer3D {
       for (const cw of sim.active.values())
         for (const b of cw.balls) if (b.kind === 1 && b.y > zTop && b.y < zBot) this.trails.stamp(b.x, b.y, ballHalf(b) * 2.2, 0, 0, 0.22);
     }
-    if (this.frameN % (this.q.trailEvery || 1) === 0) this.trails.flush(zTop, zBot);
+    if (this.frameN % (this.q.trailEvery || 1) === 0) this.trails.flush(zTop, zBot, wt);
     this.#updateParticles(focusZ);
     for (const t of this.texts)
       if (t.sprite.visible) (t.sprite.position.set(t.x, 34 + t.age * 0.035, t.z), (t.sprite.material.opacity = 1 - (t.age / 900) ** 2));
@@ -5666,6 +5667,13 @@ export class Renderer3D {
       }
     }
     if (sim.wrecks?.size) for (let i = list.length; i--;) if (sim.wrecks.has(list[i].key)) list.splice(i, 1); // rules ≥ 31: broken on a stone (marchand3d.js)
+    // their tyre tracks in the slush (trails.js): only the cars in view, on the roads that show trails
+    if (this.trails && (this.q.roadTrail ?? 1) !== 0) {
+      const tc = (this._tyreCars ||= []);
+      tc.length = 0;
+      for (const c of list) if (c.y > this.viewTop - 60 && c.y < this.camBottom + 60 && c.x > -260 && c.x < W + 260) tc.push(c);
+      this.trails.tyres(tc);
+    }
     const seen = new Set();
     if (gfx('car')) {
       // v2 cars: all instanced (fleets.js), their look kept while they are around
@@ -6202,24 +6210,29 @@ export class Renderer3D {
       const trailLook = lookOf(view.me.skin).trail;
       this.#aura(v, p, R);
       const magVacuum = sim.rules >= 35 && (p.aimant > 0 || p.magnet > 0) && p.fresh >= 2 && !(p.air > 0);
+      if (p.sled) this.furrowW = 0; // (off the sled, the furrow starts again at his width)
       for (let i = 0; i + 3 < path.length && !p.sled; i += 4) {
         // (on the sled: only its runners leave grooves, #updateSleds)
         const melt = clamp((70 - path[i + 3]) / 70, 0, 1);
+        // the furrow is as wide as he is, eased: it widens as he grows and narrows as he melts, and a
+        // gift or a hit changes it over a few ticks rather than in one step
+        const pw = path[i + 2];
+        const fw = (this.furrowW = this.furrowW > 0 ? this.furrowW + (pw - this.furrowW) * 0.2 : pw);
         // a roll or magnet ground-snow vacuum flattens a wide packed band (distinct from the walking groove)
         if (dashes[i / 4] || (!view.me.path?.length && p.dash > 0))
-          this.trails.trace('me', path[i], path[i + 1], path[i + 2] * 0.25 * 1.4, 0.45, 1, melt * 0.7, trailLook === 'pattes' ? 'neige' : trailLook);
+          this.trails.trace('me', path[i], path[i + 1], fw * 0.25 * 1.4, 0.45, 1, melt * 0.7, trailLook === 'pattes' ? 'neige' : trailLook);
         else if (magVacuum)
           this.trails.trace(
             'me',
             path[i],
             path[i + 1],
-            path[i + 2] * 0.25 * (sim.rules >= 42 ? 1.95 : 1.65),
+            fw * 0.25 * (sim.rules >= 42 ? 1.95 : 1.65),
             0.45,
             1,
             melt * 0.7,
             trailLook === 'pattes' ? 'neige' : trailLook,
           );
-        else this.trails.trace('me', path[i], path[i + 1], path[i + 2] * 0.25 * 1.05, 1, 1, melt * 0.7, trailLook);
+        else this.trails.trace('me', path[i], path[i + 1], fw * 0.25 * 1.05, 1, 1, melt * 0.7, trailLook);
       }
     }
     // who walks on the ground (the workshop's riding gifts get crushed or knocked off: biomes3d.js)
