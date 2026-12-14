@@ -7,401 +7,56 @@
  * License, or (at your option) any later version. See LICENSE.
  */
 
-// Hour: the truth of one village of a period (Durable Object named by its key: YYYYMMDD for a day,
-// YYYYMMDDHH for an hour; « hour » below means either). Run tickets, the replay of runs (the only place the
-// sim runs on the server), the ranking of the period, the carrots, the public echo and the directory of its
-// rooms. Everything sits in its SQLite, thrown away 48 h after the end of the period. Rooms and the Worker
-// call it by RPC; it has no socket of its own.
+// The Hour as a Durable Object (partyserver): core/hour.js on this object's SQLite and alarm. Rooms and the
+// Worker call it by RPC.
 import { Server } from 'partyserver';
 import { stub } from './stub.js';
-import { RULES, TICK_MS, TRACK_EVERY, MAX_TICKS, W } from '../../game/src/sim/sim.js';
-import { villageOf } from '../../game/src/local/period.js';
-import {
-  ROOM_FILL,
-  START_SLACK,
-  END_EARLY_MS,
-  END_LATE_MS,
-  END_GRACE_MS,
-  TOP_N,
-  CARROTS_N,
-  RUNS_KEPT,
-  KEEP_MS,
-  publicRoom,
-  privateRoom,
-  CODE_RE,
-} from '../../game/src/backend/protocol.js';
-import { verifyRun } from './verify.js';
-
-/** Runs whose inputs are kept after a mismatch, to be replayed by hand. */
-const KEEP_MISMATCH = 20;
-/** A player starts at most one run in this long (a ticket each). */
-const TICKET_EVERY_MS = 2000;
-/** A room counted full and not heard from for this long is asked its players again (join). */
-const CHECK_MS = 30_000;
-/** Other rooms are told the ranking changed at most this often. */
-const NOTIFY_EVERY_MS = 1000;
-/** The lowest a carrot can be (y grows downwards; the start line is near 330). */
-const START_Y_MAX = 400;
-
-const SCHEMA = `
-CREATE TABLE IF NOT EXISTS tickets (
-  run_id TEXT PRIMARY KEY, player TEXT NOT NULL, start_tick INTEGER NOT NULL, rules INTEGER NOT NULL,
-  at INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS tickets_player ON tickets (player, at);
-CREATE TABLE IF NOT EXISTS runs (
-  run_id TEXT PRIMARY KEY, player TEXT NOT NULL, name TEXT NOT NULL, score INTEGER NOT NULL,
-  x INTEGER NOT NULL, y INTEGER NOT NULL, ticks INTEGER NOT NULL, at INTEGER NOT NULL, status TEXT NOT NULL,
-  skin TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS runs_rank ON runs (status, score DESC);
-CREATE INDEX IF NOT EXISTS runs_at ON runs (at DESC);
-CREATE INDEX IF NOT EXISTS runs_player ON runs (player, at DESC);
-CREATE TABLE IF NOT EXISTS echo (
-  id INTEGER PRIMARY KEY CHECK (id = 1), run_id TEXT NOT NULL, score INTEGER NOT NULL, every INTEGER NOT NULL,
-  name TEXT NOT NULL, track BLOB NOT NULL
-);
-CREATE TABLE IF NOT EXISTS rooms (name TEXT PRIMARY KEY, shard INTEGER, players INTEGER NOT NULL, at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
-`;
+import { HourCore } from './core/hour.js';
 
 export class Hour extends Server {
-  #ready = false;
-  /** Clock offset (tests only: env.TEST). */
-  #skew = 0;
+  #core = new HourCore({
+    key: this.name, // from ctx.id.name: known as soon as the object is made
+    sql: (q, ...args) => this.ctx.storage.sql.exec(q, ...args).toArray(),
+    setAlarm: (ms) => this.ctx.storage.setAlarm(ms),
+    deleteAll: () => this.ctx.storage.deleteAll(),
+    room: (name) => stub(this.env.Room, name),
+    env: this.env,
+  });
 
-  now() {
-    return Date.now() + this.#skew;
+  onAlarm() {
+    return this.#core.onAlarm();
   }
-
-  get key() {
-    return this.name;
-  }
-
-  #sql(q, ...args) {
-    return this.ctx.storage.sql.exec(q, ...args);
-  }
-
-  #meta(k, fallback = null) {
-    const r = this.#sql('SELECT v FROM meta WHERE k = ?', k).toArray()[0];
-    return r ? r.v : fallback;
-  }
-
-  #setMeta(k, v) {
-    this.#sql('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v', k, String(v));
-  }
-
-  /** Tables, the rules of the hour (frozen at creation), the purge alarm. */
-  async #init() {
-    if (this.#ready) return;
-    this.#sql(SCHEMA);
-    // an hour created by an older version (a deploy during the hour): its runs get the newer columns
-    if (
-      !this.#sql('PRAGMA table_info(runs)')
-        .toArray()
-        .some((c) => c.name === 'skin')
-    )
-      this.#sql("ALTER TABLE runs ADD COLUMN skin TEXT NOT NULL DEFAULT ''");
-    if (this.#meta('rules') == null) {
-      this.#setMeta('rules', RULES);
-      this.#setMeta('rev', 0);
-      await this.ctx.storage.setAlarm(villageOf(this.key).end + KEEP_MS);
-    }
-    this.#ready = true;
-  }
-
-  async onAlarm() {
-    await this.ctx.storage.deleteAll();
-    this.#reads.clear();
-    this.#ready = false;
-  }
-
-  // ── tests ────────────────────────────────────────────────────────────────
-  /** Moves this hour's clock (tests only). */
   setSkew(ms) {
-    if (this.env.TEST !== '1') throw new Error('tests only');
-    this.#skew = ms;
+    return this.#core.setSkew(ms);
   }
-
-  // ── rooms ────────────────────────────────────────────────────────────────
-  /** { rules, rev } of the hour. */
-  async info() {
-    await this.#init();
-    return { rules: +this.#meta('rules'), rev: +this.#meta('rev', 0) };
+  info() {
+    return this.#core.info();
   }
-
-  /** The room to join: the private room of `code`, or the first public shard under ROOM_FILL players. */
-  async join(code) {
-    await this.#init();
-    const at = this.now();
-    if (code) {
-      if (!CODE_RE.test(code)) return null;
-      return privateRoom(this.key, code); // listed by its first connection (setCount): asking costs nothing
-    }
-    // a room's count comes from the room itself, at each connection and each leave; but a room stopped without
-    // its onClose (a crash, a deploy: Cloudflare restarts the Durable Objects) keeps its last count, and a room
-    // seen full would never be joined again, so never corrected: a full one not heard from lately is asked
-    // again, first (at most once per CHECK_MS each)
-    const stale = this.#sql('SELECT name FROM rooms WHERE shard IS NOT NULL AND players >= ? AND at < ? ORDER BY shard', ROOM_FILL, at - CHECK_MS)
-      .toArray()
-      .map((r) => r.name);
-    if (stale.length) {
-      // claimed before asking (other joins come in during the calls: they don't ask again), asked together, and a
-      // count the room sent meanwhile (a later `at`) is kept over the answer
-      this.#sql('UPDATE rooms SET at = ? WHERE name IN (SELECT value FROM json_each(?))', at, JSON.stringify(stale));
-      const counts = await Promise.all(
-        stale.map((name) =>
-          stub(this.env.Room, name)
-            .headcount()
-            .catch(() => null),
-        ),
-      );
-      stale.forEach((name, i) => counts[i] != null && this.#sql('UPDATE rooms SET players = ? WHERE name = ? AND at = ?', counts[i], name, at));
-    }
-    const open = this.#sql('SELECT shard FROM rooms WHERE shard IS NOT NULL AND players < ? ORDER BY shard LIMIT 1', ROOM_FILL).toArray()[0];
-    if (open) return publicRoom(this.key, open.shard);
-    const n = (this.#sql('SELECT MAX(shard) AS m FROM rooms').toArray()[0]?.m ?? -1) + 1;
-    this.#sql('INSERT INTO rooms (name, shard, players, at) VALUES (?, ?, 0, ?)', publicRoom(this.key, n), n, at);
-    return publicRoom(this.key, n);
+  join(code) {
+    return this.#core.join(code);
   }
-
-  /** A room tells how many players it has now. */
-  async setCount(room, n, shard = null) {
-    await this.#init();
-    this.#sql(
-      'INSERT INTO rooms (name, shard, players, at) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET players = excluded.players, at = excluded.at',
-      room,
-      shard,
-      n,
-      this.now(),
-    );
+  setCount(room, n, shard) {
+    return this.#core.setCount(room, n, shard);
   }
-
-  // ── runs ─────────────────────────────────────────────────────────────────
-  /** A run starts: its ticket, if it starts now on the world clock. One open ticket per player. */
-  async ticket(player, runId, startTick, at = null) {
-    await this.#init();
-    if (typeof runId !== 'string' || runId.length > 64 || !Number.isInteger(startTick)) return { ok: false, why: 'bad' };
-    const v = villageOf(this.key);
-    const now = at ?? this.now(); // when the room received it: a queue here must not make it late
-    const last = this.#sql('SELECT MAX(at) AS a FROM tickets WHERE player = ?', player).toArray()[0]?.a;
-    if (last != null && now - last < TICKET_EVERY_MS) return { ok: false, why: 'rate' };
-    if (now > v.end) return { ok: false, why: 'hour' };
-    if (Math.abs(startTick - (now - v.epoch) / TICK_MS) > START_SLACK) return { ok: false, why: 'clock' };
-    this.#sql('DELETE FROM tickets WHERE player = ? AND used = 0', player);
-    this.#sql(
-      'INSERT INTO tickets (run_id, player, start_tick, rules, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (run_id) DO NOTHING',
-      runId,
-      player,
-      startTick,
-      +this.#meta('rules'),
-      now,
-    );
-    return { ok: true };
+  ticket(player, runId, startTick, at) {
+    return this.#core.ticket(player, runId, startTick, at);
   }
-
-  #best(player) {
-    return this.#sql("SELECT MAX(score) AS s FROM runs WHERE player = ? AND status = 'verified'", player).toArray()[0]?.s || 0;
+  end(player, name, runId, run, fromRoom, at) {
+    return this.#core.end(player, name, runId, run, fromRoom, at);
   }
-
-  #top() {
-    return this.#sql(
-      `WITH best AS (
-         SELECT player, MAX(score) AS score, MIN(at) AS at,
-           (SELECT name FROM runs r2 WHERE r2.player = runs.player ORDER BY at DESC LIMIT 1) AS name
-         FROM runs WHERE status = 'verified' AND player NOT IN (SELECT value FROM json_each(?)) GROUP BY player)
-       SELECT player, score, name FROM best ORDER BY score DESC, at ASC LIMIT ?`,
-      this.#banned(),
-      TOP_N,
-    ).toArray();
+  rename(player, name, fromRoom) {
+    return this.#core.rename(player, name, fromRoom);
   }
-
-  /** The players banned by hand (env.BANNED: hashes of pid): refused by the rooms, hidden here. */
-  #banned() {
-    return JSON.stringify((this.env.BANNED || '').split(',').filter(Boolean));
+  snapshot() {
+    return this.#core.snapshot();
   }
-
-  #bump() {
-    this.#reads.clear(); // the snapshot and the echo change with it
-    const rev = +this.#meta('rev', 0) + 1;
-    this.#setMeta('rev', rev);
-    return rev;
+  echo() {
+    return this.#core.echo();
   }
-
-  /**
-   * The end of a run: checked in the order of the spec (ticket, length, real time, replay), then kept.
-   * @returns {{ status: 'verified'|'unranked'|'mismatch'|'rejected', why?: string, lag?: number, score: number, rank: number, hourBest: number, rev: number, changed: boolean }}
-   */
-  async end(player, name, runId, { score, x, y, ticks, rle, skin = '' }, fromRoom = null, at = null) {
-    await this.#init();
-    const now = at ?? this.now(); // when the room received it: a queue of replays here must not make it late
-    let cx = 0; // where his carrot goes (set below)
-    let cy = 0;
-    const done = (status, why, extra = {}) => {
-      const top = this.#top();
-      return {
-        status,
-        why,
-        score,
-        rank: top.findIndex((t) => t.player === player) + 1 || null, // null: outside the top
-        x: cx,
-        y: cy,
-        hourBest: top[0]?.score || 0,
-        rev: +this.#meta('rev', 0),
-        changed: false,
-        ...extra,
-      };
-    };
-    if (typeof runId !== 'string' || !Number.isFinite(score) || !Number.isFinite(x) || !Number.isFinite(y)) return done('rejected', 'bad');
-    if (!(score > 0)) return done('rejected', 'empty');
-    const t = this.#sql('SELECT * FROM tickets WHERE run_id = ?', runId).toArray()[0];
-    if (!t || t.used || t.player !== player) return done('rejected', 'ticket');
-    this.#sql('UPDATE tickets SET used = 1 WHERE run_id = ?', runId);
-    if (!Number.isInteger(ticks) || ticks <= 0 || ticks > MAX_TICKS || !Array.isArray(rle)) return done('rejected', 'length');
-    const v = villageOf(this.key);
-    const lag = now - (v.epoch + (t.start_tick + ticks) * TICK_MS);
-    if (lag < -END_EARLY_MS || lag > END_LATE_MS) return done('rejected', 'time', { lag: Math.round(lag) });
-    if (now > v.end + END_GRACE_MS) return done('rejected', 'over'); // the period is over (and its grace)
-
-    // where the carrot goes: the replay's when replayed; else what he says, kept on the course near his score
-    cx = Math.min(W, Math.max(0, Math.round(x)));
-    cy = Math.min(START_Y_MAX, Math.max(-(score + 50) * 10, Math.round(y)));
-    const keep = (status) => (
-      this.#reads.clear(), // a new carrot, even unranked
-      this.#sql(
-        'INSERT INTO runs (run_id, player, name, score, x, y, ticks, at, status, skin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        runId,
-        player,
-        name,
-        Math.round(score),
-        cx,
-        cy,
-        ticks,
-        now,
-        status,
-        typeof skin === 'string' ? skin.slice(0, 64) : '',
-      ),
-      // his RUNS_KEPT best runs of the hour stay (mismatches last; at a tie, the verified one first: his
-      // ranking), the others go: the base, the snapshot and
-      // the carrots stay bounded, and each player is shown by his best runs
-      this.#sql(
-        "DELETE FROM runs WHERE player = ? AND run_id NOT IN (SELECT run_id FROM runs WHERE player = ? ORDER BY status = 'mismatch', score DESC, status = 'verified' DESC, at DESC LIMIT ?)",
-        player,
-        player,
-        RUNS_KEPT,
-      )
-    );
-    // only the runs that can change the ranking (the player's best of the hour) are replayed
-    if (score <= this.#best(player)) {
-      keep('unranked');
-      return done('unranked');
-    }
-    const r = verifyRun({ seed: v.seed, startTick: t.start_tick, rules: t.rules, rle, ticks, score }, { track: true });
-    if (!r.ok) {
-      if (r.why === 'length') return done('rejected', 'length');
-      keep('mismatch');
-      this.#setMeta(`mismatch:${runId}`, JSON.stringify({ seed: v.seed, startTick: t.start_tick, rules: t.rules, ticks, score, replayed: r.score, rle }));
-      const old = this.#sql("SELECT k FROM meta WHERE k LIKE 'mismatch:%' ORDER BY rowid DESC LIMIT -1 OFFSET ?", KEEP_MISMATCH).toArray();
-      for (const o of old) this.#sql('DELETE FROM meta WHERE k = ?', o.k);
-      return done('mismatch', 'replay', { replayed: r.score });
-    }
-    const prevBest =
-      this.#sql("SELECT MAX(score) AS s FROM runs WHERE status = 'verified' AND player NOT IN (SELECT value FROM json_each(?))", this.#banned()).toArray()[0]
-        ?.s || 0;
-    ((cx = r.x), (cy = r.y));
-    keep('verified');
-    if (score > prevBest && r.track) {
-      const track = new Int32Array(r.track);
-      this.#sql(
-        'INSERT INTO echo (id, run_id, score, every, name, track) VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET run_id = excluded.run_id, score = excluded.score, every = excluded.every, name = excluded.name, track = excluded.track',
-        runId,
-        score,
-        TRACK_EVERY,
-        name,
-        track.buffer,
-      );
-    }
-    const rev = this.#bump();
-    await this.#notify(rev, fromRoom);
-    return done('verified', undefined, { rev, changed: true });
+  mismatches() {
+    return this.#core.mismatches();
   }
-
-  /** The player chose a name: his runs of the hour carry it. */
-  async rename(player, name, fromRoom = null) {
-    await this.#init();
-    const n = this.#sql('SELECT COUNT(*) AS n FROM runs WHERE player = ?', player).toArray()[0].n;
-    if (!n) return { rev: +this.#meta('rev', 0), changed: false };
-    this.#sql('UPDATE runs SET name = ? WHERE player = ?', name, player);
-    this.#sql('UPDATE echo SET name = ? WHERE run_id IN (SELECT run_id FROM runs WHERE player = ?)', name, player);
-    const rev = this.#bump();
-    await this.#notify(rev, fromRoom);
-    return { rev, changed: true };
-  }
-
-  /** The other rooms of the hour (with players) learn that the ranking changed. */
-  // at most once a second (the latest rev): a burst of runs or renames is one message to each room
-  #notified = 0;
-  #notifyLater = null;
-  async #notify(rev, fromRoom) {
-    const wait = this.#notified + NOTIFY_EVERY_MS - Date.now();
-    if (wait > 0) {
-      this.#notifyLater ??= setTimeout(() => {
-        this.#notifyLater = null;
-        this.#notify(+this.#meta('rev', 0), null);
-      }, wait);
-      return;
-    }
-    this.#notified = Date.now();
-    const rooms = this.#sql('SELECT name FROM rooms WHERE players > 0 AND name != ?', fromRoom || '').toArray();
-    await Promise.allSettled(rooms.map(async ({ name }) => stub(this.env.Room, name).bump(rev)));
-  }
-
-  // ── reads (/api/hour) ────────────────────────────────────────────────────
-  // the snapshot and the echo, built once per revision (every client of every room reads them after a 'b')
-  #reads = new Map();
-  async snapshot() {
-    await this.#init();
-    if (!this.#reads.has('snapshot')) this.#reads.set('snapshot', this.#snapshot());
-    return this.#reads.get('snapshot');
-  }
-
-  #snapshot() {
-    const top = this.#top().map((t) => ({ id: t.player.slice(0, 8), name: t.name, score: t.score }));
-    const carrots = this.#sql(
-      "SELECT run_id, player, name, score, x, y, skin FROM runs WHERE status IN ('verified', 'unranked') AND player NOT IN (SELECT value FROM json_each(?)) ORDER BY at DESC LIMIT ?",
-      this.#banned(),
-      CARROTS_N,
-    )
-      .toArray()
-      .map((r) => ({ u: `${r.player.slice(0, 8)}:${r.run_id.slice(0, 8)}`, x: r.x, y: r.y, score: r.score, name: r.name, skin: r.skin || undefined }));
-    return { key: this.key, rules: +this.#meta('rules'), rev: +this.#meta('rev', 0), top, carrots };
-  }
-
-  async echo() {
-    await this.#init();
-    if (!this.#reads.has('echo')) this.#reads.set('echo', this.#echo());
-    return this.#reads.get('echo');
-  }
-
-  #echo() {
-    // skin: the look its runner wore (the ghost wears it too; older clients ignore it)
-    const e = this.#sql('SELECT e.score, e.every, e.name, e.track, r.skin FROM echo e LEFT JOIN runs r ON r.run_id = e.run_id WHERE e.id = 1').toArray()[0];
-    return e ? { score: e.score, every: e.every, name: e.name, track: Array.from(new Int32Array(e.track)), ...(e.skin ? { skin: e.skin } : {}) } : null;
-  }
-
-  /** A mismatch kept for replaying by hand. */
-  async mismatches() {
-    await this.#init();
-    return this.#sql("SELECT k, v FROM meta WHERE k LIKE 'mismatch:%'")
-      .toArray()
-      .map((r) => JSON.parse(r.v));
-  }
-
-  /** Benchmark (wrangler dev with BENCH=1 only): replays a recorded run, returns the time it took. */
-  async bench(f) {
-    if (this.env.BENCH !== '1') throw new Error('bench only');
-    const t0 = performance.now();
-    const r = verifyRun(f, { track: true });
-    return { ok: r.ok, score: r.score, ms: performance.now() - t0 };
+  bench(f) {
+    return this.#core.bench(f);
   }
 }
