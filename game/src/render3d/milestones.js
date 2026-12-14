@@ -493,6 +493,6 @@ export class Jalons {
     // everybody cheers, arms up, for a few seconds after it is taken (then as the snowmen run past)
     if (this.tornAt && time - this.tornAt < 3500) cheer = { y: s.z };
     else cheer = runners.find((p) => p.me) || null;
-    this.crowd.update(time, zTop, zBot, cheer, r.q?.crowdDensity ?? 1);
+    this.crowd.update(time, zTop, zBot, cheer, r.q?.crowdDensity ?? 1, r.fires);
   }
 }
