@@ -1416,6 +1416,74 @@ function laneTex() {
     for (const x of [16, 22, 42, 48]) c.fillRect(x, 0, 2.5, n);
   });
 }
+const SALT_TILE = 150; // world units of the salt's picture along the lane (it repeats, locked to the ground)
+function saltTex() {
+  // the salt spread on the snow: grains sown across the lane, piled up in a ragged line along both
+  // edges, and the damp spots where they melt the snow; transparent around (seamless along u)
+  return canvasTex(128, (c, n) => {
+    const w = n * 4; // drawn on a 512 x 128 canvas
+    c.canvas.width = w;
+    c.clearRect(0, 0, w, n);
+    const r = rng('salt-grains');
+    const edge = (u, side) => n * (side < 0 ? 0.1 : 0.9) + side * (Math.sin(u * 0.05) * 2 + Math.sin(u * 0.13 + side) * 1.5);
+    const wrap = (x, draw) => [x - w, x, x + w].forEach((xx) => xx > -30 && xx < w + 30 && draw(xx));
+    // the wet sheet: the snow melting under the salt, between the two lines
+    c.fillStyle = 'rgba(150,182,228,0.38)';
+    c.beginPath();
+    for (let u = -4; u <= w + 4; u += 4) c.lineTo(u, edge(u, -1));
+    for (let u = w + 4; u >= -4; u -= 4) c.lineTo(u, edge(u, 1));
+    c.fill();
+    // damp spots, darker
+    for (let k = 0; k < 60; k++) {
+      const x = r() * w;
+      const y = n * (0.22 + 0.56 * r());
+      const rad = 6 + r() * 12;
+      wrap(x, (xx) => {
+        const g = c.createRadialGradient(xx, y, 0, xx, y, rad);
+        g.addColorStop(0, 'rgba(105,140,195,0.3)');
+        g.addColorStop(1, 'rgba(105,140,195,0)');
+        c.fillStyle = g;
+        c.fillRect(xx - rad, y - rad, rad * 2, rad * 2);
+      });
+    }
+    const grain = (x, y, s) =>
+      wrap(x, (xx) => {
+        const a = r() * Math.PI;
+        const pts = [0, 1, 2, 3].map((j) => {
+          const t = a + (j * Math.PI) / 2;
+          const d = s * (0.7 + 0.5 * r());
+          return [xx + Math.cos(t) * d, y + Math.sin(t) * d * 0.8];
+        });
+        const poly = (dx, dy) => {
+          c.beginPath();
+          pts.forEach(([px, py], j) => (j ? c.lineTo(px + dx, py + dy) : c.moveTo(px + dx, py + dy)));
+          c.closePath();
+          c.fill();
+        };
+        c.fillStyle = 'rgba(55,80,125,0.6)'; // its shadow, to read on the snow
+        poly(1, 1.6);
+        c.fillStyle = r() < 0.25 ? '#e9eef6' : '#ffffff';
+        poly(0, 0);
+      });
+    // sown grains across the lane, sparse
+    for (let k = 0; k < 110; k++) grain(r() * w, n * (0.18 + 0.64 * r()), 2.4 + r() * 2);
+    // the line of salt on each edge: a wet seam, then dense grains on it, a few big crystals
+    c.strokeStyle = 'rgba(85,120,180,0.5)';
+    c.lineWidth = 3;
+    for (const side of [-1, 1]) {
+      c.beginPath();
+      for (let u = -4; u <= w + 4; u += 4) c.lineTo(u, edge(u, side) + side);
+      c.stroke();
+    }
+    for (const side of [-1, 1]) {
+      for (let k = 0; k < 300; k++) {
+        const u = r() * w;
+        const off = (r() + r() + r() - 1.5) * 3.5; // bunched on the line
+        grain(u, edge(u, side) + off, r() < 0.1 ? 5 + r() * 2.5 : 2.4 + r() * 2);
+      }
+    }
+  });
+}
 function sledTex() {
   // retour 28: no packed strip of another colour, the snow of the field shows through; only the grooves
   // left by sleds that went down before, long gentle curves (one picture for the whole run, faded at both
@@ -1885,6 +1953,24 @@ const STACK_LUMPS = [
   [7, 5, -3, 7, 5.5, 6, 2],
   [-12, 2, 5, 7, 5, 6, 2],
 ];
+/** The salt's sheet over [xa, xb] of its lane: short fade at the front (behind the truck), longer at
+ *  the tail where the old salt is gone; u in world units, so the grains don't slide as it stretches. */
+function saltStripMesh(strip, [xa, xb], dir) {
+  const len = Math.max(1, xb - xa);
+  const fa = Math.min(len / 2, dir > 0 ? 24 : 8);
+  const fb = Math.min(len / 2, dir > 0 ? 8 : 24);
+  const xs = [xa, xa + fa, xb - fb, xb];
+  const hw = strip.userData.hw;
+  const pos = strip.geometry.attributes.position;
+  const uv = strip.geometry.attributes.uv;
+  xs.forEach((x, c) => {
+    for (const row of [0, 1]) {
+      pos.setXYZ(c * 2 + row, x, 0, row ? hw : -hw);
+      uv.setXY(c * 2 + row, x / SALT_TILE, row);
+    }
+  });
+  pos.needsUpdate = uv.needsUpdate = true;
+}
 function buildHazard(kit, h, opt = {}) {
   const g = kit.geo;
   const plowLo = Boolean(opt.plowLo);
@@ -2001,13 +2087,25 @@ function buildHazard(kit, h, opt = {}) {
       hopper.scale.set(26, 12, h.h - 10);
       hopper.position.set(-d * 34, 30, 0);
       vehicle.add(hopper);
-      kit.saltMat ||= new THREE.MeshStandardMaterial({ color: 0xa9c3dc, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.75, depthWrite: false });
-      const strip = new THREE.Mesh(g.plane, kit.saltMat);
-      strip.scale.set(1, 1, h.h - 4);
+      // the salt it leaves: a flat sheet of grains on the ground, stretched with the salty part of the
+      // lane (saltStripMesh); its picture stays put on the ground, the ends fade (vertex alpha)
+      kit.saltMat ||= new THREE.MeshStandardMaterial({ map: saltTex(), roughness: 0.6, transparent: true, depthWrite: false, vertexColors: true });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(8 * 3), 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(8 * 2), 2));
+      const up = new Float32Array(8 * 3).map((_, i) => (i % 3 === 1 ? 1 : 0));
+      const rgba = new Float32Array(8 * 4).map((_, i) => (i % 4 < 3 || (i >> 3) % 3 ? 1 : 0)); // 4 columns of 2: the end ones clear
+      geo.setAttribute('normal', new THREE.BufferAttribute(up, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(rgba, 4));
+      geo.setIndex([0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6, 6, 5, 7]);
+      const strip = new THREE.Mesh(geo, kit.saltMat);
       strip.position.set(0, 0.6, h.y);
+      strip.frustumCulled = false;
       strip.visible = false;
+      strip.userData.hw = h.h / 2 + 4; // a little wider than the lane: the lines of salt sit on its edges
       root.add(strip);
       v.strip = strip;
+      v.dispose = () => geo.dispose();
     }
     vehicle.visible = false;
     root.add(vehicle);
@@ -5208,10 +5306,7 @@ export class Renderer3D {
           if (v.strip) {
             const st = saltStrip(h, sim.t);
             v.strip.visible = Boolean(st);
-            if (st) {
-              v.strip.scale.x = Math.max(1, st[1] - st[0]);
-              v.strip.position.x = (st[0] + st[1]) / 2;
-            }
+            if (st) saltStripMesh(v.strip, st, h.dir);
           }
         } else if (h.kind === 'dog') {
           const d = sim.dogs?.get(h.id);
