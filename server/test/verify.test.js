@@ -31,7 +31,8 @@ describe('rejections', () => {
     expect(verifyRun({ ...f, rle: encodeRle(inputs.slice(0, -300)) })).toMatchObject({ ok: false, why: 'length' });
   });
   test('truncated rle, with the ticks that go with it', () => {
-    const inputs = decodeRle(f.rle).slice(0, -300);
+    // 10 s off: a run may end with a few seconds that gain no ground (melt-15 under rules 51 does)
+    const inputs = decodeRle(f.rle).slice(0, -600);
     expect(verifyRun({ ...f, rle: encodeRle(inputs), ticks: inputs.length })).toMatchObject({ ok: false, why: 'mismatch' });
   });
   test('score changed by hand', () => {

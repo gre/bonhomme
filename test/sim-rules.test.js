@@ -1,6 +1,6 @@
 // Older rules replay exactly as before: the runs and maps of rules 40 and 45 (recorded before rules 46), 46
-// (recorded before rules 47), 47 (recorded before rules 48), 48 (recorded before rules 49) and 49 (recorded before rules 50) give the same hashes today. A run of the hour is always replayed with the rules
-// it was played with. The current rules (50) are recorded too: a change to the sim needs a new rules number,
+// (recorded before rules 47), 47 (recorded before rules 48), 48 (recorded before rules 49), 49 (recorded before rules 50) and 50 (recorded before rules 51) give the same hashes today. A run of the hour is always replayed with the rules
+// it was played with. The current rules (51) are recorded too: a change to the sim needs a new rules number,
 // else the runs already sent this hour no longer replay to their score.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

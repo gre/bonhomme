@@ -3804,7 +3804,9 @@ export class Renderer3D {
       } else if (e.k === 'woof') {
         this.text(e.x, e.y, t('fx.woof'), '#8b5a2b', 1.2);
       } else if (e.k === 'dog') {
-        this.burst(e.x, e.y, 16, { color: [1, 1, 1], speed: 0.14, size: 3 + Math.random() * 4, life: 600, drag: 0.93, up: 0.15 });
+        // rules ≥ 51 the dog keeps biting (e.n: which bite): a smaller puff on the next bites
+        const first = !(e.n > 1);
+        this.burst(e.x, e.y, first ? 16 : 9, { color: [1, 1, 1], speed: first ? 0.14 : 0.1, size: 3 + Math.random() * 4, life: 600, drag: 0.93, up: 0.15 });
         num(e.x, e.y, '−' + -e.v, '#e63946');
       } else if (e.k === 'splash') {
         this.burst(e.x, e.y, 16, { color: [0.7, 0.85, 1], speed: 0.12, size: 3 + Math.random() * 3, life: 600, up: 0.2, drag: 0.94 });
@@ -5468,15 +5470,29 @@ export class Renderer3D {
         } else if (h.kind === 'dog') {
           const d = sim.dogs?.get(h.id);
           const home = d?.mode === 'home' || !d;
-          const x = home ? h.x + (h.x < 160 ? 22 : -22) : d.x;
-          const z = home ? h.y + 6 : d.y;
+          let x = home ? h.x + (h.x < 160 ? 22 : -22) : d.x;
+          let z = home ? h.y + 6 : d.y;
+          // on him (the sim keeps him a little inside the snowman's body): drawn at its edge, his snout in the snow
+          const me = sim.p;
+          const ex = x - me.x;
+          const ez = z - me.y;
+          const ed = Math.sqrt(ex * ex + ez * ez);
+          const edge = me.w * 0.33 + 14;
+          const onHim = !home && !me.dead && ed < edge; // chasing, or given up right there
+          if (onHim && ed > 0.01) ((x = me.x + (ex / ed) * edge), (z = me.y + (ez / ed) * edge));
           const px = v.dog.position.x;
           const pz = v.dog.position.z;
-          if (Math.abs(x - px) + Math.abs(z - pz) > 0.2) v.dog.rotation.y = Math.atan2(-(z - pz), x - px);
+          if (onHim && d.mode === 'chase') v.dog.rotation.y = Math.atan2(-(me.y - z), me.x - x);
+          else if (Math.abs(x - px) + Math.abs(z - pz) > 0.2) v.dog.rotation.y = Math.atan2(-(z - pz), x - px);
           v.dog.position.set(x, 0, z);
           const run = d?.mode === 'chase';
-          v.body.position.y = 7 + (run ? Math.abs(Math.sin(time * 0.03)) * 3 : 0);
-          v.tail.rotation.y = Math.sin(time * (run ? 0.05 : 0.015)) * 0.7;
+          // rules ≥ 51: a quick lunge, head down, on each bite (d.bit: sim time of the last one)
+          const k = run && d.bites ? (sim.t - d.bit) / 220 : 1;
+          const lunge = k >= 0 && k < 1 ? Math.sin(Math.PI * k) : 0;
+          v.body.position.y = 7 + (run ? Math.abs(Math.sin(time * 0.03)) * 3 : 0) - lunge * 2;
+          v.body.position.x = lunge * 6;
+          v.body.rotation.z = -lunge * 0.45;
+          v.tail.rotation.y = Math.sin(time * (run ? (d.bites ? 0.09 : 0.05) : 0.015)) * 0.7;
         } else if (h.kind === 'sun') {
           const ps = sunPatches(h, sim.t);
           ps.forEach((p, k) => {

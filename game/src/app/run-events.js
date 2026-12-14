@@ -71,10 +71,10 @@ export function feelEvent(e, sim) {
     case 'woof':
       audio.play('woof');
       break;
-    case 'dog':
-      audio.play('woof');
-      audio.play('fire', 0.5);
-      gamepad.rumble(90, 0.4);
+    case 'dog': // rules ≥ 51 he keeps biting (e.n: which bite): the bark on the first and every third
+      if (!(e.n > 1) || e.n % 3 === 1) audio.play('woof');
+      audio.play('fire', e.n > 1 ? 0.3 : 0.5);
+      gamepad.rumble(e.n > 1 ? 50 : 90, e.n > 1 ? 0.25 : 0.4);
       break;
     case 'salt':
     case 'sun':
