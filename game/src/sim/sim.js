@@ -185,7 +185,12 @@ const UP_DIR = 25; // direction index of -π/2 (up the map)
 //      the run: it no longer blocks him, the snowballs or the other bales. Before, the vehicles went
 //      through it and it stayed solid. The bales of the map never lie on a road, so only a pushed one can
 //      meet a vehicle: the runs where no bale reaches a road are the same as under rules 48
-export const RULES = 49;
+//  50: he goes as far left and right as the fence along the track (EDGE_RULES): his body touches its posts,
+//      small or big. Before, his centre stayed half his width from the field's edge, a gap of a quarter of
+//      his width plus the posts' distance to the field (more when he is big)
+export const RULES = 50;
+/** Rules ≥ EDGE_RULES: his body goes up to the fence along the track (see 50 above, edgeHalf). */
+export const EDGE_RULES = 50;
 /** Rules ≥ BALE_FLAT_RULES: a vehicle flattens a hay bale (see 49 above). */
 export const BALE_FLAT_RULES = 49;
 /** Rules ≥ CAR_KILL_RULES: a car takes at least CAR_DAMAGE_MIN (see 48 above). */
@@ -2075,6 +2080,13 @@ export function playerSize(life) {
   const scale = 0.6 + life / 150;
   return { w: 50 * scale, h: 40 * scale };
 }
+/** The posts of the fence along the track stand FENCE_X outside the field (render3d: at -FENCE_X and
+ *  W + FENCE_X), FENCE_IN for their inner side (posts 2.2 thick, planted a little off the line). */
+export const FENCE_X = 9;
+const FENCE_IN = 7;
+/** How close to the field's edge his centre goes, for a snowman w wide: rules ≥ EDGE_RULES, his body
+ *  (radius w / 4, as drawn and as it hits things) touches the fence; before, half his width inside. */
+export const edgeHalf = (w, rules = RULES) => (rules >= EDGE_RULES ? w * 0.25 - FENCE_IN : w / 2);
 export const toMeters = (maxProgress) => Math.floor(Math.max(0, -maxProgress) / 10);
 export function ballHalf(b) {
   return (b.kind === 0 ? 19.2 : 9.6) * b.scale;
@@ -3058,7 +3070,7 @@ export class Sim {
     const s = playerSize(p.life);
     p.w = s.w;
     p.h = s.h;
-    const hw = p.w / 2;
+    const hw = edgeHalf(p.w, this.rules);
     p.x = Math.max(hw, Math.min(p.x, W - hw));
   }
 
@@ -3646,7 +3658,8 @@ export class Sim {
         } else {
           if (ox < oy) p.x += p.x < w.x ? -ox : ox;
           else p.y += p.y < w.y ? -oy : oy;
-          p.x = Math.max(pw, Math.min(W - pw, p.x));
+          const ew = this.rules >= EDGE_RULES ? edgeHalf(p.w, this.rules) : pw;
+          p.x = Math.max(ew, Math.min(W - ew, p.x));
         }
       }
     }
