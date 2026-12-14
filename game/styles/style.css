@@ -1486,8 +1486,10 @@ body.playing #hud-race:not([hidden]) ~ .hud-loot {
   min-width: 0;
 }
 #hud-stuck kbd {
-  font: 750 12.5px/1 inherit;
   font-family: inherit;
+  font-weight: 750;
+  font-size: 12.5px;
+  line-height: 1;
   min-width: 22px;
   height: 22px;
   padding: 0 5px;

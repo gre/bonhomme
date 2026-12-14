@@ -146,11 +146,10 @@ export function showHint() {
   const h = $('hint');
   const k = HELP_ROWS[app.lastInputKind] ? app.lastInputKind : 'keys';
   h.dataset.kind = k;
-  h.innerHTML =
-    HELP_ROWS[k]
-      .filter(([, , only]) => only !== 'online' || ctx.backend.canEmote?.()) // emotes: only where they reach someone
-      .map(([key, label]) => `<div class="ctl-row"><span class="ctl-k">${key}</span><span class="ctl-t">${t(label)}</span></div>`)
-      .join('');
+  h.innerHTML = HELP_ROWS[k]
+    .filter(([, , only]) => only !== 'online' || ctx.backend.canEmote?.()) // emotes: only where they reach someone
+    .map(([key, label]) => `<div class="ctl-row"><span class="ctl-k">${key}</span><span class="ctl-t">${t(label)}</span></div>`)
+    .join('');
   h.style.opacity = '';
   h.hidden = false;
   placeHint();
@@ -330,6 +329,7 @@ const ROLL_HINT_KEY = 'bonhomme:v1:roll-hint';
 const ROLL_KEY = { keys: 'C', mouse: 'C', pad: 'B' }; // touch: the Roll button itself nods
 let rollHinted = false;
 let rollHintTimer = 0;
+let rollHintAt = 0;
 /** Not shown yet in this browser session (sessionStorage: kept while the tab lives, not on the device). */
 export function rollHintDue() {
   if (rollHinted) return false;
@@ -341,9 +341,7 @@ export function rollHintDue() {
 }
 export function showRollHint() {
   rollHinted = true;
-  try {
-    sessionStorage.setItem(ROLL_HINT_KEY, '1');
-  } catch {}
+  rollHintAt = performance.now();
   const el = $('hud-stuck');
   const key = touchUI() ? '' : ROLL_KEY[app.lastInputKind] || 'C';
   el.querySelector('b').textContent = t('hud.stuckRoll');
@@ -355,8 +353,14 @@ export function showRollHint() {
   clearTimeout(rollHintTimer);
   rollHintTimer = setTimeout(hideRollHint, 6000);
 }
-export function hideRollHint() {
+/** `rolled`: he rolled, so it was read. Cut short otherwise (pause, death in the first 2 s): it may come again. */
+export function hideRollHint(rolled = false) {
   if ($('hud-stuck').hidden) return;
+  if (rolled || performance.now() - rollHintAt >= 2000) {
+    try {
+      sessionStorage.setItem(ROLL_HINT_KEY, '1');
+    } catch {}
+  } else rollHinted = false;
   clearTimeout(rollHintTimer);
   $('hud-stuck').hidden = true;
   $('btn-dash').classList.remove('nudge');

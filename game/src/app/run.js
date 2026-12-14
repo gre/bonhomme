@@ -120,7 +120,7 @@ export function stepRun() {
 /** « Too big to pass? Roll », once per browser session: when his size has held him back for 2.5 s. */
 function stuckHint(sim, d) {
   const p = sim.p;
-  if (p.dash > 0) return hideRollHint(); // he rolls: said
+  if (p.dash > 0) return hideRollHint(true); // he rolls: read
   if (!rollHintDue()) return;
   const up = pushesUp(d);
   const bump = !!p.bump;
@@ -146,6 +146,7 @@ function onDeath() {
   record();
   $('hint').hidden = true;
   hideCoach();
+  hideRollHint();
   const sim = app.sim;
   const h = app.lastHit && sim.tick - app.lastHit.tick < 40 ? app.lastHit.k : 'melt';
   app.cause = t(h === 'car' ? 'end.squashed' : h === 'fire' ? 'end.burnt' : h === 'grizzly' ? 'end.mauled' : 'end.melted');
