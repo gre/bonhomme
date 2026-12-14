@@ -89,7 +89,11 @@
         <!-- the panel of the home screen (the Customize button, or the snowman by the title): me, how I play, the scores -->
         <div id="home-drawer" class="home-drawer" hidden>
           <section class="dr-sec">
-            <div class="dr-head dr-title"><span data-i18n="home.you">You</span></div>
+            <div class="dr-head dr-title">
+              <span data-i18n="home.you">You</span>
+              <!-- my snowman as I dress him, turning slowly while the panel is open (app/controls.js) -->
+              <canvas id="me-preview" class="me-preview" width="192" height="192" aria-hidden="true"></canvas>
+            </div>
             <div id="home-name-row" class="dr-row" hidden>
               <label for="home-name-input" data-i18n="name.label">Nickname</label>
               <input
@@ -122,6 +126,12 @@
 
             <div id="home-scarf" class="dr-row hs-scarf" role="radiogroup" aria-label="Scarf" data-i18n-attr="aria-label:home.scarf">
               <span data-i18n="home.scarf">Scarf</span>
+            </div>
+            <div id="home-hat" class="dr-row hs-wear" role="radiogroup" aria-label="Head" data-i18n-attr="aria-label:home.hat">
+              <span data-i18n="home.hat">Head</span>
+            </div>
+            <div id="home-hands" class="dr-row hs-wear" role="radiogroup" aria-label="Hands" data-i18n-attr="aria-label:home.hands">
+              <span data-i18n="home.hands">Hands</span>
             </div>
             <div class="dr-row hs-lang">
               <span data-i18n="home.lang">Language</span>
@@ -184,7 +194,7 @@
                 class="me-btn"
                 aria-expanded="false"
                 aria-controls="home-drawer"
-                aria-label="Your snowman: name, scarf, how you play"
+                aria-label="Your snowman: name, look, how you play"
                 title="Your snowman"
                 data-i18n-attr="aria-label:home.meAria title:home.me"
               >

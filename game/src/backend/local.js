@@ -15,7 +15,7 @@ import { fanSlot } from '../sim/fans.js';
 import { villageAt, isPeriod, DEFAULT_PERIOD } from '../local/period.js';
 import { readText, writeText } from '../local/storage.js';
 import { hourRuns, hourBest, allTimeBest, recordRun, loadEcho, saveEcho, scoresRev } from '../local/scores.js';
-import { mySkin } from '../local/scarf.js';
+import { mySkin } from '../local/outfit.js';
 import { RUNS_KEPT } from './protocol.js';
 import { t } from '../i18n/i18n.js';
 
@@ -56,7 +56,7 @@ export function createLocalBackend({ period: asked = null } = {}) {
     endRun({ key, score, x, y, track }) {
       if (!(score > 0)) return { at: 0, hourBest: hourBest(key), allTime: allTimeBest(), newHourBest: false, newAllTime: false }; // left at the start: not a run
       const res = recordRun(key, { score, x, y, skin: mySkin() });
-      if (track && res.newHourBest) saveEcho(key, score, track, TRACK_EVERY);
+      if (track && res.newHourBest) saveEcho(key, score, track, TRACK_EVERY, mySkin());
       return res;
     },
     hourRuns,

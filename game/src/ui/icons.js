@@ -41,6 +41,16 @@ const P = {
   cup: '<path d="M5 10h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 12h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8.5 7c0-1.2 1-1.5 1-2.7M12 7c0-1.2 1-1.5 1-2.7"/>',
   jump: '<path d="M12 4l-5 5M12 4l5 5M12 4v9"/><path d="M5 20c2.5-3 11.5-3 14 0"/>',
   gift: '<rect x="3.5" y="8" width="17" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12"/><path d="M12 8C10.5 4 7 4 7 6s3 2 5 2c2 0 5 0 5-2s-3.5-2-5 2"/>',
+  // what the snowman wears (the Customize panel): head and hands
+  head: '<circle cx="12" cy="13" r="7"/><circle cx="9.5" cy="12" r=".6" fill="currentColor"/><circle cx="14.5" cy="12" r=".6" fill="currentColor"/>',
+  santa: '<rect x="3.5" y="16" width="14" height="4" rx="2"/><path d="M5 16c.5-6 3.5-10 8-10 3 0 5 2 6 5.5"/><circle cx="19" cy="14" r="1.8"/>',
+  chapka: '<path d="M6 12.5a6 6 0 0 1 12 0"/><rect x="4" y="12" width="16" height="3.5" rx="1.75"/><path d="M5.5 15.5v4.5M18.5 15.5v4.5"/>',
+  antlers:
+    '<path d="M6 21a6 6 0 0 1 12 0"/><path d="M8.5 16.5 6 10 3.5 8M6 10l.5-5.5M7 12.5 3.5 13"/><path d="M15.5 16.5 18 10l2.5-2M18 10l-.5-5.5M17 12.5l3.5.5"/>',
+  elf: '<rect x="4" y="16.5" width="15" height="3.5" rx="1.75"/><path d="M6 16.5C7 10 10 5.5 17 4c-2 3.5-1.5 8.5 0 12.5"/><circle cx="18.5" cy="4" r="1.5"/>',
+  twig: '<path d="M4 20 19.5 4.5"/><path d="M14 10l5 1.5M10 14 9 9"/>',
+  lantern:
+    '<path d="M12 2.5v2.5"/><path d="M8 7.5h8L14.5 5h-5z"/><rect x="8.5" y="7.5" width="7" height="10" rx="1"/><path d="M7.5 20h9M10 17.5v2.5M14 17.5v2.5"/><path d="M12 10.5c1.2 1.3 1.2 2.6 0 3.8-1.2-1.2-1.2-2.5 0-3.8z" fill="currentColor"/>',
   mitten: '<path d="M8 21v-3.5L5.6 12a3 3 0 0 1 5.2-2.8V6.5a3.5 3.5 0 0 1 7 0V15a6 6 0 0 1-2.3 4.7V21z"/><path d="M8 18h8"/>',
   paw: '<ellipse cx="12" cy="16" rx="4" ry="3.5"/><circle cx="6" cy="10.5" r="1.8"/><circle cx="9.5" cy="6.5" r="1.8"/><circle cx="14.5" cy="6.5" r="1.8"/><circle cx="18" cy="10.5" r="1.8"/>',
   star: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/>',

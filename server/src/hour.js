@@ -384,8 +384,9 @@ export class Hour extends Server {
   }
 
   #echo() {
-    const e = this.#sql('SELECT score, every, name, track FROM echo WHERE id = 1').toArray()[0];
-    return e ? { score: e.score, every: e.every, name: e.name, track: Array.from(new Int32Array(e.track)) } : null;
+    // skin: the look its runner wore (the ghost wears it too; older clients ignore it)
+    const e = this.#sql('SELECT e.score, e.every, e.name, e.track, r.skin FROM echo e LEFT JOIN runs r ON r.run_id = e.run_id WHERE e.id = 1').toArray()[0];
+    return e ? { score: e.score, every: e.every, name: e.name, track: Array.from(new Int32Array(e.track)), ...(e.skin ? { skin: e.skin } : {}) } : null;
   }
 
   /** A mismatch kept for replaying by hand. */

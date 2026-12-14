@@ -748,6 +748,39 @@ function makeKit(quality) {
 function std(color, o = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...o });
 }
+/** std(), one per colour and options for all the snowmen (the hats): shared, never changed (the echoes and
+ *  the faded players take their own copies, buildSnowman's M). */
+function kstd(kit, color, o = {}) {
+  const k = color + JSON.stringify(o);
+  return (kit.stdMats ||= new Map()).get(k) || kit.stdMats.set(k, std(color, o)).get(k);
+}
+/** The lantern's materials: its frame, its lit glass, and the glass of one left in the snow (a dim ember). */
+function lampMats(kit) {
+  return (kit.lamp ||= {
+    frame: std('#2b2d42', { metalness: 0.6, roughness: 0.4 }),
+    glass: std('#ffd166', { emissive: 0xffa000, emissiveIntensity: 1.6, roughness: 0.3 }),
+    ember: std('#d9a54a', { emissive: 0xff8a00, emissiveIntensity: 0.3, roughness: 0.4 }),
+  });
+}
+/** The lantern (unit: body radius = 1, its glass at the origin, its ring on top). */
+function buildLantern(kit, frame, glass) {
+  const g = kit.geo;
+  const lamp = new THREE.Group();
+  lamp.userData.part = 'lamp';
+  const add = (geo, mat, x, y, z, sx, sy = sx, sz = sx) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.scale.set(sx, sy, sz);
+    lamp.add(m);
+    return m;
+  };
+  // (its cap narrower than the glass: from the game camera, high above, the glass shows around it)
+  add(g.box, glass, 0, 0, 0, 0.28, 0.3, 0.28);
+  add(g.cyl, frame, 0, -0.17, 0, 0.16, 0.05, 0.16);
+  add(g.cone, frame, 0, 0.22, 0, 0.15, 0.14, 0.15);
+  add(g.box, frame, 0, 0.4, 0, 0.03, 0.18, 0.03);
+  return lamp;
+}
 /** `merge` (the snowmen of the run, not the previews nor the giant, which pick parts by name): the
  *  still parts are merged per material (~38 meshes → ~12; a ghost's own translucent copies are shared
  *  per source material for that). Same picture: the body moves as a whole, arms and scarf tail stay apart. */
@@ -813,7 +846,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
   let nose;
   if (skin.nose === 'rouge') {
     // a round, shiny red nose (comes with the reindeer antlers)
-    nose = mesh(g.sphereLo, std('#e5002b', { roughness: 0.2, emissive: 0x900010, emissiveIntensity: 0.7 }), 0, 1.78, -0.66, 0.17);
+    nose = mesh(g.sphereLo, kstd(kit, '#e5002b', { roughness: 0.2, emissive: 0x900010, emissiveIntensity: 0.7 }), 0, 1.78, -0.66, 0.17);
   } else nose = mesh(g.cone, kit.carrot, 0, 1.8, -0.9, 0.1, 0.62, 0.1);
   nose.rotation.x = -Math.PI / 2;
   // scarf
@@ -826,6 +859,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
       ...(skin.scarf === '#f2b705' ? { metalness: 0.35, roughness: 0.45, emissive: 0x4a3000, emissiveIntensity: 0.35 } : knit),
     }),
   ];
+  for (const m of scarfMats) m.userData.perMan = true; // this snowman's own (disposed with him: drawMe)
   const segs = scarfMats.length;
   scarfMats.forEach((sm, i) => {
     // at the neck, where the head meets the body (it used to sit inside the body, hidden)
@@ -881,22 +915,9 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
       arm.add(m, th, cuff);
     } else if (skin.arms === 'lanterne' && side > 0) {
       // a lit lantern hanging from the right twig
-      const lamp = new THREE.Group();
+      const lamp = buildLantern(kit, M(lampMats(kit).frame), M(lampMats(kit).glass));
       lamp.position.set(0.95, 0.12, -0.08);
       lamp.scale.setScalar(1.45);
-      const frame = M(kit.lampFrame || (kit.lampFrame = std('#2b2d42', { metalness: 0.6, roughness: 0.4 })));
-      const glass = M(kit.lampGlass || (kit.lampGlass = std('#ffd166', { emissive: 0xffa000, emissiveIntensity: 1.6, roughness: 0.3 })));
-      const add = (geo, mat, x, y, z, sx, sy = sx, sz = sx) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.position.set(x, y, z);
-        m.scale.set(sx, sy, sz);
-        lamp.add(m);
-        return m;
-      };
-      add(g.box, glass, 0, 0, 0, 0.24, 0.3, 0.24);
-      add(g.cyl, frame, 0, -0.17, 0, 0.17, 0.05, 0.17);
-      add(g.cone, frame, 0, 0.24, 0, 0.19, 0.16, 0.19);
-      add(g.box, frame, 0, 0.4, 0, 0.03, 0.18, 0.03);
       arm.add(lamp);
     }
     arm.add(a, f1, f2);
@@ -906,27 +927,28 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
   // hat
   part = 'hat';
   const hy = 2.28;
+  const S = (c, o) => kstd(kit, c, o);
   const hc = skin.hatColor || '#333';
-  const hatM = std(hc, { roughness: 0.75 });
+  const hatM = S(hc, { roughness: 0.75 });
   switch (skin.hat) {
     case 'beanie':
       mesh(g.sphere, hatM, 0, hy - 0.12, 0.04, 0.58, 0.42, 0.58);
-      mesh(g.sphereLo, std('#ffffff', { roughness: 0.95 }), 0, hy + 0.32, 0.04, 0.2);
+      mesh(g.sphereLo, S('#ffffff', { roughness: 0.95 }), 0, hy + 0.32, 0.04, 0.2);
       break;
     case 'elf': {
       const c = mesh(g.cone, hatM, 0, hy + 0.3, 0.25, 0.52, 1.1, 0.52);
       c.rotation.x = 0.55;
-      mesh(g.sphereLo, std('#ffd60a'), 0, hy + 0.62, 0.78, 0.14);
-      mesh(g.cyl, std('#d62839'), 0, hy - 0.16, 0.04, 0.56, 0.14, 0.56);
+      mesh(g.sphereLo, S('#ffd60a'), 0, hy + 0.62, 0.78, 0.14);
+      mesh(g.cyl, S('#d62839'), 0, hy - 0.16, 0.04, 0.56, 0.14, 0.56);
       break;
     }
     case 'tophat':
-      mesh(g.cyl, std('#111114', { roughness: 0.5 }), 0, hy - 0.12, 0.03, 0.86, 0.05, 0.86);
-      mesh(g.cyl, std(hc, { roughness: 0.45 }), 0, hy + 0.25, 0.03, 0.48, 0.72, 0.48);
-      mesh(g.cyl, std('#b0101a'), 0, hy + 0.0, 0.03, 0.5, 0.14, 0.5);
+      mesh(g.cyl, S('#111114', { roughness: 0.5 }), 0, hy - 0.12, 0.03, 0.86, 0.05, 0.86);
+      mesh(g.cyl, S(hc, { roughness: 0.45 }), 0, hy + 0.25, 0.03, 0.48, 0.72, 0.48);
+      mesh(g.cyl, S('#b0101a'), 0, hy + 0.0, 0.03, 0.5, 0.14, 0.5);
       break;
     case 'earmuffs': {
-      const band = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 6, 20, Math.PI), M(std('#adb5bd', { metalness: 0.5, roughness: 0.4 })));
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 6, 20, Math.PI), M(S('#adb5bd', { metalness: 0.5, roughness: 0.4 })));
       band.position.set(0, 1.82, 0.02);
       body.add(band);
       mesh(g.sphere, hatM, -0.64, 1.8, 0.02, 0.22);
@@ -935,13 +957,13 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
     }
     case 'helmet':
       mesh(g.sphere, hatM, 0, hy - 0.12, 0.06, 0.66, 0.45, 0.72);
-      mesh(g.cyl, std('#8d0208'), 0, hy - 0.22, 0.3, 0.8, 0.04, 0.72);
-      mesh(g.box, std('#ffba08', { metalness: 0.6, roughness: 0.3 }), 0, hy, -0.6, 0.22, 0.26, 0.05);
+      mesh(g.cyl, S('#8d0208'), 0, hy - 0.22, 0.3, 0.8, 0.04, 0.72);
+      mesh(g.box, S('#ffba08', { metalness: 0.6, roughness: 0.3 }), 0, hy, -0.6, 0.22, 0.26, 0.05);
       break;
     case 'viking': {
-      mesh(g.sphere, std('#8d99ae', { metalness: 0.7, roughness: 0.35 }), 0, hy - 0.12, 0.03, 0.62, 0.45, 0.62);
+      mesh(g.sphere, S('#8d99ae', { metalness: 0.7, roughness: 0.35 }), 0, hy - 0.12, 0.03, 0.62, 0.45, 0.62);
       for (const s of [-1, 1]) {
-        const h = mesh(g.cone, std('#efe2c4', { roughness: 0.5 }), s * 0.66, hy + 0.12, 0, 0.13, 0.62, 0.13);
+        const h = mesh(g.cone, S('#efe2c4', { roughness: 0.5 }), s * 0.66, hy + 0.12, 0, 0.13, 0.62, 0.13);
         h.rotation.z = -s * 0.75;
       }
       break;
@@ -950,7 +972,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
       const t = mesh(g.cyl, hatM, 0, hy - 0.06, 0.04, 0.82, 0.2, 0.62);
       t.rotation.y = 0.05;
       mesh(g.cyl, hatM, 0, hy + 0.14, 0.06, 0.48, 0.32, 0.48);
-      mesh(g.sphereLo, std('#f4f4f4'), 0, hy + 0.06, -0.58, 0.12);
+      mesh(g.sphereLo, S('#f4f4f4'), 0, hy + 0.06, -0.58, 0.12);
       break;
     }
     case 'cap':
@@ -959,7 +981,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
       break;
     // ── hats of the path of gifts ──
     case 'chapka': {
-      const fur = std('#e3d3b4', { roughness: 1, flatShading: true });
+      const fur = S('#e3d3b4', { roughness: 1, flatShading: true });
       mesh(g.sphere, hatM, 0, hy - 0.08, 0.03, 0.62, 0.46, 0.62);
       const trim = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.13, 8, 24), M(fur));
       trim.rotation.x = Math.PI / 2;
@@ -969,18 +991,18 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
       body.add(trim);
       for (const s of [-1, 1]) mesh(g.sphere, fur, s * 0.63, 1.9, 0.08, 0.14, 0.32, 0.3).rotation.z = s * 0.15;
       mesh(g.sphere, fur, 0, hy + 0.04, -0.5, 0.42, 0.2, 0.12).rotation.x = -0.35;
-      mesh(g.sphereLo, std('#c1121f', { metalness: 0.5, roughness: 0.3 }), 0, hy + 0.06, -0.62, 0.06);
+      mesh(g.sphereLo, S('#c1121f', { metalness: 0.5, roughness: 0.3 }), 0, hy + 0.06, -0.62, 0.06);
       break;
     }
     case 'bob': {
-      const brim = mesh(new THREE.CylinderGeometry(0.62, 0.92, 0.2, 28, 1, true), std(hc, { roughness: 0.8, side: THREE.DoubleSide }), 0, hy - 0.16, 0.03, 1);
+      const brim = mesh(new THREE.CylinderGeometry(0.62, 0.92, 0.2, 28, 1, true), S(hc, { roughness: 0.8, side: THREE.DoubleSide }), 0, hy - 0.16, 0.03, 1);
       brim.castShadow = !echo;
-      mesh(new THREE.CylinderGeometry(0.5, 0.62, 0.42, 28), std(hc, { roughness: 0.8 }), 0, hy + 0.13, 0.03, 1);
-      mesh(g.cyl, std('#1d3557', { roughness: 0.8 }), 0, hy, 0.03, 0.612, 0.1, 0.612);
+      mesh(new THREE.CylinderGeometry(0.5, 0.62, 0.42, 28), S(hc, { roughness: 0.8 }), 0, hy + 0.13, 0.03, 1);
+      mesh(g.cyl, S('#1d3557', { roughness: 0.8 }), 0, hy, 0.03, 0.612, 0.1, 0.612);
       break;
     }
     case 'noel': {
-      const fur = std('#ffffff', { roughness: 1 });
+      const fur = S('#ffffff', { roughness: 1 });
       const trim = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.15, 8, 24), M(fur));
       trim.rotation.x = Math.PI / 2;
       trim.position.set(0, hy - 0.16, 0.04);
@@ -996,10 +1018,10 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
       break;
     }
     case 'renne': {
-      const band = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 6, 20, Math.PI), M(std('#5a3d24')));
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 6, 20, Math.PI), M(S('#5a3d24')));
       band.position.set(0, 1.9, 0.08);
       body.add(band);
-      const horn = std(hc, { roughness: 0.75 });
+      const horn = S(hc, { roughness: 0.75 });
       for (const s of [-1, 1]) {
         const beam = mesh(g.cyl, horn, s * 0.62, hy + 0.12, 0.05, 0.075, 0.75, 0.075);
         beam.rotation.z = -s * 0.5;
@@ -1009,52 +1031,43 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
         t2.rotation.z = -s * 1.25;
         const t3 = mesh(g.cyl, horn, s * 0.8, hy + 0.45, 0.2, 0.05, 0.3, 0.05);
         t3.rotation.set(0.6, 0, -s * 0.2);
-        const ear = mesh(g.sphereLo, std('#a47148', { roughness: 0.9 }), s * 0.55, 2.12, 0.15, 0.08, 0.17, 0.12);
+        const ear = mesh(g.sphereLo, S('#a47148', { roughness: 0.9 }), s * 0.55, 2.12, 0.15, 0.08, 0.17, 0.12);
         ear.rotation.z = -s * 0.9;
       }
       break;
     }
     case 'chantier': {
-      const shell = std(hc, { roughness: 0.35 });
+      const shell = S(hc, { roughness: 0.35 });
       mesh(g.sphere, shell, 0, hy - 0.12, 0.03, 0.64, 0.44, 0.66);
       mesh(g.cyl, shell, 0, hy - 0.22, -0.02, 0.76, 0.04, 0.82);
       mesh(g.box, shell, 0, hy + 0.24, 0.03, 0.14, 0.12, 0.9);
-      mesh(g.cyl, std('#2b2d42', { roughness: 0.5 }), 0, hy + 0.32, 0.03, 0.16, 0.08, 0.16);
-      mesh(g.sphere, std('#ffb703', { emissive: 0xff8a00, emissiveIntensity: 1.8, roughness: 0.2 }), 0, hy + 0.42, 0.03, 0.15, 0.17, 0.15);
+      mesh(g.cyl, S('#2b2d42', { roughness: 0.5 }), 0, hy + 0.32, 0.03, 0.16, 0.08, 0.16);
+      mesh(g.sphere, S('#ffb703', { emissive: 0xff8a00, emissiveIntensity: 1.8, roughness: 0.2 }), 0, hy + 0.42, 0.03, 0.15, 0.17, 0.15);
       break;
     }
     case 'helice': {
       const cols = ['#e63946', '#ffc300', '#3a86ff', '#2ec4b6'];
       cols.forEach((c, i) => {
-        const q = mesh(
-          new THREE.SphereGeometry(1, 10, 8, (i * TAU) / 4, TAU / 4, 0, Math.PI / 2),
-          std(c, { roughness: 0.7 }),
-          0,
-          hy - 0.2,
-          0.04,
-          0.6,
-          0.5,
-          0.6,
-        );
+        const q = mesh(new THREE.SphereGeometry(1, 10, 8, (i * TAU) / 4, TAU / 4, 0, Math.PI / 2), S(c, { roughness: 0.7 }), 0, hy - 0.2, 0.04, 0.6, 0.5, 0.6);
         q.castShadow = !echo;
       });
-      mesh(g.cyl, std('#e63946', { roughness: 0.7 }), 0, hy - 0.2, 0.04, 0.62, 0.08, 0.62);
-      mesh(g.cyl, std('#adb5bd', { metalness: 0.6, roughness: 0.3 }), 0, hy + 0.38, 0.04, 0.04, 0.22, 0.04);
-      const prop = std('#ffc300', { roughness: 0.4 });
+      mesh(g.cyl, S('#e63946', { roughness: 0.7 }), 0, hy - 0.2, 0.04, 0.62, 0.08, 0.62);
+      mesh(g.cyl, S('#adb5bd', { metalness: 0.6, roughness: 0.3 }), 0, hy + 0.38, 0.04, 0.04, 0.22, 0.04);
+      const prop = S('#ffc300', { roughness: 0.4 });
       for (const a of [0.35, 0.35 + Math.PI]) {
-        const b = mesh(g.sphereLo, a > 1 ? std('#e63946', { roughness: 0.4 }) : prop, Math.cos(a) * 0.32, hy + 0.5, 0.04 + Math.sin(a) * 0.32, 0.34, 0.03, 0.1);
+        const b = mesh(g.sphereLo, a > 1 ? S('#e63946', { roughness: 0.4 }) : prop, Math.cos(a) * 0.32, hy + 0.5, 0.04 + Math.sin(a) * 0.32, 0.34, 0.03, 0.1);
         b.rotation.y = -a;
       }
       break;
     }
     case 'crown': {
-      const gold = std('#ffc300', { metalness: 0.85, roughness: 0.28, emissive: 0x3a2600, emissiveIntensity: 0.4 });
+      const gold = S('#ffc300', { metalness: 0.85, roughness: 0.28, emissive: 0x3a2600, emissiveIntensity: 0.4 });
       mesh(new THREE.CylinderGeometry(1, 1, 1, 18, 1, true), gold, 0, hy - 0.02, 0.03, 0.46, 0.3, 0.46);
       for (let i = 0; i < 6; i++) {
         const a = (i * TAU) / 6;
         mesh(g.cone7, gold, Math.cos(a) * 0.46, hy + 0.22, 0.03 + Math.sin(a) * 0.46, 0.08, 0.2, 0.08);
       }
-      mesh(g.sphereLo, std('#e63946', { emissive: 0x600000, roughness: 0.2 }), 0, hy - 0.02, -0.47, 0.08);
+      mesh(g.sphereLo, S('#e63946', { emissive: 0x600000, roughness: 0.2 }), 0, hy - 0.02, -0.47, 0.08);
       break;
     }
   }
@@ -2506,7 +2519,8 @@ const moundAt = (x, z) => 3.2 * Math.sqrt(Math.max(0, 1 - (x / 7.5) ** 2 - (z / 
 
 /** His scarf spread in the snow, added to `root`: a flat knitted ribbon along one of SCARF_LIES (turned,
  *  bent a little by `r`), fringes at both ends. The meshes whose geometry is its own are returned. */
-function groundScarf(kit, root, color, r) {
+/** `buried`: mostly under the snow, only a short end of it showing, from under the mound outwards. */
+function groundScarf(kit, root, color, r, buried = false) {
   const FLAT = 0.2; // its thickness, of its width
   const mat = ((kit.groundScarves ||= {})[color] ||= std(color, {
     roughness: 0.85,
@@ -2522,10 +2536,22 @@ function groundScarf(kit, root, color, r) {
   // on top of the snow that holds the carrot, never through it (the tube is flattened ×FLAT below: its
   // middle line goes higher by as much)
   // (its inner edge too, 2.2 nearer the carrot: at most a little sunk in the mound's side)
-  const pts = raw.getSpacedPoints(36).map((v, i) => {
+  let pts = raw.getSpacedPoints(36).map((v, i) => {
     const k = Math.max(0, 1 - 2.2 / Math.max(Math.hypot(v.x, v.z), 1e-3));
     return v.setY(Math.max(0.45 + 0.15 * Math.sin(i * 0.9), moundAt(v.x, v.z) + 0.6, moundAt(v.x * k, v.z * k) + 0.1) / FLAT);
   });
+  if (buried) {
+    // a quarter of it, from its point nearest the carrot toward its longer side; its first points sunk
+    // inside the mound: it comes out from under the carrot
+    let i0 = 0;
+    for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i].x, pts[i].z) < Math.hypot(pts[i0].x, pts[i0].z)) i0 = i;
+    const out = i0 < pts.length / 2 ? pts.slice(i0, i0 + 10) : pts.slice(Math.max(0, i0 - 9), i0 + 1).reverse();
+    // it starts under the carrot: a first point inside the mound, sunk, toward its nearest point
+    const n = out[0];
+    const k = 3 / Math.max(Math.hypot(n.x, n.z), 3);
+    const foot = new THREE.Vector3(n.x * k, 0, n.z * k);
+    pts = [foot.setY((moundAt(foot.x, foot.z) - 0.8) / FLAT), ...out];
+  }
   const curve = new THREE.CatmullRomCurve3(pts);
   const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 60, 2.2, 6, false), mat);
   tube.scale.y = FLAT; // flat: knitted wool lying down, sunk in the snow
@@ -2534,7 +2560,7 @@ function groundScarf(kit, root, color, r) {
   tube.userData.ownGeo = true;
   root.add(tube);
   // fringes at both ends, along the scarf
-  for (const t of [0, 1]) {
+  for (const t of buried ? [1] : [0, 1]) {
     const p = curve.getPointAt(t);
     const d = curve.getTangentAt(t).multiplyScalar(t ? 1 : -1);
     const side = new THREE.Vector3(-d.z, 0, d.x);
@@ -2584,11 +2610,17 @@ function* buildFallMarker(kit, c, seed) {
   root.add(part(geo.sphereLo, kit.snowSmooth, 0, 0, 0, 7.5, 3.2, 6.5));
   // his scarf, always, spread at the carrot's foot: its shape from where he fell (the same carrot, the same
   // scarf, on every device and every visit)
-  const own = groundScarf(kit, root, skin.scarf, rngInt(hashStr(`scarf|${Math.round(c.x)}|${Math.round(c.y)}`)));
+  // (one fall in two, from where he fell: mostly buried, only an end of it showing from under the carrot)
+  const buried = !c.warm && rngInt(hashStr(`bury|${Math.round(c.x)}|${Math.round(c.y)}`))() < 0.5;
+  const own = groundScarf(kit, root, skin.scarf, rngInt(hashStr(`scarf|${Math.round(c.x)}|${Math.round(c.y)}`)), buried);
   // how much snow has settled on it, in spots (fall-markers.js): some scarves hardly any, some more
   g.userData.snow = rngInt(hashStr(`snow|${Math.round(c.x)}|${Math.round(c.y)}`))();
-  // and the hat tipped over beside it, when the look has one
-  if (skin.hat) {
+  // What else he leaves (many falls in a village: kept sparse, and small): the lantern always, lying on its
+  // side, its glass a dim ember; the crown always; the other hats one fall in four; never the mittens.
+  const at = rngInt(hashStr(`left|${Math.round(c.x)}|${Math.round(c.y)}`));
+  const hatAt = at() * TAU;
+  const keepHat = skin.hat !== 'none' && (c.warm || skin.hat === 'crown' || at() < 0.25);
+  if (keepHat) {
     yield;
     const v = buildSnowman(kit, c.skin || 'classique');
     const keep = v.body.children.filter((o) => o.userData.part === 'hat');
@@ -2597,14 +2629,26 @@ function* buildFallMarker(kit, c, seed) {
       const inner = new THREE.Group();
       for (const o of keep) inner.add(o);
       piece.add(inner);
-      const a = r() * TAU;
-      const d = 12 + r() * 4;
+      const d = 11 + r() * 3;
       inner.position.y = -2.28; // hat centre at the origin
       piece.rotation.set(0, r() * TAU, (r() < 0.5 ? -1 : 1) * (1.2 + r() * 0.35)); // on its side
-      piece.position.set(Math.cos(a) * d, R * 0.45, Math.sin(a) * d);
-      piece.scale.setScalar(R);
+      piece.position.set(Math.cos(hatAt) * d, R * 0.3, Math.sin(hatAt) * d);
+      piece.scale.setScalar(R * (skin.hat === 'crown' ? 0.9 : 0.7));
       root.add(piece);
     }
+  }
+  if (skin.arms === 'lanterne') {
+    const m = lampMats(kit);
+    const lamp = buildLantern(kit, m.frame, m.ember);
+    const a = hatAt + Math.PI * (0.6 + at() * 0.8); // away from the hat
+    const d = 15 + at() * 3;
+    const s = R * 1.6;
+    lamp.rotation.set(0, at() * TAU, 0);
+    lamp.rotateZ(Math.PI / 2); // on its side, on the rim of its base (radius 0.16, the widest)
+    lamp.position.set(Math.cos(a) * d, 0.16 * s, Math.sin(a) * d);
+    lamp.scale.setScalar(s);
+    for (const o of lamp.children) o.castShadow = o.receiveShadow = true;
+    root.add(lamp);
   }
   yield;
   yield* G2.mergeStaticSteps(root);
@@ -4132,7 +4176,9 @@ export class Renderer3D {
           'o:roi.or.carotte.lanterne.charbon.neige',
           'o:pirate.pirate.piment.balai.etoiles.coeurs',
         ];
-        skins.forEach((skin, k) => parts.push(...G2.drain(buildFallMarker(kit, { x: 0, y: 0, skin, score: k, u: 'chauffe' + k }, 'chauffe')).parts));
+        skins.forEach((skin, k) =>
+          parts.push(...G2.drain(buildFallMarker(kit, { x: 0, y: 0, skin, score: k, u: 'chauffe' + k, warm: true }, 'chauffe')).parts),
+        );
         return this.#falls().sample(parts);
       },
     ]);
@@ -6649,6 +6695,44 @@ export function drawObjet3D(kind) {
   const url = preview.gl.domElement.toDataURL('image/png');
   objetPics.set(kind, url);
   return url;
+}
+
+/** My snowman as I dress him (the Customize panel): drawn by the pictures' small renderer, then copied into
+ *  `canvas` (2D, square). One frame per call: the caller draws only while the panel is open. `t`: ms. */
+export function drawMe(canvas, skin, t) {
+  previewScene();
+  const p = preview;
+  if (p.gl.getContext().isContextLost()) throw new Error('WebGL context lost');
+  const key = `${skin}|${gfx('man')}`; // (the quality changes his snow and knit too)
+  if (p.me?.key !== key) {
+    if (p.me) {
+      p.me.root.removeFromParent();
+      const shared = new Set(Object.values(p.kit.geo));
+      p.me.root.traverse((o) => {
+        if (!o.isMesh) return;
+        if (!shared.has(o.geometry)) o.geometry.dispose();
+        if (o.material.userData.perMan) o.material.dispose();
+      });
+    }
+    p.me = buildSnowman(p.kit, skin);
+    p.me.key = key;
+  }
+  const v = p.me;
+  if (v.root.parent !== p.scene) p.scene.add(v.root); // (drawObjet3D takes its groups out)
+  if (!p.meCam) {
+    p.meCam = new THREE.PerspectiveCamera(26, 1, 0.5, 60);
+    p.meCam.position.set(0, 2.4, -8.4); // in front of him (he faces -z), a little above
+    p.meCam.lookAt(0, 1.5, 0);
+  }
+  // turning a little to each side, his arms swinging gently
+  v.body.rotation.y = Math.sin(t * 0.0007) * 0.65;
+  v.arms[0].rotation.x = Math.sin(t * 0.0024) * 0.22;
+  v.arms[1].rotation.x = -Math.sin(t * 0.0024) * 0.22;
+  v.tail.rotation.z = Math.sin(t * 0.0031) * 0.12;
+  p.gl.render(p.scene, p.meCam);
+  const c2 = canvas.getContext('2d');
+  c2.clearRect(0, 0, canvas.width, canvas.height);
+  c2.drawImage(p.gl.domElement, 0, 0, canvas.width, canvas.height);
 }
 
 // helpers shared with the v2 models (models.js)

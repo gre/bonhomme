@@ -59,10 +59,11 @@ describe('tickets', () => {
 describe('end of a run', () => {
   test('verified: rank, best of the hour, echo', async () => {
     const h = await hour();
-    const v1 = await play(h, P(10), 'run-1', melt15);
+    const skin = 'o:noel.bleue.carotte.lanterne.charbon.neige';
+    const v1 = await play(h, P(10), 'run-1', melt15, { skin });
     expect(v1).toMatchObject({ status: 'verified', score: melt15.score, rank: 1, hourBest: melt15.score, changed: true });
     const e = await h.echo();
-    expect(e).toMatchObject({ score: melt15.score, every: 4, name: 'TESTER' });
+    expect(e).toMatchObject({ score: melt15.score, every: 4, name: 'TESTER', skin });
     expect(e.track.length).toBe(Math.floor(melt15.ticks / 4) * 3);
     const s = await h.snapshot();
     expect(s.top).toEqual([{ id: P(10).slice(0, 8), name: 'TESTER', score: melt15.score }]);

@@ -10,6 +10,7 @@ import fr from '../game/src/i18n/fr.js';
 import { PERIOD_NAMES, periodWords } from '../game/src/local/period.js';
 import { ALL_SHOP_ITEMS } from '../game/src/sim/items.js';
 import { ITEMS } from '../game/src/sim/look.js';
+import { HATS, HANDS } from '../game/src/local/outfit.js';
 
 const root = path.join(import.meta.dirname, '..', 'game');
 const TABLES = { en, fr };
@@ -90,6 +91,8 @@ test('the keys made from names exist: periods, items, objects, scarves, quality 
   const objets = fs.readFileSync(path.join(root, 'src/ui/objects.js'), 'utf8');
   for (const [, id] of objets.matchAll(/^\s+(?:\{ )?id: '(\w+)'/gm)) need.push(`obj.${id}.name`, `obj.${id}.short`);
   for (const s of ITEMS.scarf) need.push(`scarf.${s.id}`);
+  for (const id of HATS) need.push(`hat.${id}`);
+  for (const id of HANDS) need.push(`arms.${id}`);
   for (const q of ['ultra', 'high', 'medium', 'low']) need.push(`quality.${q}`);
   for (const k of ['scarf', 'magnet', 'cocoa']) need.push(`power.${k}`);
   for (const k of ['offline', 'online', 'private']) need.push(`play.${k}`, `play.${k}.title`);
