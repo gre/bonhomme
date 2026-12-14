@@ -15,7 +15,7 @@ import { audio } from '../audio/audio.js';
 import { app, ctx, inRunMode } from './state.js';
 import { $, banner } from './dom.js';
 import { periodWords } from '../local/period.js';
-import { setPlaying, showHint, updateHint, renderLoot } from './hud.js';
+import { setPlaying, showHint, updateHint, renderLoot, coachStart, coachTick, hideCoach } from './hud.js';
 import { feelEvent } from './run-events.js';
 import { menuSim } from './menu-bg.js';
 import { show, renderDead, renderHome } from './screens.js';
@@ -64,6 +64,7 @@ function beginRun({ key, seed, epoch, startTick, rules, runId }) {
   ctx.renderer.follow(app.sim.p, 16, true);
   audio.play('start');
   showHint();
+  coachStart();
 }
 
 /** One world tick of our run. */
@@ -98,6 +99,7 @@ export function stepRun() {
 
   const score = sim.score;
   updateHint(score);
+  if (!frozen) coachTick(jump, dash);
   const m = Math.floor(score / 100);
   if (m > app.milestone) {
     app.milestone = m;
@@ -128,6 +130,7 @@ function onDeath() {
   app.deadAt = performance.now();
   record();
   $('hint').hidden = true;
+  hideCoach();
   const sim = app.sim;
   const h = app.lastHit && sim.tick - app.lastHit.tick < 40 ? app.lastHit.k : 'melt';
   app.cause = t(h === 'car' ? 'end.squashed' : h === 'fire' ? 'end.burnt' : 'end.melted');

@@ -189,6 +189,8 @@ export default {
   'hud.swipe': 'Swipe',
   'hud.clickDrag': 'Click + drag',
   'hud.rollNote': 'Rolling costs snow and recharges in 30 s',
+  'coach.jump': 'Jump over the fence',
+  'coach.roll': 'Roll through the cars',
   'power.scarf': 'Fireproof',
   'power.magnet': 'Snow magnet',
   'power.cocoa': 'Turbo',
