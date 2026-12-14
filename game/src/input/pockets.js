@@ -18,6 +18,7 @@
 //   (and the server's replay) decides whether it happens.
 import { gamepad } from './gamepad.js';
 import { icon } from '../ui/icons.js';
+import { t, num } from '../i18n/i18n.js';
 import { SHOP_ITEMS, POCKETS, itemByCode, itemById, itemPrice, itemDuration, actUse, actBuy, purseOf, stockLeft } from '../sim/items.js';
 
 // Line icons (24×24, stroke = currentColor), same style as icons.js
@@ -39,8 +40,11 @@ export function itemIcon(id, { size = 26 } = {}) {
 const KEYS = { KeyV: 0, KeyB: 1, KeyN: 2 };
 const PAD = ['LB', 'Y', 'RB'];
 const KEY_TXT = ['V', 'B', 'N'];
-const NO = { purse: 'Not enough snowflakes', full: 'Your pockets are full', stock: 'Sold out', far: '' };
-const APPROACH = 3000; // world units (300 m): « Marchand dans … m » in the HUD
+const NO = { purse: 'shop.noPurse', full: 'shop.full', stock: 'shop.soldOut', far: '' }; // i18n keys
+/** An item's name and what it does, in the page's language. */
+const nameOf = (it) => t(`item.${it.id}.name`);
+const shortOf = (it) => t(`item.${it.id}.short`);
+const APPROACH = 3000; // world units (300 m): « Merchant in … m » in the HUD
 
 export class Pockets {
   /** hud: the HUD element; audio: play(name, vol); kind(): last input kind ('touch' | 'keys' | 'mouse' | 'pad'). */
@@ -57,14 +61,14 @@ export class Pockets {
     this.root = document.createElement('div');
     this.root.className = 'poches';
     this.root.hidden = true;
-    this.root.innerHTML = `<div id="shop" class="shop" hidden><div class="shop-h">${itemIcon('marchand', { size: 20 })}<b>Merchant</b><span class="shop-purse">${icon('flake', { size: 16 })}<b>0</b></span></div><div class="shop-row"></div><div class="shop-msg" aria-live="polite"></div></div><div class="pk-row"></div>`;
+    this.root.innerHTML = `<div id="shop" class="shop" hidden><div class="shop-h">${itemIcon('marchand', { size: 20 })}<b>${t('shop.merchant')}</b><span class="shop-purse">${icon('flake', { size: 16 })}<b>0</b></span></div><div class="shop-row"></div><div class="shop-msg" aria-live="polite"></div></div><div class="pk-row"></div>`;
     hud.append(this.root);
     this.shopEl = this.root.querySelector('.shop');
     this.row = this.root.querySelector('.pk-row');
     this.row.innerHTML = Array.from(
       { length: POCKETS },
       (_, s) =>
-        `<button class="pocket empty" data-s="${s}" aria-label="Pocket ${s + 1}"><span class="pk-ic"></span><i class="pk-time"></i><kbd class="pk-key">${KEY_TXT[s]}</kbd></button>`,
+        `<button class="pocket empty" data-s="${s}" aria-label="${t('shop.pocket', { n: s + 1 })}"><span class="pk-ic"></span><i class="pk-time"></i><kbd class="pk-key">${KEY_TXT[s]}</kbd></button>`,
     ).join('');
     this.pockets = [...this.row.querySelectorAll('.pocket')];
     for (const b of this.pockets) {
@@ -114,7 +118,7 @@ export class Pockets {
     if (!on) this.q = null;
   }
 
-  /** Every frame: pockets, the merchant's panel, the « Marchand dans … m » chip. */
+  /** Every frame: pockets, the merchant's panel, the « Merchant in … m » chip. */
   render(sim, playing) {
     const show = Boolean(playing && sim?.shops);
     this.root.hidden = !show;
@@ -138,8 +142,8 @@ export class Pockets {
         b.querySelector('.pk-ic').innerHTML = it ? itemIcon(id, { size: kind === 'touch' ? 28 : 26 }) : '';
         b.classList.toggle('empty', !it);
         b.style.setProperty('--c', it?.color || 'transparent');
-        b.setAttribute('aria-label', it ? `${it.name} (${it.short})` : `Pocket ${s + 1}, empty`);
-        b.title = it ? `${it.name}: ${it.short}` : 'Empty pocket';
+        b.setAttribute('aria-label', it ? t('shop.itemAria', { name: nameOf(it), short: shortOf(it) }) : t('shop.pocketEmpty', { n: s + 1 }));
+        b.title = it ? t('shop.itemTitle', { name: nameOf(it), short: shortOf(it) }) : t('shop.emptyPocket');
       }
       const on = p.using[s] > 0;
       b.classList.toggle('on', on);
@@ -164,7 +168,7 @@ export class Pockets {
             const left = stockLeft(sim, shop, j);
             const no = left <= 0 ? 'stock' : purse < price ? 'purse' : full ? 'full' : '';
             const key = kind === 'pad' ? PAD[j] : kind === 'touch' ? '' : KEY_TXT[j];
-            return `<button class="shop-it${no ? ' no ' + no : ''}${it.rare ? ' rare' : ''}" data-j="${j}" style="--c:${it.color}" aria-label="Buy ${it.name} (${it.short}), ${price} snowflakes" title="${it.name}: ${it.short}">${itemIcon(it.id, { size: 30 })}<b>${it.name}</b><small>${it.short}</small><span class="price">${icon('flake', { size: 14 })}${price}</span><span class="stock">${left > 0 ? '×' + left : 'Sold out'}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
+            return `<button class="shop-it${no ? ' no ' + no : ''}${it.rare ? ' rare' : ''}" data-j="${j}" style="--c:${it.color}" aria-label="${t('shop.buy', { name: nameOf(it), short: shortOf(it), n: price })}" title="${t('shop.itemTitle', { name: nameOf(it), short: shortOf(it) })}">${itemIcon(it.id, { size: 30 })}<b>${nameOf(it)}</b><small>${shortOf(it)}</small><span class="price">${icon('flake', { size: 14 })}${price}</span><span class="stock">${left > 0 ? '×' + left : t('shop.soldOut')}</span>${key ? `<kbd>${key}</kbd>` : ''}</button>`;
           })
           .join('');
         for (const b of this.shopEl.querySelectorAll('.shop-it'))
@@ -179,7 +183,7 @@ export class Pockets {
     const next = shop ? null : sim.shops.ahead(p.y);
     const d = next ? p.y - next.y : Infinity;
     this.chip.hidden = !(d > 0 && d < APPROACH);
-    if (!this.chip.hidden) this.chip.querySelector('b').textContent = `Marchand dans ${Math.max(1, Math.round(d / 10))} m`;
+    if (!this.chip.hidden) this.chip.querySelector('b').textContent = t('shop.ahead', { dist: num(Math.max(1, Math.round(d / 10))) });
   }
 
   /** Feedback of the simulation's events (the server replays the same). */
@@ -189,11 +193,12 @@ export class Pockets {
       a.play('coin');
       a.play('power', 0.6);
       this.#flash(this.pockets[e.s], 'got');
-      this.#msg(`${itemById(e.id)?.name || ''} in your pocket!`, 'ok');
+      const it = itemById(e.id);
+      this.#msg(t('shop.got', { name: it ? nameOf(it) : '' }), 'ok');
     } else if (e.k === 'buyNo') {
       if (!NO[e.why]) return;
       a.play('bump');
-      this.#msg(NO[e.why], 'no');
+      this.#msg(t(NO[e.why]), 'no');
       this.#flash(this.shopEl, 'shake');
     } else if (e.k === 'use') {
       a.play(e.id === 'roulade' ? 'dash' : e.id === 'seau' ? 'snow' : 'power');
@@ -227,6 +232,6 @@ export function renderShopLegend(el) {
   if (!el) return;
   el.innerHTML = SHOP_ITEMS.map(
     (it) =>
-      `<li tabindex="0" class="ob-row"><span class="ob-thumb"><span class="ob-badge" style="--c:${it.color};width:52px;height:52px">${itemIcon(it.id, { size: 29 })}</span></span><div class="ob-body"><div class="ob-name">${it.name}${it.rare ? ' <small>(rare)</small>' : ''}</div><div class="ob-fx"><span class="ob-ic gold">${icon('flake', { size: 20 })}</span><b class="ob-tx">${it.price}</b></div><div class="ob-text">${it.short}</div></div></li>`,
+      `<li tabindex="0" class="ob-row"><span class="ob-thumb"><span class="ob-badge" style="--c:${it.color};width:52px;height:52px">${itemIcon(it.id, { size: 29 })}</span></span><div class="ob-body"><div class="ob-name">${nameOf(it)}${it.rare ? ` <small>${t('shop.rare')}</small>` : ''}</div><div class="ob-fx"><span class="ob-ic gold">${icon('flake', { size: 20 })}</span><b class="ob-tx">${it.price}</b></div><div class="ob-text">${shortOf(it)}</div></div></li>`,
   ).join('');
 }

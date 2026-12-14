@@ -17,6 +17,7 @@
 // of different periods never look alike (each period has its own pattern).
 import { villageName } from '../sim/sim.js';
 import { END_GRACE_MS } from '../backend/protocol.js';
+import { t } from '../i18n/i18n.js';
 
 const MIN_MS = 60_000;
 const HOUR_MS = 60 * MIN_MS;
@@ -41,7 +42,8 @@ const utcOf = (k) => Date.UTC(+k.slice(0, 4), +k.slice(4, 6) - 1, +k.slice(6, 8)
  *   joinEarly, joinLate: how long before its start / after its end the server lets a player join its rooms
  *             (/api/join and the Room: a clock a little off; a run started just before the end, back after a
  *             dropped connection)
- *   words     what the screens say: « Best of the day », « No run yet this hour »…
+ * What the screens say of a period (« Best of the day », « No run yet this hour »…) is in i18n/en.js, under
+ * period.<name>.
  */
 export const PERIODS = {
   daily: {
@@ -52,7 +54,6 @@ export const PERIODS = {
     seed: (key) => `jour:${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}`,
     joinEarly: MIN_MS,
     joinLate: END_GRACE_MS,
-    words: { label: 'Daily', title: 'A new village every day (UTC)', of: 'of the day', this: 'today', This: 'Today', Unit: 'Day' },
   },
   hourly: {
     re: /^\d{10}$/,
@@ -62,14 +63,20 @@ export const PERIODS = {
     seed: (key) => 'jour:' + key,
     joinEarly: MIN_MS,
     joinLate: END_GRACE_MS,
-    words: { label: 'Hourly', title: 'A new village every hour', of: 'of the hour', this: 'this hour', This: 'This hour', Unit: 'Hour' },
   },
 };
 export const PERIOD_NAMES = Object.keys(PERIODS);
 export const DEFAULT_PERIOD = 'daily';
 export const isPeriod = (p) => Object.hasOwn(PERIODS, p);
-/** The words of a period (the default's for an unknown one). */
-export const periodWords = (period) => (PERIODS[period] || PERIODS[DEFAULT_PERIOD]).words;
+const WORDS = ['label', 'title', 'of', 'this', 'This', 'localScore', 'board1', 'board2', 'local1', 'local2'];
+/** The words of a period in the page's language (the default's for an unknown one): label, title, of, this,
+ *  This, the chalkboard's titles…; unitBest(dist): « Day best 1,371 m ». */
+export function periodWords(period) {
+  const p = isPeriod(period) ? period : DEFAULT_PERIOD;
+  const w = Object.fromEntries(WORDS.map((k) => [k, t(`period.${p}.${k}`)]));
+  w.unitBest = (dist) => t(`period.${p}.unitBest`, { dist });
+  return w;
+}
 
 /** Key of the period containing `ms`. */
 export const periodKey = (ms, period = DEFAULT_PERIOD) => PERIODS[period].key(ms);

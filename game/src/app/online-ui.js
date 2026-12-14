@@ -14,43 +14,38 @@ import { app, ctx } from './state.js';
 import { $, esc, fmt, clockText, toast } from './dom.js';
 import { periodWords, PERIOD_NAMES } from '../local/period.js';
 import { cleanName, nameShape, CODE_RE } from '../backend/protocol.js';
+import { t } from '../i18n/i18n.js';
 
 const rankBadge = (i) => `<span class="rk rk${i < 3 ? i + 1 : 'n'}">${i + 1}</span>`;
 const localRow = (r, i, mine) =>
-  `<li class="${mine ? 'me' : ''}">${rankBadge(i)}<span class="nm">${clockText(r.at)}</span><span class="sc">${fmt(r.score)} m</span></li>`;
-const boardRow = (t, i) =>
-  `<li class="${t.me ? 'me' : ''}">${rankBadge(i)}<span class="nm">${esc(t.name)}${t.me ? ' (you)' : ''}</span><span class="sc">${fmt(t.score)} m</span></li>`;
+  `<li class="${mine ? 'me' : ''}">${rankBadge(i)}<span class="nm">${clockText(r.at)}</span><span class="sc">${t('scores.row', { dist: fmt(r.score) })}</span></li>`;
+const boardRow = (r, i) =>
+  `<li class="${r.me ? 'me' : ''}">${rankBadge(i)}<span class="nm">${esc(r.name)}${r.me ? t('scores.you') : ''}</span><span class="sc">${t('scores.row', { dist: fmt(r.score) })}</span></li>`;
 
 /** Public scores shown (a server, and the player chose it). */
 export const publicShown = () => ctx.backend.available && ctx.backend.enabled;
 
 const STATUS = {
-  connecting: ['', 'Connecting…'],
-  unreachable: ['bad', 'Server out of reach: your runs are kept on this device'],
-  stale: ['bad', 'A new version of the game is out: reload the page to play online'],
+  connecting: ['', 'online.connecting'],
+  unreachable: ['bad', 'online.unreachable'],
+  stale: ['bad', 'online.stale'],
 };
 
 /**
- * The ways to play, in the panel's « Play » switch. Each one: what it is called, whether it is the one going on,
- * and how to go to it (the online backend: public scores on or off, a private room's code). A new way to play is
+ * The ways to play, in the panel's « Play » switch. Each one: what it is called (i18n play.<name>, and its
+ * tooltip play.<name>.title), whether it is the one going on, and how to go to it (the online backend: public scores on or off, a private room's code). A new way to play is
  * a new entry here.
  */
 export const PLAY_MODES = {
   offline: {
-    label: 'Offline',
-    title: 'Your runs stay on this device',
     is: (be) => !be.enabled,
     go: (be) => be.setEnabled(false),
   },
   online: {
-    label: 'Online',
-    title: 'The ranking with everyone, and the players of your village',
     is: (be) => be.enabled && !be.room().code,
     go: (be) => (be.setEnabled(true), be.room().code && be.setRoom(null)),
   },
   private: {
-    label: 'Private',
-    title: 'A private room: send its link to your friends',
     is: (be) => be.enabled && Boolean(be.room().code),
     go: (be) => (be.setEnabled(true), be.setRoom(be.room().code || true)),
   },
@@ -66,15 +61,15 @@ function scoreRows(v, n = Infinity) {
   const w = periodWords(v.period);
   if (publicShown() && be.status() === 'online') {
     const top = be.board(v.key);
-    if (!top) return { rows: '<li class="empty">Loading the ranking…</li>', more: false };
-    if (!top.length) return { rows: '<li class="empty">Nobody in the ranking yet · your turn!</li>', more: false };
+    if (!top) return { rows: `<li class="empty">${t('scores.loading')}</li>`, more: false };
+    if (!top.length) return { rows: `<li class="empty">${t('scores.nobody')}</li>`, more: false };
     const rows = top.slice(0, n).map(boardRow);
     const mine = top.findIndex((t) => t.me);
     if (mine >= n) rows.push('<li class="gap" aria-hidden="true">…</li>', boardRow(top[mine], mine));
     return { rows: rows.join(''), more: top.length > n };
   }
   const runs = be.hourRuns(v.key);
-  if (!runs.length) return { rows: `<li class="empty">No run yet ${w.this} · your turn!</li>`, more: false };
+  if (!runs.length) return { rows: `<li class="empty">${t('scores.noRun', { this: w.this })}</li>`, more: false };
   return {
     rows: runs
       .slice(0, n)
@@ -88,7 +83,7 @@ function scoreRows(v, n = Infinity) {
 export function renderAllScores(v) {
   if (!v) return;
   const w = periodWords(v.period);
-  $('all-scores-sub').textContent = `${v.name} · ${w.This} · ${publicShown() ? 'everyone' : 'this device'}`;
+  $('all-scores-sub').textContent = `${v.name} · ${w.This} · ${t(publicShown() ? 'scores.everyone' : 'scores.device')}`;
   $('all-scores').innerHTML = scoreRows(v).rows;
 }
 
@@ -102,13 +97,18 @@ export function renderHomeScores(v) {
   $('home-name-row').hidden = !be.available;
   const mode = playMode(be);
   for (const b of $('play-mode').children) b.setAttribute('aria-checked', String(b.dataset.play === mode));
-  $('home-scores-title').textContent = `${w.This} · ${pub ? 'everyone' : 'this device'}`;
+  $('home-scores-title').textContent = `${w.This} · ${t(pub ? 'scores.everyone' : 'scores.device')}`;
   const status = be.status();
   const line = $('home-online');
   line.hidden = !pub;
   if (pub) {
     const room = be.room();
-    const [cls, text] = status === 'online' ? ['on', `Online · ${room.players} in your ${room.code ? 'room' : 'village'}`] : STATUS[status] || ['', ''];
+    const [cls, text] =
+      status === 'online'
+        ? ['on', t(room.code ? 'online.inRoom' : 'online.inVillage', { n: room.players })]
+        : STATUS[status]
+          ? [STATUS[status][0], t(STATUS[status][1])]
+          : ['', ''];
     line.innerHTML = `<span class="dot ${cls}"></span>${esc(text)}`;
   }
   const { rows, more } = scoreRows(v, 5);
@@ -130,15 +130,15 @@ export function renderDeadOnline(r) {
   verdict.hidden = !pub || !runId;
   verdict.className = 'verdict';
   if (!verdict.hidden) {
-    if (!v) verdict.textContent = 'Checking your run on the server…';
+    if (!v) verdict.textContent = t('end.checking');
     else if (v.status === 'verified') {
       verdict.classList.add('ok');
-      verdict.textContent = v.rank ? `Verified ✓ · #${v.rank} ${w.of}` : 'Verified ✓';
-    } else if (v.status === 'unranked') verdict.textContent = `Sent · not better than your best ${w.of}`;
-    else if (v.status === 'lost') verdict.textContent = 'No answer from the server: kept on this device only';
+      verdict.textContent = v.rank ? t('end.verifiedRank', { rank: v.rank, of: w.of }) : t('end.verified');
+    } else if (v.status === 'unranked') verdict.textContent = t('end.unranked', { of: w.of });
+    else if (v.status === 'lost') verdict.textContent = t('end.lost');
     else {
       verdict.classList.add('bad');
-      verdict.textContent = 'Not verified by the server: kept on this device only';
+      verdict.textContent = t('end.refused');
     }
   }
   const ask = $('dead-name-form');
@@ -149,15 +149,15 @@ export function renderDeadOnline(r) {
     $('dead-name-input').classList.remove('bad');
   } else if (!asking) ask.hidden = true;
   // the ranking of the period, everyone, when online; else my runs of the period on this device
-  $('dead-board-title').textContent = pub ? `Ranking ${w.of}` : `Local ${w.label.toLowerCase()} score`;
-  $('dead-name-label').textContent = `You are in the ranking ${w.of}! Your nickname on the board:`;
+  $('dead-board-title').textContent = pub ? t('end.ranking', { of: w.of }) : w.localScore;
+  $('dead-name-label').textContent = t('end.askName', { of: w.of });
   if (!pub) return false;
   const top = r ? be.board(r.key) : null;
   if (!top) return false;
   const rows = top.slice(0, 5).map(boardRow);
   const mine = top.findIndex((t) => t.me);
   if (mine >= 5) rows.push('<li class="gap" aria-hidden="true">…</li>', boardRow(top[mine], mine));
-  $('dead-list').innerHTML = rows.join('') || '<li class="empty">Nobody in the ranking yet</li>';
+  $('dead-list').innerHTML = rows.join('') || `<li class="empty">${t('scores.nobodyYet')}</li>`;
   return true;
 }
 
@@ -202,8 +202,8 @@ export function bindOnlineUI({ renderHome, renderDead, onPeriod }) {
     b.className = 'seg-btn';
     b.setAttribute('role', 'radio');
     b.dataset.play = m;
-    b.textContent = P.label;
-    b.title = P.title;
+    b.textContent = t(`play.${m}`);
+    b.title = t(`play.${m}.title`);
     $('play-mode').append(b);
     b.addEventListener('click', () => {
       if (playMode(be) === m) return;
@@ -211,7 +211,7 @@ export function bindOnlineUI({ renderHome, renderDead, onPeriod }) {
       const code = be.enabled ? be.room().code : null;
       history.replaceState(null, '', roomLink(code));
       // into a private room (a new one, or the last one again): its link to send
-      if (code) copyLink(code, `Private room ${code}: link copied, send it to your friends`);
+      if (code) copyLink(code, t('room.newCopied', { code }));
       renderHome();
     });
   }
@@ -241,6 +241,7 @@ export function bindOnlineUI({ renderHome, renderDead, onPeriod }) {
   // (?period=…): friends land in the same village
   function roomLink(code) {
     const u = new URL(location.href);
+    u.searchParams.delete('lang'); // a friend gets the link in his own language
     if (code) (u.searchParams.set('room', code), u.searchParams.set('period', be.period()));
     else (u.searchParams.delete('room'), u.searchParams.delete('period'));
     return u;
@@ -268,7 +269,7 @@ export function bindOnlineUI({ renderHome, renderDead, onPeriod }) {
     input.blur();
     goRoom(c);
   });
-  $('btn-room-copy').addEventListener('click', () => copyLink(be.room().code, 'Link copied'));
+  $('btn-room-copy').addEventListener('click', () => copyLink(be.room().code, t('room.copied')));
 
   // my name: saved as I type (a moment after the last key), when it is a valid one
   const input = $('home-name-input');

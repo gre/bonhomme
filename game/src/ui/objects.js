@@ -16,146 +16,118 @@
 import { icon } from './icons.js';
 import { W } from '../sim/sim.js';
 import { readJSON, writeJSON } from '../local/storage.js';
+import { t } from '../i18n/i18n.js';
 
 const SEEN_KEY = 'bonhomme:v1:seen-hints';
 
-/** Everything the snowman can meet. `fx`: effect pictograms (icon names, or short texts like « +22 »);
- *  `short`: 2–4 words for the hint; `text`: one sentence for the legend; `badge`: icon + colour when
+/** Everything the snowman can meet. `fx`: effect pictograms (icon names, short texts like « +22 », or an
+ *  i18n key like 'obj.merchant'); its name and `short` (2–4 words, for the hint and the legend): i18n
+ *  obj.<id>.name, obj.<id>.short; `text`: one sentence (English, not shown); `badge`: icon + colour when
  *  there is no 3D picture (the decor, or the simple 2D renderer). */
 export const OBJETS = [
   {
     id: 'flake',
     group: 'pick',
-    name: 'Golden snowflake',
-    fx: ['arrow', 'Merchant'],
-    short: 'For the merchant',
+    fx: ['arrow', 'obj.merchant'],
     text: 'Keep them for the merchant: during the run, he trades his items for your snowflakes.',
     badge: ['flake', '#f2a900'],
   },
   {
     id: 'gold',
     group: 'pick',
-    name: 'Golden carrot',
     fx: ['carrot', '3'],
-    short: 'Find all three',
     text: 'Three hidden in each village, often near a fire cannon.',
     badge: ['carrot', '#f2711c'],
   },
   {
     id: 'mound',
     group: 'pick',
-    name: 'Snow pile',
     fx: ['grow', '+22'],
-    short: 'Makes you grow',
     text: 'Your snowman grows at once. Only far up, where snow is scarce.',
     badge: ['snow', '#6fa8e8'],
   },
   {
     id: 'scarf',
     group: 'pick',
-    name: 'Magic scarf',
     fx: ['noflame', '11 s'],
-    short: 'Fire bounces off',
     text: 'For 11 seconds, fireballs bounce off you.',
     badge: ['scarf', '#e63946'],
   },
   {
     id: 'magnet',
     group: 'pick',
-    name: 'Snow magnet',
     fx: ['snow', 'pull', '8 s'],
-    short: 'Pulls the snow',
     text: 'For 8 seconds, nearby snowballs come to you.',
     badge: ['magnet', '#2f6fdf'],
   },
   {
     id: 'cocoa',
     group: 'pick',
-    name: 'Hot cocoa',
     fx: ['fast', '4 s'],
-    short: 'Faster!',
     text: 'You go faster for 4 seconds, but the heat melts you a little.',
     badge: ['cup', '#8a4b26'],
   },
   {
     id: 'sled',
     group: 'road',
-    name: 'Sled run',
     fx: ['flag', 'grow', '+14'],
-    short: 'Go between the flags',
     text: 'The slope pushes you. Go between two flags: your snowman grows.',
     badge: ['flag', '#e63946'],
   },
   {
     id: 'forest',
     group: 'road',
-    name: 'Fir trees',
     fx: ['grow', '+12'],
-    short: 'Touch the fir trees',
     text: 'Touch a fir tree: its snow falls on you (once per tree).',
     badge: ['tree', '#2a8a4a'],
   },
   {
     id: 'plow',
     group: 'road',
-    name: 'Snowplow',
     fx: ['wave', 'grow'],
-    short: 'Its wave makes you grow',
     text: 'The wave of snow in front of it and the piles it leaves make you grow. But its blade hurts a lot!',
     badge: ['wave', '#f4a300'],
   },
   {
     id: 'salt',
     group: 'road',
-    name: 'Salt truck',
     fx: ['melt', 'melt'],
-    short: 'Salt melts you',
     text: 'The truck hurts and leaves salt behind: on it, you melt much faster.',
     badge: ['salt', '#6b7f99'],
   },
   {
     id: 'dog',
     group: 'road',
-    name: 'The neighbour’s dog',
     fx: ['melt', '−12'],
-    short: 'It steals your snow',
     text: 'It runs after you and bites. You walk faster than it does: run!',
     badge: ['paw', '#8b5a2b'],
   },
   {
     id: 'river',
     group: 'road',
-    name: 'River',
     fx: ['melt', 'melt'],
-    short: 'Take a bridge',
     text: 'Falling in costs snow, the water melts you fast and the current carries you away. Take a bridge, or jump over.',
     badge: ['water', '#2f8fd8'],
   },
-  { id: 'lake', group: 'road', name: 'Frozen lake', fx: ['slide'], short: 'Slippery!', text: 'On the ice you slide: turn early.', badge: ['slide', '#5fb6e0'] },
+  { id: 'lake', group: 'road', fx: ['slide'], text: 'On the ice you slide: turn early.', badge: ['slide', '#5fb6e0'] },
   {
     id: 'train',
     group: 'road',
-    name: 'Train',
     fx: ['train'],
-    short: 'Red light: wait',
     text: 'The bell rings and the light is red: a train is coming. Wait for it to pass.',
     badge: ['train', '#c1121f'],
   },
   {
     id: 'workshop',
     group: 'road',
-    name: 'Santa’s workshop',
     fx: ['belt', 'arrow'],
-    short: 'The belts carry you',
     text: 'Conveyor belts carry you: walk the way they go.',
     badge: ['belt', '#c1121f'],
   },
   {
     id: 'lava',
     group: 'road',
-    name: 'Lava',
     fx: ['melt', 'melt', 'melt'],
-    short: 'Stay on the rocks',
     text: 'Lava melts you very fast. The rocks are safe; jump or roll over it.',
     badge: ['lava', '#e85d04'],
   },
@@ -170,7 +142,9 @@ const PICTURED = new Set(['flake', 'gold', 'mound', 'scarf', 'magnet', 'cocoa'])
 
 /** Effect pictograms: icons, and short texts (« +22 », « 11 s ») as small bold tokens. */
 export function fxHTML(fx, size = 20) {
-  return fx.map((t) => (/^[a-z]+$/.test(t) ? `<span class="ob-ic ob-${t}">${icon(t, { size })}</span>` : `<b class="ob-tx">${t}</b>`)).join('');
+  return fx
+    .map((f) => (/^[a-z]+$/.test(f) ? `<span class="ob-ic ob-${f}">${icon(f, { size })}</span>` : `<b class="ob-tx">${/^obj\./.test(f) ? t(f) : f}</b>`))
+    .join('');
 }
 
 export function createObjets({ renderer, picture, isPlaying, onShown }) {
@@ -194,7 +168,7 @@ export function createObjets({ renderer, picture, isPlaying, onShown }) {
       el.innerHTML = OBJETS.filter((o) => o.group === group)
         .map(
           (o) =>
-            `<li tabindex="0" class="ob-row"><span class="ob-thumb">${thumb(o.id, 52)}</span><div class="ob-body"><div class="ob-name">${o.name}</div><div class="ob-fx">${fxHTML(o.fx)}</div><div class="ob-text">${o.short}</div></div></li>`,
+            `<li tabindex="0" class="ob-row"><span class="ob-thumb">${thumb(o.id, 52)}</span><div class="ob-body"><div class="ob-name">${t(`obj.${o.id}.name`)}</div><div class="ob-fx">${fxHTML(o.fx)}</div><div class="ob-text">${t(`obj.${o.id}.short`)}</div></div></li>`,
         )
         .join('');
     }
@@ -241,9 +215,9 @@ export function createObjets({ renderer, picture, isPlaying, onShown }) {
   function showTip(c, now) {
     const o = BY_ID[c.id];
     tip.innerHTML = `<span class="ob-thumb">${thumb(c.id, 34)}</span>${fxHTML(
-      o.fx.filter((t) => !/^[+−=]/.test(t) || c.id === 'gold'),
+      o.fx.filter((f) => !/^[+−=]/.test(f) || c.id === 'gold'),
       20,
-    )}<span class="ob-short">${o.short}</span><i class="tail"></i>`;
+    )}<span class="ob-short">${t(`obj.${c.id}.short`)}</span><i class="tail"></i>`;
     tip.hidden = false;
     tip.classList.remove('out');
     cur = { id: c.id, x: c.x, y: c.y, pick: c.pick, until: now + 3400 };

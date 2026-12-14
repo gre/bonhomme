@@ -19,6 +19,7 @@ import { setPlaying, showHint, updateHint, renderLoot } from './hud.js';
 import { feelEvent } from './run-events.js';
 import { menuSim } from './menu-bg.js';
 import { show, renderDead, renderHome } from './screens.js';
+import { t } from '../i18n/i18n.js';
 
 const RESUME_TICKS = 180; // 3 s countdown after a pause
 
@@ -38,7 +39,7 @@ function whenReady(go) {
   const was = label.textContent;
   const mode = app.mode;
   const t0 = performance.now();
-  label.textContent = 'Getting ready…';
+  label.textContent = t('home.gettingReady');
   readyWait = setInterval(() => {
     if (ctx.renderer.ready === false && performance.now() - t0 < 8000) return;
     clearInterval(readyWait);
@@ -100,12 +101,12 @@ export function stepRun() {
   const m = Math.floor(score / 100);
   if (m > app.milestone) {
     app.milestone = m;
-    if (m % 5 === 0) banner(`${m * 100} m!`); // every 500 m (the chime stays every 100 m)
+    if (m % 5 === 0) banner(t('hud.milestone', { dist: m * 100 })); // every 500 m (the chime stays every 100 m)
     audio.play('milestone');
   }
   if (app.bestAtStart >= 10 && score > app.bestAtStart && !app.recordShown) {
     app.recordShown = true;
-    banner(`Best ${periodWords(app.run.village?.period).of}!`, 'gold');
+    banner(t('hud.best', { of: periodWords(app.run.village?.period).of }), 'gold');
     audio.play('record');
   }
 }
@@ -129,7 +130,7 @@ function onDeath() {
   $('hint').hidden = true;
   const sim = app.sim;
   const h = app.lastHit && sim.tick - app.lastHit.tick < 40 ? app.lastHit.k : 'melt';
-  app.cause = h === 'car' ? 'Squashed!' : h === 'fire' ? 'Burnt!' : 'Melted!';
+  app.cause = t(h === 'car' ? 'end.squashed' : h === 'fire' ? 'end.burnt' : 'end.melted');
   ctx.renderer.text(sim.p.x, sim.p.y - 30, app.cause, '#2f6fdf', 1.6);
   // the end screen waits for the death animation; any key, tap or button after 0.5 s shows it at once
   const cause = sim.lastCause?.cause;
@@ -153,7 +154,7 @@ export function skipDeath() {
 /** The end without melting: 20 minutes on the clock. */
 function finish() {
   app.mode = 'dead';
-  app.cause = 'Time’s up!';
+  app.cause = t('end.timeUp');
   record();
   $('hint').hidden = true;
   setPlaying(false);
@@ -182,7 +183,7 @@ export function resumeCountdown() {
   if (app.mode !== 'resuming') return;
   if (app.sim.w >= app.resumeAt) {
     app.mode = 'playing';
-    banner('Go!', 'gold');
+    banner(t('hud.go'), 'gold');
     return;
   }
   const c = Math.ceil((app.resumeAt - app.sim.w) / 60);

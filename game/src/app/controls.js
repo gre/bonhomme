@@ -18,6 +18,7 @@ import { show, renderSettings, renderQualityBtn } from './screens.js';
 import { cycleQuality, qualityText } from './quality.js';
 import { writeText } from '../local/storage.js';
 import { SCARVES, myScarf, setScarf } from '../local/scarf.js';
+import { t, lang, LANGS, setLang } from '../i18n/i18n.js';
 
 export const ECHO_KEY = 'bonhomme:echo-shown';
 const SUB_SCREENS = ['help', 'legend', 'credits', 'privacy', 'scores'];
@@ -47,8 +48,8 @@ export function bindControls() {
     b.className = 'swatch';
     b.style.setProperty('--c', s.color);
     b.setAttribute('role', 'radio');
-    b.setAttribute('aria-label', s.name);
-    b.title = s.name;
+    b.setAttribute('aria-label', t(`scarf.${s.id}`));
+    b.title = t(`scarf.${s.id}`);
     b.addEventListener('click', () => (setScarf(s.id), showScarf()));
     $('home-scarf').append(b);
     return b;
@@ -58,6 +59,18 @@ export function bindControls() {
     $('btn-me').style.setProperty('--scarf', SCARVES.find((s) => s.id === myScarf()).color);
   };
   showScarf();
+  // the language: EN | FR, the page reloads in the one picked
+  for (const l of LANGS) {
+    const b = document.createElement('button');
+    b.className = 'seg-btn';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-checked', String(l === lang));
+    b.lang = l;
+    b.textContent = t(`lang.${l}`);
+    b.title = t(`lang.${l}.title`);
+    b.addEventListener('click', () => setLang(l));
+    $('lang').append(b);
+  }
   // the home panel (me, how I play, the scores): the Customize button or the mini snowman left of the title
   const panel = () => {
     const d = $('home-drawer');
@@ -85,13 +98,13 @@ export function bindControls() {
     app.showEcho = !app.showEcho;
     writeText(ECHO_KEY, app.showEcho ? '1' : '0');
     renderSettings();
-    toast(app.showEcho ? 'Echo of my best run: shown' : 'Echo of my best run: hidden');
+    toast(t(app.showEcho ? 'settings.echoShown' : 'settings.echoHidden'));
     settingDone();
   });
   click('btn-quality', () => {
     cycleQuality();
     const l = qualityText();
-    toast(`Picture quality: ${l.main.toLowerCase()}${l.res ? ` · ${l.res}` : ''}`);
+    toast(t('quality.toast', { main: l.main.toLowerCase(), res: l.res ? ` · ${l.res}` : '' }));
     renderSettings();
     settingDone();
   });

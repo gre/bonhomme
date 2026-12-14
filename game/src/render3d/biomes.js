@@ -16,6 +16,7 @@ import { W, rngInt, hashStr, beltAt } from '../sim/sim.js';
 import { canvasTex, std, texCopy } from './renderer.js';
 import { mergeStaticSteps, drain, mergeColored, puff, seededRand } from './models.js';
 import { audio } from '../audio/audio.js';
+import { t } from '../i18n/i18n.js';
 
 const TAU = Math.PI * 2;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -112,7 +113,9 @@ function signTex(text, sub) {
     x.fillStyle = '#fff6e0';
     x.textAlign = 'center';
     x.textBaseline = 'middle';
-    x.font = '800 54px "Baloo 2", "Nunito", system-ui, sans-serif';
+    let fs = 54; // smaller when the words are longer (« Atelier du Père Noël »)
+    do x.font = `800 ${fs}px "Baloo 2", "Nunito", system-ui, sans-serif`;
+    while (x.measureText(text).width > 470 && --fs > 30);
     x.fillText(text, 256, sub ? 64 : 80);
     if (sub) ((x.font = '700 30px "Baloo 2", "Nunito", system-ui, sans-serif'), (x.fillStyle = '#f1c453'), x.fillText(sub, 256, 116));
     const t = new THREE.CanvasTexture(c);
@@ -629,7 +632,7 @@ export function* buildWorkshopSteps(kit, z, root, v, timeU) {
   yield;
   // sign « Santa’s workshop » on two posts, out of the field (left), facing the camera
   kit.signPost ||= std('#6a4a2e', { roughness: 0.9 });
-  const signMat = new THREE.MeshStandardMaterial({ map: signTex('Santa’s workshop'), roughness: 0.7 });
+  const signMat = new THREE.MeshStandardMaterial({ map: signTex(t('sign.workshop')), roughness: 0.7 });
   const sx = -112;
   const sz = z.y1 - 30;
   add(root, g.box, kit.signPost, sx - 34, 18, sz, 3, 36, 3);

@@ -7,10 +7,11 @@
  * License, or (at your option) any later version. See LICENSE.
  */
 
-// Boot: the renderer (WebGL 2, else a message), the backend (local or online), the inputs, then the home
+// Boot: the page's texts in the player's language, the renderer (WebGL 2, else a message), the backend (local or online), the inputs, then the home
 // screen over the village of the day (or of the hour, the player's choice) and the frame loop.
 import { Input } from '../input/input.js';
 import { Pockets } from '../input/pockets.js';
+import { applyI18n } from '../i18n/i18n.js';
 import { mountIcons } from '../ui/icons.js';
 import { createObjets } from '../ui/objects.js';
 import { drawObjet3D } from '../render3d/renderer.js';
@@ -47,6 +48,7 @@ function warmPictures() {
 }
 
 function boot() {
+  applyI18n(); // the page's static texts in the player's language
   mountIcons();
   const canvas = $('game');
   const renderer = createRenderer(canvas, LIGHT_LOOK);

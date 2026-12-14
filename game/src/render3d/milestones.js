@@ -17,6 +17,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { W, CHUNK, ROAD_H, playerSize } from '../sim/sim.js';
 import { Crowd } from './biomes.js';
 import { audio } from '../audio/audio.js';
+import { num } from '../i18n/i18n.js';
 
 const EVERY = 10000; // 1 000 m (10 world units per metre)
 const N = 49; // ribbon points
@@ -64,7 +65,7 @@ function poleTex() {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
-const fmt = (m) => `${String(m).replace(/\B(?=(\d{3})+(?!\d))/g, ',')} m`;
+const fmt = (m) => `${num(m)} m`;
 
 /** The ribbon: a Verlet rope (fixed arrays), drawn as a strip that keeps its width whatever its direction.
  *  whole: stretched across the track, fluttering. caught: the first snowman through takes it on his belly,

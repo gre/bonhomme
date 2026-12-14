@@ -8,14 +8,16 @@
  */
 
 // Small DOM helpers shared by the screens: lookup, escaping, number format, toasts and banners.
+import { num, timeLocale } from '../i18n/i18n.js';
 
 export const $ = (id) => document.getElementById(id);
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-export const fmt = (n) => Math.round(n).toLocaleString('en-US');
+/** A whole number in the page's language (« 1,371 », « 1 371 »). */
+export const fmt = num;
 /** Display size from life (1 = start-ish). */
 export const sizeOf = (life) => Math.round((life / 100) * 10) / 10;
 /** Local time of day, e.g. « 14:00 ». */
-export const clockText = (ms) => new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+export const clockText = (ms) => new Date(ms).toLocaleTimeString(timeLocale, { hour: '2-digit', minute: '2-digit' });
 
 let toastTimer = 0;
 /** A short message at the bottom of the screen. */

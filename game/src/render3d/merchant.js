@@ -20,6 +20,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { W, rng, trainAt } from '../sim/sim.js';
 import { itemByCode, stockLeft, SHOP_REACH } from '../sim/items.js';
 import { puff } from './models.js';
+import { t } from '../i18n/i18n.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -140,7 +141,7 @@ export class ShopLayer {
       c.font = '800 40px "Luckiest Guy", "Nunito", system-ui, sans-serif';
       c.textAlign = 'center';
       c.textBaseline = 'middle';
-      c.fillText('MERCHANT', w / 2, h / 2 + 3);
+      c.fillText(t('sign.merchant'), w / 2, h / 2 + 3);
     });
     // a golden light on the snow, soft edges, no border (only its blurred shadow is drawn: one shape off the
     // canvas, its shadow on it)
@@ -428,7 +429,7 @@ export class ShopLayer {
     r.burst(x, y, train ? 40 : 26, { speed: 0.22, life: 800, size: 4, color: [1, 1, 1], up: 0.12, drag: 0.94 });
     r.burst(x, y, train ? 18 : 10, { speed: 0.3, life: 700, size: 2.4, color: [0.3, 0.32, 0.36], up: 0.16, drag: 0.95 });
     r.burst(x, y, 8, { speed: 0.25, life: 380, size: 3, color: [1, 0.7, 0.25], add: true, up: 0.1 });
-    r.text(x, y - 30, train ? 'BOUM !' : 'BAM !', '#5a6272', train ? 1.6 : 1.3);
+    r.text(x, y - 30, t(train ? 'fx.boom' : 'fx.bam'), '#5a6272', train ? 1.6 : 1.3);
     if (r.shake != null) r.shake = Math.max(r.shake || 0, train ? 14 : 9);
   }
 

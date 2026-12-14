@@ -17,12 +17,13 @@ import { readText, writeText } from '../local/storage.js';
 import { hourRuns, hourBest, allTimeBest, recordRun, loadEcho, saveEcho, scoresRev } from '../local/scores.js';
 import { mySkin } from '../local/scarf.js';
 import { RUNS_KEPT } from './protocol.js';
+import { t } from '../i18n/i18n.js';
 
 /** A run starts a few ticks after it is asked for (as the server did): the world is ahead of the input. */
 const START_LEAD_TICKS = 6;
 /** What the crowd at the start cheers: no player names in this version, generic cheers instead
- *  (they fill the « GO … ! », « … CHAMPION », « FAN CLUB … » placards). */
-const CHEERS = ['BONHOMME', 'SNOWMAN', 'SNOWBALL', 'MR CARROT', 'BIG BALL', 'FROSTY FEET'];
+ *  (they fill the « GO … ! », « … CHAMPION », « FAN CLUB … » placards), in the page's language. */
+const CHEERS = ['BONHOMME', ...t('placard.cheers').split('|')];
 /** The period chosen by the player (local/period.js PERIODS; DEFAULT_PERIOD when none). */
 const PERIOD_KEY = 'bonhomme:v1:period';
 
