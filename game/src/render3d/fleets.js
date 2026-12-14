@@ -72,7 +72,9 @@ const turn = new THREE.Quaternion(); // a car of a road crossing (any heading)
 // a car (86 long), its light cones (to 154 ahead) and its shadow (~65 towards +x +z): this sphere
 // around (x + 30 ahead, 15, y + 20)
 const REACH = 135;
-const PITCH = 0.09; // rad at pitch ±1: the nose of a braking car dips ~4 (axle height pivot)
+// rad at pitch ±1. Braking: the body tips over its front bumper's foot (the tail lifts ~6, the nose
+// stays above the road); pulling away: over the rear one (the nose lifts).
+const PITCH = 0.08;
 const pitchQ = new THREE.Quaternion();
 const AXIS_Z = new THREE.Vector3(0, 0, 1);
 const pivot = new THREE.Matrix4();
@@ -198,14 +200,14 @@ export class CarFleet {
       const hasSnow = hv % 3 === 0; // only ~1/3 of vehicles carry roof snow
       const rotQ = c.cross ? turn.setFromAxisAngle(UP, -Math.atan2(fy, fx)) : ROT[back];
       root.compose(v3.set(c.x, 0, c.y), rotQ, s3.set(1, 1, 1));
-      // the body pitches about the axles' height (the wheels stay on the road)
+      // the body pitches (the wheels stay on the road)
       const pitch = c.pitch || 0;
       if (pitch) {
         pitchQ.setFromAxisAngle(AXIS_Z, pitch * PITCH);
         body
-          .multiplyMatrices(root, pivot.makeTranslation(0, 7, 0))
+          .multiplyMatrices(root, pivot.makeTranslation(pitch < 0 ? 44 : -44, 0.5, 0))
           .multiply(unpivot.makeRotationFromQuaternion(pitchQ))
-          .multiply(pivot.makeTranslation(0, -7, 0));
+          .multiply(pivot.makeTranslation(pitch < 0 ? -44 : 44, -0.5, 0));
       } else body.copy(root);
       for (const p of this.parts) {
         const w = p.who;
@@ -236,11 +238,11 @@ export class CarFleet {
         for (const z of [-13, 13]) h.mesh.setMatrixAt(h.n++, m4.compose(v3.set(45, 10, z).applyMatrix4(body), camera.quaternion, s3.set(16, 16, 1)));
       }
       // brake lights: two red glows on the tail lamps, a broad one, as long as it brakes or waits
-      if (c.brake)
+      if (c.brake && halos)
         for (const z of [-13, 13]) brakeP.mesh.setMatrixAt(brakeP.n++, m4.compose(v3.set(-50, 11, z).applyMatrix4(body), camera.quaternion, s3.set(36, 36, 1)));
     }
     for (const p of this.parts) {
-      if (warm && p.n === 0 && (!p.cone || cones) && (p.who !== 'halo' || halos)) {
+      if (warm && p.n === 0 && (!p.cone || cones) && ((p.who !== 'halo' && p.who !== 'brake') || halos)) {
         p.mesh.setMatrixAt(0, local.makeTranslation(0, 0, 1e5)); // behind the camera, clipped
         if (p.paint) p.mesh.setColorAt(0, p.mat.color);
         p.n = 1;

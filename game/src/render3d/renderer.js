@@ -5661,7 +5661,7 @@ export class Renderer3D {
       if (c.zone?.kind === 'carrefour' && c.zone.y0 < czBot + 300 && c.zone.y1 > czTop - 300) {
         const from = list.length;
         crossCars(c.zone, sim.t, list, false);
-        carMotion(c.zone, sim.t, list, from); // braking, waiting, pulling away (pitch, brake lights)
+        if (gfx('car')) carMotion(c.zone, sim.t, list, from); // braking, waiting, pulling away (pitch, brake lights)
       }
     const maxX = this.q.carMaxX > 0 ? Math.max(this.q.carMaxX, visHalfX + 120, W / 2 + ext) : 0;
     if (czPad != null || maxX > 0) {
@@ -5729,19 +5729,21 @@ export class Renderer3D {
   }
 
   /** Exhaust in the cold: a faint puff now and then from the cars in view, a few more from one
-   *  pulling away (pitch > 0), none from one that brakes. At most 3 a frame. */
+   *  pulling away (pitch > 0), fewer from one that brakes or waits. At most 3 a frame, the crossing cars
+   *  (at the end of the list) first. */
   #exhaust(list, zTop, zBot) {
     if (this.quality === 'low') return;
     const dt = this.lastDt || 16;
     let left = 3;
-    for (const c of list) {
+    for (let i = list.length; i--;) {
+      const c = list[i];
       if (c.y < zTop - 40 || c.y > zBot + 40 || c.x < -40 || c.x > W + 40) continue;
       const pull = c.pitch > 0.2 ? c.pitch : 0;
       const rate = c.brake ? 0.0004 : pull ? 0.012 * pull : 0.0012; // puffs per ms
       if (Math.random() > rate * dt) continue;
       const fx = c.cross ? c.ca : Math.sign(c.vx) || 1;
       const fy = c.cross ? c.sa : 0;
-      // the pipe: under the back bumper, on the right side (local x -46, z 11)
+      // the pipe: under the back bumper, on the right side (local x -47, z 11)
       G2.puff(this, c.x - 47 * fx - 11 * fy, 3, c.y - 47 * fy + 11 * fx, {
         vx: -fx * 0.02 + (Math.random() - 0.5) * 0.01,
         vz: -fy * 0.02 + (Math.random() - 0.5) * 0.01,
