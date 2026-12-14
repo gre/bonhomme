@@ -14,6 +14,31 @@
       content="Bonhomme: guide a snowman as far as you can through a new snowy village every day, or every hour. Christmas Experiments 2026 edition by @greweb."
     />
     <title>Bonhomme</title>
+    <script>
+      // The page's language (src/i18n/i18n.js reads it): ?lang=xx, else the one picked in Customize (kept on this
+      // device), else the browser's, else English. Its texts (src/i18n/xx.js) are fetched alongside the game's
+      // modules; English is in every page. Before the stylesheet, which a script after it would wait for.
+      (() => {
+        const LANGS = ['en', 'fr']; // the same as LOADERS in src/i18n/i18n.js (test/i18n.test.js)
+        const ok = (l) => (LANGS.includes(l) ? l : null);
+        let l = null;
+        try {
+          l = ok(new URLSearchParams(location.search).get('lang'));
+        } catch {}
+        try {
+          l ||= ok(localStorage.getItem('bonhomme:lang'));
+        } catch {}
+        const nav = navigator.languages?.length ? navigator.languages : [navigator.language];
+        for (const p of nav) l ||= ok(String(p).toLowerCase().split('-')[0]);
+        l ||= 'en';
+        document.documentElement.dataset.lang = l;
+        if (l === 'en') return;
+        const pre = document.createElement('link');
+        pre.rel = 'modulepreload';
+        pre.href = `src/i18n/${l}.js`;
+        document.head.append(pre);
+      })();
+    </script>
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="icon" href="icon.png" type="image/png" />
     <link rel="preload" href="assets/fonts/luckiest-guy.woff2" as="font" type="font/woff2" crossorigin />
