@@ -4,7 +4,7 @@ import { test, expect } from 'vitest';
 import { exports } from 'cloudflare:workers';
 import { knownKey, boardMaxAge } from '../src/index.js';
 import { villageOf, periodKey, previousKey, PERIOD_NAMES } from '../../game/src/local/period.js';
-import { END_GRACE_MS, KEEP_MS } from '../../game/src/backend/protocol.js';
+import { FINAL_MS, KEEP_MS } from '../../game/src/backend/protocol.js';
 
 const AT = Date.UTC(2026, 11, 14, 9, 30);
 
@@ -18,13 +18,13 @@ test('the period before is still known; the one 48 h after its end is not', () =
   expect(knownKey('20261211', AT)).toBe(false); // ended 57 h 30 min ago
 });
 
-test('a ranking is cached 5 s while runs can come in, an hour after', () => {
+test('a ranking is cached 5 s while runs can come in, 10 min once final', () => {
   for (const p of PERIOD_NAMES) {
     const key = periodKey(AT, p);
     const v = villageOf(key);
     expect(boardMaxAge(key, AT), p).toBe(5);
-    expect(boardMaxAge(key, v.end + END_GRACE_MS - 1), p).toBe(5);
-    expect(boardMaxAge(key, v.end + END_GRACE_MS + 1), p).toBe(3600);
+    expect(boardMaxAge(key, v.end + FINAL_MS - 1), p).toBe(5);
+    expect(boardMaxAge(key, v.end + FINAL_MS + 1), p).toBe(600);
   }
 });
 

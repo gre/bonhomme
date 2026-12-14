@@ -12,7 +12,7 @@
 import { routePartykitRequest } from 'partyserver';
 import { stub } from './stub.js';
 import { villageOf, validKey, joinable } from '../../game/src/local/period.js';
-import { parseRoom, CODE_RE, KEEP_MS, END_GRACE_MS } from '../../game/src/backend/protocol.js';
+import { parseRoom, CODE_RE, KEEP_MS, FINAL_MS } from '../../game/src/backend/protocol.js';
 
 export { Room } from './room.js';
 export { Hour } from './hour.js';
@@ -52,10 +52,10 @@ export function knownKey(key, now) {
   const v = villageOf(key);
   return v.start <= now + (v.end - v.start) && v.end + KEEP_MS > now;
 }
-/** How long the edge keeps a period's ranking (s): 5 while runs can still come in; an hour once they cannot
- *  (its end and the grace of a run still going are past): the podium of the period before, which every
- *  player of an empty village reads, no longer changes. */
-export const boardMaxAge = (key, now) => (now > villageOf(key).end + END_GRACE_MS ? 3600 : 5);
+/** How long the edge keeps a period's ranking (s): 5 while runs can still come in; 10 min once its ranking is
+ *  final (FINAL_MS): the podium of the period before, which every player of an empty village reads, no longer
+ *  changes (but a ban, env.BANNED, shows within 10 min). */
+export const boardMaxAge = (key, now) => (now > villageOf(key).end + FINAL_MS ? 600 : 5);
 /** A period one can join now: the current one, or one just before or after (local/period.js joinable). */
 const joinableKey = (key, now) => knownKey(key, now) && joinable(key, now);
 

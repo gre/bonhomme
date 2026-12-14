@@ -100,7 +100,8 @@ function refresh() {
       : { rows: publicRows(top.slice(0, 5)), flags: [], title: [w.board1, w.board2], when: w.this };
   } else {
     const runs = ctx.backend.hourRuns(key);
-    const prev = runs.length ? [] : ctx.backend.hourRuns(prevKey);
+    // (online, the ranking still loading: not my podium of before, the public one comes)
+    const prev = runs.length || want ? [] : ctx.backend.hourRuns(prevKey);
     board = prev.length
       ? { rows: localRows(prev.slice(0, 3), false), flags: [], title: [w.localPrev1, w.localPrev2], when: w.this, foot }
       : { rows: localRows(runs.slice(0, 5)), flags: [], title: [w.local1, w.local2], when: w.this };

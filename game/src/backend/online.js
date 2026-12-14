@@ -40,7 +40,7 @@ import {
   EMOTES,
   EMOTE_EVERY_MS,
   EMOTE_MS,
-  END_GRACE_MS,
+  FINAL_MS,
 } from './protocol.js';
 
 const PID_KEY = 'bonhomme:v1:pid';
@@ -367,11 +367,11 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
   }
 
   // The podium of the period before (yesterday, the hour before): read once, it no longer changes once its
-  // last runs are in (END_GRACE_MS after its end); before that, or after a failure, again a minute later.
+  // last runs are in (FINAL_MS after its end); before that, or after a failure, again a minute later.
   const prevBoards = new Map(); // key → { top, at, final, loading }
   async function loadPrevBoard(key) {
     const old = prevBoards.get(key);
-    const e = { top: old?.top || null, at: performance.now(), final: now() > villageOf(key).end + END_GRACE_MS, loading: true };
+    const e = { top: old?.top || null, at: performance.now(), final: now() > villageOf(key).end + FINAL_MS, loading: true };
     prevBoards.set(key, e);
     const b = await getJSON(`${http}/api/hour/${key}`);
     e.loading = false;
@@ -380,6 +380,8 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
       st.rev++;
       changed('board');
     } else e.final = false;
+    // asked again by the views (they ask when the scores change): a minute later, unless final
+    if (!e.final) setTimeout(() => prevBoards.get(key) === e && (st.rev++, changed('board')), 61_000);
   }
 
   // the period turns (in the menu): the room of the new one; the clock again now and then (in the menu)
