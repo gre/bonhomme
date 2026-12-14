@@ -2121,7 +2121,7 @@ body.village-swap #veil {
   margin-right: auto;
   opacity: 0.9;
 }
-/* the hat and the hands: small pictures, the size of the scarf's swatches */
+/* the hat and the hands: small pictures in circles, a little bigger than the scarf's swatches */
 .hs-wear {
   margin: 8px 4px 0;
   gap: 6px;

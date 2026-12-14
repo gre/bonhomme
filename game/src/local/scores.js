@@ -83,9 +83,9 @@ export function loadEcho(key) {
   return e && e.key === key && Array.isArray(e.track) && e.every > 0 ? e : null;
 }
 
-/** Keeps this run's trace as the echo of its period when it is the best one. */
-export function saveEcho(key, score, track, every) {
+/** Keeps this run's trace as the echo of its period when it is the best one (`skin`: the look worn). */
+export function saveEcho(key, score, track, every, skin = undefined) {
   const cur = loadEcho(key);
   if (cur && cur.score >= score) return;
-  if (!writeJSON(echoKey(key), { key, score, every, track })) remove(echoKey(key)); // quota: no echo rather than an old one
+  if (!writeJSON(echoKey(key), { key, score, every, track, skin })) remove(echoKey(key)); // quota: no echo rather than an old one
 }

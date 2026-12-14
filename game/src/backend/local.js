@@ -56,7 +56,7 @@ export function createLocalBackend({ period: asked = null } = {}) {
     endRun({ key, score, x, y, track }) {
       if (!(score > 0)) return { at: 0, hourBest: hourBest(key), allTime: allTimeBest(), newHourBest: false, newAllTime: false }; // left at the start: not a run
       const res = recordRun(key, { score, x, y, skin: mySkin() });
-      if (track && res.newHourBest) saveEcho(key, score, track, TRACK_EVERY);
+      if (track && res.newHourBest) saveEcho(key, score, track, TRACK_EVERY, mySkin());
       return res;
     },
     hourRuns,

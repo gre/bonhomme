@@ -32,7 +32,7 @@ export { lerpAngle };
 export function echoes() {
   if (!app.showEcho || !inRunMode()) return [];
   const out = [];
-  const mine = ghost(app.echo, 'echo', t('world.myBest'), ECHO_COLOR, null, mySkin()); // my echo wears what I wear
+  const mine = ghost(app.echo, 'echo', t('world.myBest'), ECHO_COLOR, null, app.echo?.skin ?? mySkin()); // what I wore on that run (echoes kept before: what I wear now)
   if (mine) out.push(mine);
   // online: the period's best run (everyone's), replayed by the server, when it beats mine (offline, or
   // mine on top: my echo alone). Golden, under the player's name.

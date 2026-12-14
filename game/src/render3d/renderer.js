@@ -2610,8 +2610,8 @@ function* buildFallMarker(kit, c, seed) {
     const d = 15 + at() * 3;
     const s = R * 1.6;
     lamp.rotation.set(0, at() * TAU, 0);
-    lamp.rotateZ(Math.PI / 2); // on its side, on the edge of its glass
-    lamp.position.set(Math.cos(a) * d, 0.14 * s, Math.sin(a) * d);
+    lamp.rotateZ(Math.PI / 2); // on its side, on the rim of its base (radius 0.16, the widest)
+    lamp.position.set(Math.cos(a) * d, 0.16 * s, Math.sin(a) * d);
     lamp.scale.setScalar(s);
     for (const o of lamp.children) o.castShadow = o.receiveShadow = true;
     root.add(lamp);
