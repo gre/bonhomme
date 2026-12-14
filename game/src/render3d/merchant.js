@@ -11,7 +11,7 @@
 //
 // - The merchant's stall beside the track (striped awning, counter with his objects, a lantern, a sign)
 //   and the merchant himself behind the counter (he waves when the snowman is near); the zone where one
-//   buys is drawn on the snow (a golden carpet).
+//   buys is drawn on the snow (a golden light).
 // - The stone: a shell of rough grey rock over the snowman (ours and the live players' with the flag).
 // - A car broken on a stone: hidden from the traffic (render3d.js), replaced here by a crumpled copy that
 //   skids, spins and stops, smoking; a train derailed by a stone: the crossing's train is hidden for this
@@ -142,28 +142,16 @@ export class ShopLayer {
       c.textBaseline = 'middle';
       c.fillText('MERCHANT', w / 2, h / 2 + 3);
     });
-    // a plain golden carpet: a soft wash, a glow along the inside of its edge, a solid rim
+    // a golden light on the snow, soft edges, no border (only its blurred shadow is drawn: one shape off the
+    // canvas, its shadow on it)
     this.carpetTex = canvasTex(256, 256, (c, w, h) => {
-      const rim = () => {
-        c.beginPath();
-        c.roundRect(12, 12, w - 24, h - 24, 46);
-      };
-      rim();
-      c.fillStyle = 'rgba(255, 196, 40, 0.14)';
+      c.shadowColor = 'rgba(255, 190, 40, 0.3)';
+      c.shadowBlur = 26;
+      c.shadowOffsetX = w;
+      c.fillStyle = '#000';
+      c.beginPath();
+      c.roundRect(22 - w, 22, w - 44, h - 44, 52);
       c.fill();
-      c.save();
-      rim();
-      c.clip();
-      c.shadowColor = 'rgba(255, 180, 20, 0.55)';
-      c.shadowBlur = 22;
-      c.lineWidth = 10;
-      c.strokeStyle = 'rgba(255, 190, 40, 0.45)';
-      c.stroke();
-      c.restore();
-      rim();
-      c.lineWidth = 6;
-      c.strokeStyle = 'rgba(240, 165, 0, 0.8)';
-      c.stroke();
     });
   }
 
