@@ -695,12 +695,11 @@ body.playing .settings {
   opacity: 0.9;
 }
 #hud-rank {
-  max-width: calc(100vw - 150px); /* clear of the loot chips at the right: a long record wraps */
   background: rgba(15, 30, 60, 0.55);
   backdrop-filter: blur(8px);
   color: #fff;
   font-weight: 650;
-  border-radius: 999px;
+  border-radius: 12px; /* a pill on one line, still round on two */
   padding: 3px 11px;
   font-size: 14.5px;
 }
@@ -1246,16 +1245,25 @@ body.playing .jeux-badge {
   #hud-dist {
     font-size: 36px;
   }
-  /* the settings and pause fill the top row: the stack starts under them */
-  .hud-left {
-    top: calc(max(12px, env(safe-area-inset-top)) + 58px);
-  }
   #hud-race {
     top: 74px;
   }
 }
+@media (max-width: 560px) {
+  /* phones upright: the settings and pause fill the top row, the stack starts under them */
+  .hud-left {
+    top: calc(max(12px, env(safe-area-inset-top)) + 58px);
+  }
+}
 @media (max-width: 900px) {
-  /* phones and small windows: no room at the top centre (the settings), the gauge joins the stack */
+  /* phones and small windows: no room at the top centre (the settings), the gauge joins the stack, which is
+     as wide as it: a long record wraps there, clear of the loot chips at the right */
+  .hud-left {
+    width: min-content;
+  }
+  #hud-dist {
+    white-space: nowrap;
+  }
   .hud-size {
     position: static;
     transform: none;
