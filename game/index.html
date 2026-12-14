@@ -25,14 +25,15 @@
 
     <!-- in-run HUD -->
     <div id="hud" hidden>
+      <!-- the top-left stack: distance, snow gauge (centred at the top on a wide screen), the record -->
       <div class="hud-left">
         <div id="hud-dist">0<small> m</small></div>
+        <div class="hud-size" title="Snowman size" data-i18n-attr="title:hud.size">
+          <span class="flake" data-icon="snow" data-size="20"></span>
+          <div class="bar"><i id="hud-bar"></i></div>
+          <b id="hud-size">2.0</b>
+        </div>
         <div id="hud-rank"></div>
-      </div>
-      <div class="hud-size" title="Snowman size" data-i18n-attr="title:hud.size">
-        <span class="flake" data-icon="snow" data-size="20"></span>
-        <div class="bar"><i id="hud-bar"></i></div>
-        <b id="hud-size">2.0</b>
       </div>
       <button id="btn-pause" class="hud-btn" aria-label="Pause" data-i18n-attr="aria-label:hud.pause"><span data-icon="pause"></span></button>
       <div class="hud-loot">
