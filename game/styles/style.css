@@ -2121,6 +2121,15 @@ body.village-swap #veil {
   margin-right: auto;
   opacity: 0.9;
 }
+/* my snowman as I dress him, by the title of the section (app/controls.js) */
+.me-preview {
+  width: 96px;
+  height: 96px;
+  margin: -6px 0 -10px;
+}
+.me-preview[hidden] {
+  display: none;
+}
 /* the hat and the hands: small pictures in circles, a little bigger than the scarf's swatches */
 .hs-wear {
   margin: 8px 4px 0;

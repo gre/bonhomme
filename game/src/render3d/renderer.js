@@ -2500,7 +2500,8 @@ const moundAt = (x, z) => 3.2 * Math.sqrt(Math.max(0, 1 - (x / 7.5) ** 2 - (z / 
 
 /** His scarf spread in the snow, added to `root`: a flat knitted ribbon along one of SCARF_LIES (turned,
  *  bent a little by `r`), fringes at both ends. The meshes whose geometry is its own are returned. */
-function groundScarf(kit, root, color, r) {
+/** `buried`: mostly under the snow, only a short end of it showing, from under the mound outwards. */
+function groundScarf(kit, root, color, r, buried = false) {
   const FLAT = 0.2; // its thickness, of its width
   const mat = ((kit.groundScarves ||= {})[color] ||= std(color, {
     roughness: 0.85,
@@ -2516,10 +2517,19 @@ function groundScarf(kit, root, color, r) {
   // on top of the snow that holds the carrot, never through it (the tube is flattened ×FLAT below: its
   // middle line goes higher by as much)
   // (its inner edge too, 2.2 nearer the carrot: at most a little sunk in the mound's side)
-  const pts = raw.getSpacedPoints(36).map((v, i) => {
+  let pts = raw.getSpacedPoints(36).map((v, i) => {
     const k = Math.max(0, 1 - 2.2 / Math.max(Math.hypot(v.x, v.z), 1e-3));
     return v.setY(Math.max(0.45 + 0.15 * Math.sin(i * 0.9), moundAt(v.x, v.z) + 0.6, moundAt(v.x * k, v.z * k) + 0.1) / FLAT);
   });
+  if (buried) {
+    // a quarter of it, from its point nearest the carrot toward its longer side; its first points sunk
+    // inside the mound: it comes out from under the carrot
+    let i0 = 0;
+    for (let i = 1; i < pts.length; i++) if (Math.hypot(pts[i].x, pts[i].z) < Math.hypot(pts[i0].x, pts[i0].z)) i0 = i;
+    const out = i0 < pts.length / 2 ? pts.slice(i0, i0 + 10) : pts.slice(Math.max(0, i0 - 9), i0 + 1).reverse();
+    out.forEach((v, i) => i < 2 && v.setY((moundAt(v.x, v.z) - 0.6) / FLAT));
+    pts = out;
+  }
   const curve = new THREE.CatmullRomCurve3(pts);
   const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 60, 2.2, 6, false), mat);
   tube.scale.y = FLAT; // flat: knitted wool lying down, sunk in the snow
@@ -2528,7 +2538,7 @@ function groundScarf(kit, root, color, r) {
   tube.userData.ownGeo = true;
   root.add(tube);
   // fringes at both ends, along the scarf
-  for (const t of [0, 1]) {
+  for (const t of buried ? [1] : [0, 1]) {
     const p = curve.getPointAt(t);
     const d = curve.getTangentAt(t).multiplyScalar(t ? 1 : -1);
     const side = new THREE.Vector3(-d.z, 0, d.x);
@@ -2578,7 +2588,9 @@ function* buildFallMarker(kit, c, seed) {
   root.add(part(geo.sphereLo, kit.snowSmooth, 0, 0, 0, 7.5, 3.2, 6.5));
   // his scarf, always, spread at the carrot's foot: its shape from where he fell (the same carrot, the same
   // scarf, on every device and every visit)
-  const own = groundScarf(kit, root, skin.scarf, rngInt(hashStr(`scarf|${Math.round(c.x)}|${Math.round(c.y)}`)));
+  // (one fall in two, from where he fell: mostly buried, only an end of it showing from under the carrot)
+  const buried = !c.warm && rngInt(hashStr(`bury|${Math.round(c.x)}|${Math.round(c.y)}`))() < 0.5;
+  const own = groundScarf(kit, root, skin.scarf, rngInt(hashStr(`scarf|${Math.round(c.x)}|${Math.round(c.y)}`)), buried);
   // how much snow has settled on it, in spots (fall-markers.js): some scarves hardly any, some more
   g.userData.snow = rngInt(hashStr(`snow|${Math.round(c.x)}|${Math.round(c.y)}`))();
   // What else he leaves (many falls in a village: kept sparse, and small): the lantern always, lying on its
@@ -6595,6 +6607,37 @@ export function drawObjet3D(kind) {
   const url = preview.gl.domElement.toDataURL('image/png');
   objetPics.set(kind, url);
   return url;
+}
+
+/** My snowman as I dress him (the Customize panel): drawn by the pictures' small renderer, then copied into
+ *  `canvas` (2D, square). One frame per call: the caller draws only while the panel is open. `t`: ms. */
+export function drawMe(canvas, skin, t) {
+  previewScene();
+  const p = preview;
+  if (p.me?.skin !== skin) {
+    if (p.me) {
+      p.me.root.removeFromParent();
+      const shared = new Set(Object.values(p.kit.geo));
+      p.me.root.traverse((o) => o.isMesh && !shared.has(o.geometry) && o.geometry.dispose());
+    }
+    p.me = buildSnowman(p.kit, skin);
+  }
+  const v = p.me;
+  if (v.root.parent !== p.scene) p.scene.add(v.root); // (drawObjet3D takes its groups out)
+  if (!p.meCam) {
+    p.meCam = new THREE.PerspectiveCamera(26, 1, 0.5, 60);
+    p.meCam.position.set(0, 2.4, -8.4); // in front of him (he faces -z), a little above
+    p.meCam.lookAt(0, 1.5, 0);
+  }
+  // turning a little to each side, his arms swinging gently
+  v.body.rotation.y = Math.sin(t * 0.0007) * 0.65;
+  v.arms[0].rotation.x = Math.sin(t * 0.0024) * 0.22;
+  v.arms[1].rotation.x = -Math.sin(t * 0.0024) * 0.22;
+  v.tail.rotation.z = Math.sin(t * 0.0031) * 0.12;
+  p.gl.render(p.scene, p.meCam);
+  const c2 = canvas.getContext('2d');
+  c2.clearRect(0, 0, canvas.width, canvas.height);
+  c2.drawImage(p.gl.domElement, 0, 0, canvas.width, canvas.height);
 }
 
 // helpers shared with the v2 models (models.js)

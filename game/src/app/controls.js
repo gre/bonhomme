@@ -17,8 +17,9 @@ import { startRun, pause, resume, toMenu, skipDeath } from './run.js';
 import { show, renderSettings, renderQualityBtn } from './screens.js';
 import { cycleQuality, qualityText } from './quality.js';
 import { writeText, readChoice } from '../local/storage.js';
-import { SCARVES, HATS, HANDS, myPiece, wear } from '../local/outfit.js';
+import { SCARVES, HATS, HANDS, myPiece, wear, mySkin } from '../local/outfit.js';
 import { icon } from '../ui/icons.js';
+import { drawMe } from '../render3d/renderer.js';
 import { t, lang, LANGS, setLang } from '../i18n/i18n.js';
 
 export const ECHO_KEY = 'bonhomme:echo-shown';
@@ -90,6 +91,30 @@ export function bindControls() {
     $('btn-me').style.setProperty('--scarf', SCARVES.find((s) => s.id === myPiece('scarf')).color);
   };
   showOutfit();
+  // my snowman as I dress him, by the choices: drawn only while the panel is open (30 frames a second, small)
+  const drawer = $('home-drawer');
+  const me = $('me-preview');
+  let meOn = false;
+  let meAt = 0;
+  const meFrame = (now) => {
+    if (drawer.hidden || !me.offsetParent) return void (meOn = false);
+    requestAnimationFrame(meFrame);
+    if (now - meAt < 30) return;
+    meAt = now;
+    try {
+      drawMe(me, mySkin(), now);
+    } catch {
+      meOn = false; // no picture (WebGL lost…): the panel without him
+      me.hidden = true;
+    }
+  };
+  const meStart = () => {
+    if (meOn || drawer.hidden || me.hidden) return;
+    meOn = true;
+    requestAnimationFrame(meFrame);
+  };
+  new MutationObserver(meStart).observe(drawer, { attributes: true, attributeFilter: ['hidden'] });
+  meStart();
   // the language: EN | FR, the page reloads in the one picked
   for (const l of LANGS) {
     const b = document.createElement('button');
