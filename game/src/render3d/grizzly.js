@@ -159,7 +159,7 @@ export function buildGrizzly(kit, h) {
   bear.rotation.y = side < 0 ? 0 : Math.PI; // asleep, his back to the den
   root.add(den, bear);
 
-  const v = { root, bear, hips, head, jaw, front, hind, side, swipeAt: -1e9, mauls: 0, phase: 0, lastX: null, lastZ: null };
+  const v = { root, bear, hips, head, jaw, front, hind, side, swipeAt: -1e9, mauls: null, phase: 0, lastX: null, lastZ: null };
   v.update = (sim, time, trails, zTop, zBot) => update(v, h, sim, time, trails, zTop, zBot);
   return v;
 }
@@ -176,8 +176,9 @@ function update(v, h, sim, time, trails, zTop, zBot) {
   const x = b ? b.x : h.x;
   const z = b ? b.y : h.y;
   // the sim's point is his chest: the body is drawn behind it, the front paws reach the snowman
-  const fx = b && !asleep ? b.fx : -v.side;
-  const fz = b && !asleep ? b.fy : 0;
+  // (back home, 'done': he keeps the way he walked in, head into his den: no turn on arrival)
+  const fx = b && mode !== 'home' ? b.fx : -v.side;
+  const fz = b && mode !== 'home' ? b.fy : 0;
   const pos = [x - fx * BACK, z - fz * BACK];
   // the stride follows the distance he moved (a gallop that matches his speed)
   const moved = v.lastX == null ? 0 : Math.hypot(pos[0] - v.lastX, pos[1] - v.lastZ);
@@ -185,9 +186,8 @@ function update(v, h, sim, time, trails, zTop, zBot) {
   v.lastZ = pos[1];
   if (moved < 40) v.phase += moved * (mode === 'charge' ? 0.16 : 0.2);
   v.bear.position.set(pos[0], 0, pos[1]);
-  if (b && !asleep) v.bear.rotation.y = Math.atan2(-b.fy, b.fx);
-  else if (mode === 'done' && b) v.bear.rotation.y = v.side < 0 ? 0 : Math.PI;
-  if (b && b.mauls > v.mauls) v.swipeAt = sim.t;
+  if (b && mode !== 'home') v.bear.rotation.y = Math.atan2(-b.fy, b.fx);
+  if (b && v.mauls != null && b.mauls > v.mauls) v.swipeAt = sim.t; // (not when the view is rebuilt)
   v.mauls = b ? b.mauls : 0;
 
   // default pose: on all fours

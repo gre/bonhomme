@@ -2916,7 +2916,7 @@ export class Sim {
       p.life -= GRIZ_MAUL;
       const ew = edgeHalf(p.w, this.rules);
       p.x = Math.max(ew, Math.min(W - ew, p.x + b.fx * GRIZ_KNOCK));
-      p.y += b.fy * GRIZ_KNOCK;
+      p.y += Math.max(0, b.fy) * GRIZ_KNOCK; // aside or back, never forward: a swipe gains him no distance
       this.lastCause = { cause: 'plow', vx: b.fx * GRIZ_V, vy: b.fy * GRIZ_V }; // thrown like by a vehicle
       this.events.push({ k: 'maul', x: p.x, y: p.y, v: -GRIZ_MAUL, n: b.mauls, bx: b.x, by: b.y });
       return;

@@ -5398,7 +5398,10 @@ export class Renderer3D {
     for (const c of chunks) {
       for (const h of c.hazards || []) {
         const y = h.y ?? (c.i - 0.5) * -CHUNK;
-        if (y < zTop - zPad || y > zBot + zPad) continue;
+        // rules ≥ 52: a grizzly charges far from his den: kept while the den or the bear is around
+        const by = h.kind === 'grizzly' ? (sim.bears?.get(h.id)?.y ?? y) : y;
+        const out = (yy) => yy < zTop - zPad || yy > zBot + zPad;
+        if (out(y) && out(by)) continue;
         if (!this.hazards.has(h.id) && !this.#canBuild(y, 2)) continue;
         seen.add(h.id);
         let v = this.hazards.get(h.id);
