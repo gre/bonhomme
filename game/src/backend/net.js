@@ -22,6 +22,17 @@ export function urls(host) {
   return { http: `${local ? 'http' : 'https'}://${host}`, ws: `${local ? 'ws' : 'wss'}://${host}` };
 }
 
+/**
+ * The same of a server a host page names by its two bases (app/host.js `server`): `http` for the read routes,
+ * `rooms` for the rooms' WebSockets, each a full URL or a path of this site.
+ * @returns {{ http: string, rooms: string }} without a trailing slash
+ */
+export function serverUrls({ http, rooms }, loc = globalThis.location) {
+  const trim = (s) => s.replace(/\/+$/, '');
+  const ws = rooms.startsWith('/') ? `${loc.protocol === 'https:' ? 'wss' : 'ws'}://${loc.host}${rooms}` : rooms;
+  return { http: trim(http), rooms: trim(ws) };
+}
+
 /** GET a JSON route; null on any failure (the game never waits on the network). */
 export async function getJSON(url) {
   const ac = typeof AbortController === 'function' ? new AbortController() : null;

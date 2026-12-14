@@ -14,7 +14,7 @@ import { audio } from '../audio/audio.js';
 import { app, ctx } from './state.js';
 import { $, toast } from './dom.js';
 import { startRun, pause, resume, toMenu, skipDeath } from './run.js';
-import { show, renderSettings, renderQualityBtn } from './screens.js';
+import { show, renderSettings, renderQualityBtn, SUB_SCREENS } from './screens.js';
 import { cycleQuality, qualityText } from './quality.js';
 import { writeText, readChoice } from '../local/storage.js';
 import { SCARVES, HATS, HANDS, myPiece, wear, mySkin } from '../local/outfit.js';
@@ -25,7 +25,6 @@ import { t, lang, LANGS, setLang } from '../i18n/i18n.js';
 export const ECHO_KEY = 'bonhomme:echo-shown';
 export const HAND_KEY = 'bonhomme:hand';
 export const BTN_SIZE_KEY = 'bonhomme:btn-size';
-const SUB_SCREENS = ['help', 'legend', 'credits', 'privacy', 'scores'];
 
 function back() {
   if (app.mode === 'paused') return resume();

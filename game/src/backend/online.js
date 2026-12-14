@@ -18,7 +18,7 @@ import { villageAt, villageOf, periodKey, previousKey } from '../local/period.js
 import { readText, writeText } from '../local/storage.js';
 import { mySkin, onOutfit } from '../local/outfit.js';
 import { createLocalBackend } from './local.js';
-import { createSocket, createClock, getJSON, urls } from './net.js';
+import { createSocket, createClock, getJSON, urls, serverUrls } from './net.js';
 import {
   P_EVERY,
   SAMPLE_EVERY,
@@ -83,13 +83,16 @@ function playerToken() {
 }
 
 /**
- * @param {string} host the server, e.g. 'bonhomme.example.workers.dev' or 'localhost:8787'
- * @param {{ code?: string|null, period?: string|null }} [opt] code: the private room to join (?room=CODE);
- *   period: the villages asked by the page's link (?period=hourly)
+ * @param {string | { http: string, rooms: string }} host the server, e.g. 'bonhomme.example.workers.dev' or
+ *   'localhost:8787'; or the two bases a host page gives (net.js serverUrls)
+ * @param {{ code?: string|null, period?: string|null, name?: string|null, always?: boolean }} [opt] code: the
+ *   private room to join (?room=CODE); period: the villages asked by the page's link (?period=hourly); name:
+ *   the player's name when the site gives it (he cannot change it here); always: no choice of local scores
  */
-export function createOnlineBackend(host, { code = null, period = null } = {}) {
+export function createOnlineBackend(host, { code = null, period = null, name = null, always = false } = {}) {
   const local = createLocalBackend({ period });
-  const { http, ws: wsBase } = urls(host);
+  const { http, rooms } = typeof host === 'string' ? { http: urls(host).http, rooms: `${urls(host).ws}/parties/room` } : serverUrls(host);
+  const fixedName = name != null;
   const clock = createClock();
   const pid = playerToken();
   const listeners = new Set();
@@ -108,7 +111,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     emotes: 0, // the emotes the room relays (its welcome says how many; an older room: none)
     emote: null, // { e, at } my last emote (at: performance.now())
     players: new Map(), // id → { id, name, skin, samples: [{ t, x, y, life, f }], face, walk, startTick }
-    name: cleanName(readText(NAME_KEY, '')) || null,
+    name: cleanName(fixedName ? name : readText(NAME_KEY, '')) || null,
     askName: false,
     run: null, // { runId, key, epoch, startTick, samples: [], tick0, sent } my run, when the server knows of it
     running: false,
@@ -116,6 +119,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     board: null, // { key, rules, rev, top, carrots } of /api/hour/<key>
     boardAt: 0,
     echo: null, // { key, score, every, track, name } of /api/hour/<key>/echo
+    echoes: null, // { key, rev, list: [{ id, score, every, track, name, skin }] } of /api/hour/<key>/echoes (a server that keeps several)
     liveCarrots: [], // [{ key, u, x, y, score, name, at }]
     verdicts: new Map(), // runId → { ok, status, score, rank, hourBest, why, lag }
     trace: { opens: 0, errors: [], ends: [], offline: null }, // what explains a verdict (tests): sockets opened, the last 'x', the ends sent, the last run not sent
@@ -141,7 +145,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     if (!j?.room || (!st.run && local.period() !== period)) return null;
     st.roomKey = parseRoom(j.room)?.key || key;
     const p = new URLSearchParams({ pid, name: st.name || DEFAULT_NAME, skin: mySkin(), rules: String(RULES), build: BUILD });
-    return `${wsBase}/parties/room/${j.room}?${p}`;
+    return `${rooms}/${j.room}?${p}`;
   }
 
   const sock = createSocket({
@@ -275,7 +279,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
         const [, runId, ok, score, rank, hourBest, status, why, lag] = m;
         const v = { runId, ok, score, rank, hourBest, status: status || (ok ? 'verified' : 'rejected'), why, lag };
         st.verdicts.set(runId, v);
-        if (ok && !st.name) st.askName = true; // the first run in the ranking: what is your name?
+        if (ok && !st.name && !fixedName) st.askName = true; // the first run in the ranking: what is your name?
         st.rev++;
         if (ok) st.mine = true; // the 'b' that follows is my run's: read at once (the end screen shows it)
         changed('verdict'); // the ranking follows with 'b' when it changed
@@ -343,6 +347,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
         );
         st.rev++;
         if ((b.top[0]?.score || 0) !== best || st.echo?.key !== key) loadEcho(key, b.top[0]?.score || 0);
+        if (b.echoes > 1 && (st.echoes?.key !== key || st.echoes.rev !== b.rev)) loadEchoes(key, b.rev);
         changed('board');
       }
     })().finally(() => {
@@ -364,6 +369,24 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     // older than the ranking (the edge cache answers its copy for a second after a record) or failed: asked
     // again a little later, else the best run's ghost would wait for the next record
     if ((echo.score || 0) < best && tries > 1) setTimeout(() => st.echo === echo && loadEcho(key, best, tries - 1), 2000);
+  }
+
+  /** The ghosts of a server that keeps several (its ranking says so: `echoes`), read again when the ranking changes. */
+  async function loadEchoes(key, rev, tries = 3) {
+    const was = st.echoes?.key === key ? st.echoes.list : [];
+    st.echoes = { key, rev, list: was };
+    const e = await getJSON(`${http}/api/hour/${key}/echoes?v=${rev}`);
+    if (st.echoes?.key !== key || st.echoes.rev !== rev) return;
+    // failed: asked again a little later, else the ghosts would wait for the next change of the ranking
+    if (!Array.isArray(e))
+      return void (tries > 1 && setTimeout(() => st.echoes?.key === key && st.echoes.rev === rev && loadEchoes(key, rev, tries - 1), 2000));
+    // a ghost whose run did not change keeps its object (world-view.js keeps its heading on it), under its name of now
+    st.echoes.list = e
+      .filter((g) => Array.isArray(g?.track))
+      .map((g) => {
+        const o = was.find((o) => o.id === g.id && o.score === g.score);
+        return o ? Object.assign(o, { name: g.name, skin: g.skin }) : g;
+      });
   }
 
   // The podium of the period before (yesterday, the hour before): read once, it no longer changes once its
@@ -402,7 +425,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     }
   }, 1000);
 
-  let enabled = readText(MODE_KEY, 'public') !== 'local';
+  let enabled = always || readText(MODE_KEY, 'public') !== 'local';
   if (enabled) sock.start();
 
   // a tab hidden for a while, in the menu: it leaves its room (a place for someone else), and comes back
@@ -467,7 +490,7 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     },
     /** Public scores (on) or this device's only (off); not during a run. */
     setEnabled(on) {
-      on = Boolean(on);
+      on = Boolean(on) || always;
       if (st.running || on === enabled) return enabled;
       enabled = on;
       writeText(MODE_KEY, on ? 'public' : 'local');
@@ -586,6 +609,14 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
       return e;
     },
 
+    /** The other players' best runs of the period, best first, from a server that keeps several ghosts ([]
+     *  from the others): `best` on the period's best run. Mine is not among them (my echo is). */
+    publicEchoes(key) {
+      const e = st.echoes;
+      if (!e || e.key !== key || st.kind !== 'online') return [];
+      return e.list.filter((g) => g.id !== st.id).map((g) => ((g.best = g === e.list[0]), g));
+    },
+
     carrots(key) {
       const mine = local.carrots(key);
       if (st.kind !== 'online') return mine;
@@ -679,10 +710,13 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     },
 
     name: () => st.name,
+    /** The site names the player: no name field, no question. */
+    fixedName,
     /** The first run in the ranking asks for a name (once). */
     needName: () => st.askName && !st.name,
     /** My nickname ('' or null: none, back to DEFAULT_NAME on the board); false when it is not a valid one. */
     setName(raw) {
+      if (fixedName) return false;
       const n = cleanName(raw);
       if (n && !nameShape(n)) return false;
       if ((n || null) === st.name) return true;

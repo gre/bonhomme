@@ -21,6 +21,33 @@ import { renderHomeScores, renderDeadOnline, renderPeriod, renderAllScores } fro
 import { t } from '../i18n/i18n.js';
 
 const SCREENS = ['home', 'help', 'legend', 'credits', 'privacy', 'scores', 'pause', 'dead'];
+/** The screens Back leaves for the home screen (controls.js): the game's, and the host page's. */
+export const SUB_SCREENS = ['help', 'legend', 'credits', 'privacy', 'scores'];
+/** The host page's own screens (app/host.js `screens`): id → { body, render }. */
+const hosted = new Map();
+
+/** Once at boot: a screen and a button of the home panel for each screen of the host page. */
+export function addScreens(list) {
+  for (const s of list) {
+    const id = `x-${s.id}`;
+    if (hosted.has(id)) continue;
+    const sec = document.createElement('section');
+    sec.id = `screen-${id}`;
+    sec.className = 'screen';
+    sec.hidden = true;
+    sec.innerHTML = `<div class="card dark"><div class="card-head"><button class="btn ghost back-btn" data-back aria-label="${esc(t('back'))}">${icon('back')}</button><h2>${esc(s.label || s.id)}</h2></div><div class="host-screen"></div></div>`;
+    $('screen-scores').after(sec);
+    hosted.set(id, { body: sec.querySelector('.host-screen'), render: s.render });
+    SCREENS.push(id);
+    SUB_SCREENS.push(id);
+    const b = document.createElement('button');
+    b.className = 'link-btn';
+    b.textContent = s.label || s.id;
+    b.addEventListener('click', () => show(id));
+    $('home-more').append(b);
+  }
+  $('home-more').hidden = !hosted.size;
+}
 
 export function show(name) {
   app.screen = name;
@@ -29,6 +56,15 @@ export function show(name) {
   if (name === 'home') renderHome();
   if (name === 'scores') renderAllScores(app.village);
   if (name === 'legend') renderHelp();
+  const own = hosted.get(name);
+  if (own) {
+    own.body.textContent = '';
+    try {
+      own.render(own.body);
+    } catch (err) {
+      console.error('host screen', name, err);
+    }
+  }
   renderSettings();
   if (name && (gamepad.connected || app.lastInputKind === 'pad'))
     $('screen-' + name)

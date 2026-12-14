@@ -17,12 +17,13 @@ import { createObjets } from '../ui/objects.js';
 import { drawObjet3D } from '../render3d/renderer.js';
 import { audio } from '../audio/audio.js';
 import { createBackend } from '../backend/index.js';
+import { host } from './host.js';
 import { readText } from '../local/storage.js';
 import { app, ctx } from './state.js';
 import { $ } from './dom.js';
 import { createRenderer } from './quality.js';
 import { setPlaying } from './hud.js';
-import { show, renderHome, renderDead } from './screens.js';
+import { show, renderHome, renderDead, addScreens } from './screens.js';
 import { bindOnlineUI } from './online-ui.js';
 import { menuSim } from './menu-bg.js';
 import { bindControls, ECHO_KEY } from './controls.js';
@@ -60,12 +61,13 @@ function boot() {
     return;
   }
   ctx.renderer = renderer;
-  ctx.backend = createBackend();
+  ctx.backend = createBackend(undefined, undefined, host);
   ctx.input = new Input(canvas);
   ctx.pockets = new Pockets({ hud: $('hud'), audio, kind: () => app.lastInputKind });
   ctx.objets = createObjets({ renderer, picture: drawObjet3D });
   app.showEcho = readText(ECHO_KEY, '1') !== '0';
   app.village = ctx.backend.village();
+  addScreens(host.screens); // before the controls: their Back buttons are bound with the others
   bindControls();
   bindEmotes();
   bindOnlineUI({ renderHome, renderDead, onPeriod: villageChanged });

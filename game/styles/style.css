@@ -2272,6 +2272,21 @@ body.village-swap #veil {
 .hs-more[hidden] {
   display: none;
 }
+/* the screens of a page hosting the game (app/host.js): their buttons under the scores, their body in a card */
+.hs-extra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 10px 0 0;
+  font-size: 14px;
+}
+.hs-extra[hidden] {
+  display: none;
+}
+.host-screen {
+  overflow-y: auto;
+  min-height: 0;
+}
 /* all the scores: their own card, the list scrolls */
 .card-sub {
   margin-left: auto;

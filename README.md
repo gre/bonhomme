@@ -62,12 +62,24 @@ pnpm dev:game     # the game on http://localhost:4173
 
 Then open `http://localhost:4173/game/index.html?online=localhost:8787`. Two browsers (or a private window) are two players. `&room=CODE` joins a private room, `&period=hourly` (or `daily`) opens that period, and `?offline` plays without the server. Without the `online` parameter, the game uses the host set in `game/src/backend/index.js`. If the server can't be reached, the game plays locally.
 
+### Hosting the game
+
+The server also runs outside Cloudflare, in Node, with the same rooms and the same replay (`server/src/core`), one SQLite file per day or hour:
+
+```sh
+pnpm dev:server:node   # http://localhost:8787, like the Worker (node server/node/serve.js --port … --dir … --thread --ghosts 8)
+```
+
+A site can also run it inside its own process: `createHost()` of `server/node/host.js` answers the read routes (`api()`) and takes the sockets the site accepted (`connect()`); the site may name the player itself, and is told of each verified run (`onRun`). `ghosts` keeps the trace of the best run of each of the first players, and the game shows them all.
+
+A page that hosts the game sets `window.BONHOMME_HOST` (an object, or a promise of one) before the game's modules load, see `game/src/app/host.js`: where its server is, the player's name, which ways to play it offers, and screens of its own, reached from the home screen. Without it, the game is the public one.
+
 ### Tests
 
 ```sh
 pnpm test:sim        # the simulation: old rules still replay as recorded
 pnpm test:server     # the Worker's Durable Objects, in workerd (Vitest)
-pnpm test:protocol   # scripted players against a local wrangler dev
+pnpm test:protocol   # scripted players against a local wrangler dev (test:protocol:node: against the Node host)
 pnpm test:e2e        # the browsers: same simulation in Chromium, Firefox, WebKit; the online game
 pnpm test:fuzz       # random villages: same hashes in Node and the browsers, replayed by the server to the same score (nightly)
 pnpm bench           # what replaying a run costs the server
@@ -91,8 +103,10 @@ game/
     ui/         icons and objects
     i18n/       the texts: en.js (in every page), one file per other language, fetched only by its players
   styles/  assets/  vendor/three/
-server/          the Worker (partyserver): Room (a relay, one per room), Hour (one per day or hour, SQLite:
-                 tickets, replay, ranking, carrots, echo); it replays runs with game/src/sim, imported as it is
+server/          Room (a relay, one per room) and Hour (one per day or hour, SQLite: tickets, replay, ranking,
+                 carrots, echo) in src/core, with no word of where they run; src/ wraps them as the Worker's
+                 Durable Objects (partyserver), node/ runs them in Node. Runs are replayed with game/src/sim,
+                 imported as it is
 test/            simulation, protocol and browser tests
 ```
 
