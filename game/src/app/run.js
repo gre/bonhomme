@@ -132,7 +132,7 @@ function onDeath() {
   $('hint').hidden = true;
   const sim = app.sim;
   const h = app.lastHit && sim.tick - app.lastHit.tick < 40 ? app.lastHit.k : 'melt';
-  app.cause = t(h === 'car' ? 'end.squashed' : h === 'fire' ? 'end.burnt' : 'end.melted');
+  app.cause = t(h === 'car' ? 'end.squashed' : h === 'fire' ? 'end.burnt' : h === 'grizzly' ? 'end.mauled' : 'end.melted');
   ctx.renderer.text(sim.p.x, sim.p.y - 30, app.cause, '#2f6fdf', 1.6);
   // the end screen waits for the death animation; any key, tap or button after 0.5 s shows it at once
   const cause = sim.lastCause?.cause;

@@ -103,6 +103,13 @@ export const OBJETS = [
     badge: ['paw', '#8b5a2b'],
   },
   {
+    id: 'grizzly',
+    group: 'road',
+    fx: ['melt', '−50'],
+    text: 'In some forests a grizzly sleeps. He stands up and roars, then charges, faster than you walk: roll away, or jump his swipe.',
+    badge: ['bear', '#5b3b24'],
+  },
+  {
     id: 'river',
     group: 'road',
     fx: ['melt', 'melt'],
@@ -137,7 +144,7 @@ const BY_ID = Object.fromEntries(OBJETS.map((o) => [o.id, o]));
 // No more bubbles for the pickups (they fly to their HUD counter, the power-up pill says what it does),
 // the river, the lake, the train, the workshop and the lava (obvious at a glance); the others explain
 // themselves on contact (« Salt! », « Woof! »…). The legend (Help) still has everything.
-const HINTED = new Set(['sled', 'forest', 'plow']);
+const HINTED = new Set(['sled', 'forest', 'plow', 'grizzly']);
 const PICTURED = new Set(['flake', 'gold', 'mound', 'scarf', 'magnet', 'cocoa']);
 
 /** Effect pictograms: icons, and short texts (« +22 », « 11 s ») as small bold tokens. */
@@ -207,7 +214,7 @@ export function createObjets({ renderer, picture, isPlaying, onShown }) {
           out.push({ id: 'forest', x: t.x, y: t.y });
         } else if (BY_ID[z.kind]) out.push({ id: z.kind, x: W / 2, y: z.kind === 'river' || z.kind === 'train' ? (z.y0 + z.y1) / 2 : z.y1 - 20 });
       }
-      for (const h of c.hazards || []) if (h.kind === 'plow') out.push({ id: 'plow', x: W / 2, y: h.y });
+      for (const h of c.hazards || []) if (h.kind === 'plow' || h.kind === 'grizzly') out.push({ id: h.kind, x: h.kind === 'plow' ? W / 2 : h.x, y: h.y });
     }
     return out;
   }
@@ -251,7 +258,8 @@ export function createObjets({ renderer, picture, isPlaying, onShown }) {
       if (!HINTED.has(c.id) || seen.has(c.id)) continue;
       const s = renderer.screenOf(c.x, c.y);
       if (s.y < H * 0.14 || s.y > H * 0.6 || s.x < 0 || s.x > innerWidth) continue;
-      if (!best || c.y > best.y) best = c; // the nearest one first
+      const bear = (o) => (o.id === 'grizzly' ? 1 : 0); // the grizzly first: he is the one to know about before he wakes
+      if (!best || bear(c) > bear(best) || (bear(c) === bear(best) && c.y > best.y)) best = c; // the nearest one first
     }
     if (best) {
       showTip(best, now);

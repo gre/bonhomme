@@ -192,7 +192,14 @@ const UP_DIR = 25; // direction index of -π/2 (up the map)
 //      DOG_NIP_GAP while they touch and hangs on (DOG_LATCH_V, a bit slower than a walking snowman), until
 //      he gets away (walks off, jumps, rolls, the stone) or the dog has had enough (DOG_HOLD after the first
 //      bite, and still DOG_CHASE after he saw him). Before, a single bite of DOG_BITE and the dog went home
-export const RULES = 51;
+//  52: a grizzly sleeps in some pine forests (GRIZZLY_RULES, grizzlyDen): when the snowman comes near, he
+//      stands up and roars (GRIZ_REAR, the tell), then charges (GRIZ_V, faster than a walk, slower than a
+//      roll); a swipe takes GRIZ_MAUL of snow and throws the snowman back; he pauses (GRIZ_CD), charges
+//      again, two swipes at most, then walks back to his den. A roll or the stone into him: no swipe, he
+//      pauses. Drawn from a stream of its own, after the rest of the chunk: the rest of the map is the same
+export const RULES = 52;
+/** Rules ≥ GRIZZLY_RULES: a grizzly in some pine forests (see 52 above). */
+export const GRIZZLY_RULES = 52;
 /** Rules ≥ DOG_GNAW_RULES: the dog keeps biting while he is on him (see 51 above). */
 export const DOG_GNAW_RULES = 51;
 /** Rules ≥ EDGE_RULES: his body goes up to the fence along the track (see 50 above, edgeHalf). */
@@ -260,6 +267,19 @@ export const DOG_NIP = 5; // snow per bite…
 export const DOG_NIP_GAP = 450; // …one bite every 0.45 s while they touch
 export const DOG_HOLD = 3200; // ms after the first bite, then he has had enough (8 bites at most: 40 snow)
 const DOG_LATCH_V = 0.23; // px/ms once he has bitten: he hangs on (a walking snowman, 0.25, slowly gets away)
+// rules ≥ GRIZZLY_RULES: the grizzly of the forest
+export const GRIZ_SEE = 150; // he wakes when the snowman comes that close to him
+export const GRIZ_REAR = 900; // ms standing on his hind legs, roaring, before he charges (the tell)
+export const GRIZ_V = 0.33; // px/ms charging (a walk: 0.25 to 0.29, a roll: about 0.6 to 0.9)
+export const GRIZ_CHASE = 5000; // ms after the charge started, then he goes back to his den
+export const GRIZ_MAUL = 50; // snow a swipe takes
+export const GRIZ_MAULS = 2; // swipes at most
+export const GRIZ_KNOCK = 30; // px a swipe throws him, away from the bear
+export const GRIZ_CD = 1100; // ms he pauses after a swipe (or a roll into him) before he charges again
+export const GRIZ_REACH = 14; // a swipe reaches that far past the snowman's body (pw)
+const GRIZ_HOME_V = 0.06; // px/ms walking back to his den
+const GRIZ_PROB = 0.45; // a pine forest from GRIZ_MIN_CHUNK has its grizzly…
+const GRIZ_MIN_CHUNK = 6;
 const SUN_MELT = 1.5; // extra × melting in a sun patch
 const SUN_V = 0.025; // px/ms (the clouds drift)
 const UFO_MELT = 26; // extra × melting inside a UFO's downward flame cone (rules ≥ 38)
@@ -855,6 +875,9 @@ export function generateChunk(seed, i, rules = RULES, noRocks = false) {
       }
     }
   }
+  // rules ≥ GRIZZLY_RULES: the grizzly of a pine forest (its own stream, drawn last: nothing else moves)
+  const den = rules >= GRIZZLY_RULES ? grizzlyDen(seed, i, outZone) : null;
+  if (den) hazards = hazards.concat(den);
   const out = { i, type: g, difficulty, roads: outRoads, spawners: outSpawners, barriers: bars, pickups, zone: outZone, hazards };
   if (rules >= TRACK_ROCK_RULES && i >= 2 && !noRocks) {
     // rules ≥ 45 (Kanban #183): rocks on the field in some rocky stretches (rochers-piste.js); in the heart
@@ -890,6 +913,21 @@ function bobTopOver(seed, i, y0, rules) {
   if (!(rules >= 36 && i > 3 && drawnKind(seed, i - 1) === 'sled') || !(bobsleighSpec(seed, i - 1).len > CHUNK - 24)) return null;
   const prev = generateChunk(seed, i - 1, rules, true); // (its zone only: never its rocks)
   return prev.zone?.kind === 'sled' && prev.zone.y0 < y0 + CHUNK ? prev.zone.y0 - 30 : null;
+}
+
+/** Rules ≥ GRIZZLY_RULES: the grizzly's den in the pine forest z of chunk i, or null. From GRIZ_MIN_CHUNK,
+ *  GRIZ_PROB of the forests: he sleeps at the edge of the field, along the forest, clear of its trees. */
+export function grizzlyDen(seed, i, z) {
+  if (i < GRIZ_MIN_CHUNK || z?.kind !== 'forest') return null;
+  const r = rng(seed + '-grizzly-' + i);
+  if (r() >= GRIZ_PROB) return null;
+  const x = r() < 0.5 ? 20 : W - 20;
+  for (let t = 0; t < 8; t++) {
+    const y = Math.floor(z.y0 + 60 + r() * (z.y1 - z.y0 - 120));
+    if ((z.solids || []).some((o) => Math.abs(o.x - x) < 40 && Math.abs(o.y - y) < 40)) continue;
+    return { kind: 'grizzly', id: i * 100 + 97, x, y };
+  }
+  return null;
 }
 
 /** Hazards of a chunk (rules ≥ 5): a snowplough or a salt spreader on a lane of the field, a dog in
@@ -2388,6 +2426,7 @@ export class Sim {
       lava: 0,
     };
     if (this.rules >= UFO_RULES) this.stats.ufo = 0;
+    if (this.rules >= GRIZZLY_RULES) this.stats.grizzly = 0;
     this.packed = new Set(); // snow cells he already walked on (rules ≥ 3)
     this.packQueue = []; // [tick when it becomes packed, cell key]
     this.broken = new Set(); // barriers this snowman broke
@@ -2405,6 +2444,7 @@ export class Sim {
     this.piles = new Set(); // rules ≥ 22: piles of snow left by a plough, taken
     this.tinyTold = new Set(); // rules ≥ 22: fences he was told he is too small to jump
     this.dogs = new Map(); // dog id → { x, y, mode: 'home' | 'chase' | 'done', since, bites, bit0, bit (rules ≥ 51) }
+    this.bears = new Map(); // rules ≥ GRIZZLY_RULES: grizzly id → { x, y, mode, since, c0, mauls, hx, hy, fx, fy }
     this.snowMark = this.p.maxProgress; // where he last ate snow (longest stretch without snow)
     this.hitCars = new Set();
     this.summits = new Set(); // rules ≥ 23: roundabout mounds climbed (+10 once)
@@ -2774,6 +2814,8 @@ export class Sim {
             d.x = Math.max(8, Math.min(W - 8, nx));
             if (!road(ny)) d.y = ny;
           }
+        } else if (h.kind === 'grizzly' && this.rules >= GRIZZLY_RULES) {
+          this.#grizzly(h, cw, pw);
         } else if (h.kind === 'ufo' && this.rules >= UFO_RULES) {
           if ((this.rules >= 7 && p.dash > 0) || p.stone > 0 || p.scarf > 0) continue;
           const u = ufoAt(h, t);
@@ -2808,6 +2850,79 @@ export class Sim {
         }
       }
     }
+  }
+
+  /** Rules ≥ GRIZZLY_RULES: the grizzly of a pine forest. 'home' asleep at his den → 'rear' (he stands up
+   *  and roars, GRIZ_REAR) → 'charge' → a swipe (GRIZ_MAUL, thrown GRIZ_KNOCK) or a roll into him → 'stun'
+   *  (GRIZ_CD) → 'charge' again… → 'back' to his den (GRIZ_MAULS swipes, or GRIZ_CHASE after the charge
+   *  started) → 'done', asleep for good. A swipe misses him in the air. He never steps onto a road. */
+  #grizzly(h, cw, pw) {
+    const p = this.p;
+    const t = this.t;
+    let b = this.bears.get(h.id);
+    if (!b) this.bears.set(h.id, (b = { id: h.id, x: h.x, y: h.y, hx: h.x, hy: h.y, mode: 'home', since: 0, c0: 0, mauls: 0, fx: 0, fy: 1 }));
+    if (b.mode === 'done') return;
+    const dx = p.x - b.x;
+    const dy = p.y - b.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (b.mode === 'home') {
+      if (dist >= GRIZ_SEE) return;
+      b.mode = 'rear';
+      b.since = t;
+      if (dist > 1) ((b.fx = dx / dist), (b.fy = dy / dist));
+      this.events.push({ k: 'roar', x: b.x, y: b.y });
+      return;
+    }
+    if (b.mode === 'rear' || b.mode === 'stun') {
+      if (dist > 1) ((b.fx = dx / dist), (b.fy = dy / dist)); // he keeps facing him
+      if (t - b.since < (b.mode === 'rear' ? GRIZ_REAR : GRIZ_CD)) return;
+      if (b.mode === 'rear') b.c0 = t;
+      b.mode = b.mauls >= GRIZ_MAULS || t - b.c0 > GRIZ_CHASE ? 'back' : 'charge';
+      b.since = t;
+      return;
+    }
+    // he never steps onto a road (cross one to lose him)
+    const road = (y) => [...this.active.values()].some((c) => c.chunk.roads.some((rd) => y > rd.y - 8 && y < rd.y + ROAD_H + 8));
+    const walk = (ux, uy, step) => {
+      b.x = Math.max(8, Math.min(W - 8, b.x + ux * step));
+      const ny = b.y + uy * step;
+      if (!road(ny)) b.y = ny;
+    };
+    if (b.mode === 'back') {
+      const hx = b.hx - b.x;
+      const hy = b.hy - b.y;
+      const hd = Math.sqrt(hx * hx + hy * hy);
+      const step = GRIZ_HOME_V * TICK_MS;
+      if (hd <= step) ((b.x = b.hx), (b.y = b.hy), (b.mode = 'done'));
+      else ((b.fx = hx / hd), (b.fy = hy / hd), walk(b.fx, b.fy, step));
+      return;
+    }
+    // charge
+    if (t - b.c0 > GRIZ_CHASE) {
+      b.mode = 'back';
+      b.since = t;
+      return;
+    }
+    if (dist > 1) ((b.fx = dx / dist), (b.fy = dy / dist));
+    if (dist < pw + GRIZ_REACH && !p.air) {
+      b.mode = 'stun';
+      b.since = t;
+      if ((this.rules >= 7 && p.dash > 0) || p.stone > 0) {
+        this.events.push({ k: 'rollSmash', what: 'grizzly', x: b.x, y: b.y });
+        return;
+      }
+      b.mauls++;
+      this.stats.grizzly++;
+      p.life -= GRIZ_MAUL;
+      const ew = edgeHalf(p.w, this.rules);
+      p.x = Math.max(ew, Math.min(W - ew, p.x + b.fx * GRIZ_KNOCK));
+      p.y += b.fy * GRIZ_KNOCK;
+      this.lastCause = { cause: 'plow', vx: b.fx * GRIZ_V, vy: b.fy * GRIZ_V }; // thrown like by a vehicle
+      this.events.push({ k: 'maul', x: p.x, y: p.y, v: -GRIZ_MAUL, n: b.mauls, bx: b.x, by: b.y });
+      return;
+    }
+    // he stops at arm's length (not on top of him)
+    walk(b.fx, b.fy, Math.min(GRIZ_V * TICK_MS, Math.max(0, dist - pw - GRIZ_REACH / 2)));
   }
 
   /** The map piece under him (rules ≥ 4): ice, sled run, water. Sets p.zone / p.wet, adjusts velocity. */

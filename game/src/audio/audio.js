@@ -733,6 +733,21 @@ class Audio {
         this.#tone(t, 0.09, { type: 'sawtooth', freq: 420, to: 260, gain: 0.09 });
         this.#tone(t + 0.13, 0.09, { type: 'sawtooth', freq: 400, to: 240, gain: 0.08 });
         break;
+      case 'roar':
+        // the grizzly stands up: a long low growl rising into a roar, rough breath on top
+        this.#tone(t, 0.95, { type: 'sawtooth', freq: 95, to: 150, gain: 0.13, attack: 0.12 });
+        this.#tone(t, 0.95, { type: 'sawtooth', freq: 98, to: 140, gain: 0.08, attack: 0.15 });
+        this.#tone(t + 0.25, 0.7, { type: 'square', freq: 190, to: 85, gain: 0.05, attack: 0.08 });
+        this.#noise(t, 1.0, { type: 'bandpass', freq: 380, q: 1.5, gain: 0.3, sweep: 650 });
+        this.#noise(t + 0.3, 0.7, { type: 'lowpass', freq: 900, gain: 0.18, sweep: 250 });
+        break;
+      case 'maul':
+        // the swipe: a heavy thud, the whoosh of the paw, snow flying, a short growl
+        this.#noise(t, 0.18, { type: 'bandpass', freq: 600, q: 0.8, gain: 0.3, sweep: 2400 });
+        this.#tone(t + 0.04, 0.3, { type: 'sine', freq: 130, to: 45, gain: 0.45 });
+        this.#noise(t + 0.04, 0.35, { freq: 1500, gain: 0.35, sweep: 260 });
+        this.#tone(t + 0.08, 0.35, { type: 'sawtooth', freq: 120, to: 80, gain: 0.08, attack: 0.03 });
+        break;
       case 'splash':
         this.#noise(t, 0.35, { type: 'bandpass', freq: 900, q: 0.8, gain: 0.3, sweep: 300 });
         break;
