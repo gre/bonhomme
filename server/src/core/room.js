@@ -20,6 +20,7 @@
 //   @property {(text: string, except?: string[]) => void} broadcast   to every connection but those ids
 //   @property {(key: string) => any} hour       the Hour of a period (core/hour.js, or a stub of it)
 //   @property {{ BANNED?: string }} env
+//   @property {boolean} [fixedNames]            the host names the players (the connection's query): no renaming
 import { W } from '../../../game/src/sim/sim.js';
 import { validKey, joinable } from '../../../game/src/local/period.js';
 import {
@@ -207,7 +208,7 @@ export class RoomCore {
         return;
       }
       case 'n': {
-        const name = validName(m[1]);
+        const name = this.host.fixedNames ? null : validName(m[1]); // a host that names its players itself
         if (!name) return send(conn, ['x', 'name', 'refused']);
         if (at - st.nAt < RENAME_EVERY_MS) return send(conn, ['x', 'name', 'rate']);
         conn.setState({ ...st, name, nAt: at });

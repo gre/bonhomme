@@ -23,6 +23,8 @@
 //   @property {() => any} deleteAll             everything kept is dropped
 //   @property {(name: string) => any} room      a room of the period: { headcount(), bump(rev) }
 //   @property {{ BANNED?: string, TEST?: string, BENCH?: string }} env
+//   @property {(run: object, opt: object) => any} [verify]   replays a run in place of verifyRun (may be async)
+//   @property {(run: { key, player, name, runId, score, ticks, x, y, at }) => void} [onRun]   after each verified run
 import { RULES, TICK_MS, TRACK_EVERY, MAX_TICKS, W } from '../../../game/src/sim/sim.js';
 import { villageOf } from '../../../game/src/local/period.js';
 import {
@@ -310,7 +312,8 @@ export class HourCore {
       keep('unranked');
       return done('unranked');
     }
-    const r = verifyRun({ seed: v.seed, startTick: t.start_tick, rules: t.rules, rle, ticks, score }, { track: true });
+    // (a host may replay elsewhere, on a thread of its own: it then calls this Hour's methods one at a time)
+    const r = await (this.host.verify ?? verifyRun)({ seed: v.seed, startTick: t.start_tick, rules: t.rules, rle, ticks, score }, { track: true });
     if (!r.ok) {
       if (r.why === 'length') return done('rejected', 'length');
       keep('mismatch');
@@ -336,6 +339,12 @@ export class HourCore {
     }
     const rev = this.#bump();
     await this.#notify(rev, fromRoom);
+    try {
+      // the host's own records (a new best of the period for this player, replayed)
+      this.host.onRun?.({ key: this.key, player, name, runId, score: Math.round(score), ticks, x: cx, y: cy, at: now });
+    } catch (err) {
+      console.error('onRun', err);
+    }
     return done('verified', undefined, { rev, changed: true });
   }
 

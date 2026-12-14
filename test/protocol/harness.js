@@ -1,4 +1,5 @@
-// The protocol tests' world: a local Worker (wrangler dev, workerd) and scripted WebSocket clients.
+// The protocol tests' world: a local server (the Worker in wrangler dev, or the Node host) and scripted
+// WebSocket clients.
 import { spawn } from 'node:child_process';
 import { createWriteStream, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -12,17 +13,24 @@ import { parseRoom } from '../../game/src/backend/protocol.js';
 export const ORIGIN = 'http://localhost:3000';
 const SERVER_DIR = new URL('../../server/', import.meta.url).pathname;
 
-/** wrangler dev on `port`, ready to answer; stop() kills it. `logFile`: its output also goes there. */
+/** The server the tests talk to: the Worker (wrangler dev), or with PROTO_HOST=node the Node host (server/node). */
+const NODE_HOST = process.env.PROTO_HOST === 'node';
+
+/** The server on `port`, ready to answer; stop() kills it. `logFile`: its output also goes there. */
 export async function startWorker(port = 8791, { logFile } = {}) {
-  const proc = spawn(
-    'pnpm',
-    ['exec', 'wrangler', 'dev', '--port', String(port), '--var', 'TEST:1', '--persist-to', `/tmp/bonhomme-proto-${port}-${Date.now()}`],
-    {
-      cwd: SERVER_DIR,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: true,
-    },
-  );
+  const data = `/tmp/bonhomme-proto-${port}-${Date.now()}`;
+  const proc = NODE_HOST
+    ? spawn(process.execPath, ['node/serve.js', '--port', String(port), '--dir', data, '--thread'], {
+        cwd: SERVER_DIR,
+        env: { ...process.env, TEST: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: true,
+      })
+    : spawn('pnpm', ['exec', 'wrangler', 'dev', '--port', String(port), '--var', 'TEST:1', '--persist-to', data], {
+        cwd: SERVER_DIR,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        detached: true,
+      });
   let log = '';
   let file = null;
   if (logFile) {
@@ -39,7 +47,7 @@ export async function startWorker(port = 8791, { logFile } = {}) {
       const r = await fetch(`${base}/api/time`);
       if (r.ok) break;
     } catch {}
-    if (i === 119) throw new Error(`wrangler dev did not start:\n${log}`);
+    if (i === 119) throw new Error(`the server did not start:\n${log}`);
     await sleep(500);
   }
   return {
