@@ -38,10 +38,11 @@ test('flocks: on open snow only', () => {
     for (const { f, c, boxes, near } of flocks(seed)) {
       assert.ok(c.i >= 3 && c.type !== 'carrefour');
       const pad = FLOCK_R;
-      for (const rd of c.roads) assert.ok(f.z < rd.y - pad || f.z > rd.y + ROAD_H + pad, `road at ${f.id}`);
+      for (const rd of [c, ...near].flatMap((k) => k.roads)) assert.ok(f.z < rd.y - pad || f.z > rd.y + ROAD_H + pad, `road at ${f.id}`);
       for (const z of [c.zone, ...near.map((n) => n.zone)].filter(Boolean)) assert.ok(f.z < z.y0 - pad || f.z > z.y1 + pad, `${z.kind} at ${f.id}`);
-      for (const h of c.hazards) {
-        assert.ok(!['dog', 'sun', 'ufo'].includes(h.kind));
+      for (const h of [c, ...near].flatMap((k) => k.hazards || [])) {
+        if (h.y == null) continue;
+        if (c.hazards.includes(h)) assert.ok(!['dog', 'sun', 'ufo'].includes(h.kind));
         assert.ok(Math.abs(h.y - f.z) > (h.h || 0) / 2 + pad, `${h.kind} at ${f.id}`);
       }
       for (const [x0, y0, x1, y1] of boxes) assert.ok(!(f.x > x0 - pad && f.x < x1 + pad && f.z > y0 - pad && f.z < y1 + pad), `merchant at ${f.id}`);

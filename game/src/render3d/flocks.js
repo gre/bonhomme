@@ -156,6 +156,7 @@ export class Flocks {
     this.birds = new THREE.InstancedMesh(geo, mat, MAX_BIRDS);
     this.birds.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.birds.customDepthMaterial = posed(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), null);
+    this.birds.customDistanceMaterial = posed(new THREE.MeshDistanceMaterial(), null);
     this.birds.frustumCulled = false; // (their bounds change every frame: hidden instead when no flock is near)
     this.birds.count = 0;
     this.birds.visible = false;
@@ -259,7 +260,7 @@ export class Flocks {
     this.now += step;
     this.printNow.value = this.now;
 
-    // the flocks of the chunks in view (a flock that flew away stays gone)
+    // the flocks of the chunks in view (one that went out of view comes back on the ground, as if it landed meanwhile)
     const want = new Set();
     for (const c of chunks) {
       const y0 = -c.i * CHUNK;
@@ -289,9 +290,16 @@ export class Flocks {
     const actors = [];
     const p = sim.p;
     if (p && !p.dead) actors.push({ x: p.x, y: p.y, local: true });
-    for (const o of view.others || []) if (!o.dead) actors.push({ x: o.x, y: o.y, local: false });
+    for (const o of view.others || []) if (!o.dead && !o.hidden) actors.push({ x: o.x, y: o.y, local: false });
     // a snowball or a fireball flying through the flock scares it too (only if a flock is still on the ground)
-    let balls = null;
+    // (the balls read in place: sim.balls would build a new array every frame)
+    const ballNear = (sp) => {
+      const R2 = (FLOCK_R + 15) ** 2; // a ball: only through the flock itself
+      const hit = (bl) => (bl.x - sp.x) ** 2 + (bl.y - sp.z) ** 2 < R2;
+      for (const bl of sim.own || []) if (hit(bl)) return bl;
+      for (const cw of sim.active?.values() || []) for (const bl of cw.balls) if (hit(bl)) return bl;
+      return null;
+    };
     const nearest = (sp, R) => {
       let near = null;
       let best = R * R;
@@ -299,12 +307,7 @@ export class Flocks {
         const d2 = (a.x - sp.x) ** 2 + (a.y - sp.z) ** 2;
         if (d2 < best) ((best = d2), (near = a));
       }
-      if (!near) {
-        balls ||= sim.balls;
-        const R2 = (FLOCK_R + 15) ** 2; // (a ball: only through the flock itself)
-        near = balls.find((bl) => (bl.x - sp.x) ** 2 + (bl.y - sp.z) ** 2 < R2) || null;
-      }
-      return near;
+      return near || ballNear(sp);
     };
 
     let n = 0;
@@ -369,7 +372,8 @@ export class Flocks {
         t: 0,
       };
       // coming down: off again at once
-      if (b.mode === 'back') ((b.mode = 'fly'), (b.fly.delay = 0), (b.fly.v = 0.2), (b.fly.vy = 0.08));
+      if (b.mode === 'back' && b.back.t <= 0) b.mode = 'away'; // not on its way yet: it stays away
+      else if (b.mode === 'back') ((b.mode = 'fly'), (b.fly.delay = 0), (b.fly.v = 0.2), (b.fly.vy = 0.08));
     }
     // a soft flutter: loud for him, softer for one scared by somebody else near him
     const dp = p && !p.dead ? Math.hypot(f.spec.x - p.x, f.spec.z - p.y) : Infinity;
