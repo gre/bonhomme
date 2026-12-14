@@ -9,19 +9,15 @@
 
 // What every object of the map does, shown rather than told:
 //  - the legend (the Help screen): each thing drawn as in the game + its effect in pictograms,
-//  - a tiny hint bubble the first time a player meets a thing (once on this device),
 //  - at pickup, the object flies to its HUD counter.
+//  No bubble in the run: what each thing does is seen in the game (the legend has everything).
 //  (rules ≥ 31: golden snowflakes only buy objects at the merchant, poches.js; a golden carrot no longer counts as flakes)
 // Display only: the simulation (sim.js) decides what each thing does; the numbers below mirror it.
 import { icon } from './icons.js';
-import { W } from '../sim/sim.js';
-import { readJSON, writeJSON } from '../local/storage.js';
 import { t } from '../i18n/i18n.js';
 
-const SEEN_KEY = 'bonhomme:v1:seen-hints';
-
 /** Everything the snowman can meet. `fx`: effect pictograms (icon names, short texts like « +22 », or an
- *  i18n key like 'obj.merchant'); its name and `short` (2–4 words, for the hint and the legend): i18n
+ *  i18n key like 'obj.merchant'); its name and `short` (2–4 words, for the legend): i18n
  *  obj.<id>.name, obj.<id>.short; `text`: one sentence (English, not shown); `badge`: icon + colour when
  *  there is no 3D picture (the decor, or the simple 2D renderer). */
 export const OBJETS = [
@@ -140,11 +136,6 @@ export const OBJETS = [
   },
 ];
 const BY_ID = Object.fromEntries(OBJETS.map((o) => [o.id, o]));
-// what still gets a first-time hint: only what the picture does not tell (« on voit bien ce que c'est »).
-// No more bubbles for the pickups (they fly to their HUD counter, the power-up pill says what it does),
-// the river, the lake, the train, the workshop and the lava (obvious at a glance); the others explain
-// themselves on contact (« Salt! », « Woof! »…). The legend (Help) still has everything.
-const HINTED = new Set(['sled', 'forest', 'plow', 'grizzly']);
 const PICTURED = new Set(['flake', 'gold', 'mound', 'scarf', 'magnet', 'cocoa']);
 
 /** Effect pictograms: icons, and short texts (« +22 », « 11 s ») as small bold tokens. */
@@ -154,7 +145,7 @@ export function fxHTML(fx, size = 20) {
     .join('');
 }
 
-export function createObjets({ renderer, picture, isPlaying, onShown }) {
+export function createObjets({ renderer, picture }) {
   /** The object as it looks in the game (3D picture), or its icon in a coloured disc. */
   const thumb = (id, size) => {
     const o = BY_ID[id];
@@ -179,99 +170,6 @@ export function createObjets({ renderer, picture, isPlaying, onShown }) {
         )
         .join('');
     }
-  }
-
-  // ── seen hints: on this device ──
-  const seen = new Set(readJSON(SEEN_KEY, []));
-  const markSeen = (id) => {
-    seen.add(id);
-    writeJSON(SEEN_KEY, [...seen]);
-  };
-
-  // ── the hint bubble ──
-  const tip = document.createElement('div');
-  tip.id = 'objet-tip';
-  tip.hidden = true;
-  document.body.appendChild(tip);
-  let cur = null; // { id, anchor: () => {x, y} | null, until, takenId }
-  let lastEnd = 0;
-  let scanN = 0;
-
-  /** Where the first thing of a kind is (field coordinates), among the chunks around the snowman. */
-  function candidates(sim) {
-    const out = [];
-    const p = sim.p;
-    for (const cw of sim.active.values()) {
-      const c = cw.chunk;
-      for (const it of c.pickups || []) if (!sim.taken.has(it.id) && it.y < p.y) out.push({ id: it.kind, x: it.x, y: it.y, pick: it.id });
-      const z = c.zone;
-      if (z) {
-        if (z.kind === 'sled' && z.gates?.length) {
-          const g = z.gates.reduce((a, b) => (b.y > a.y ? b : a));
-          out.push({ id: 'sled', x: g.x, y: g.y });
-        } else if (z.kind === 'forest' && z.solids?.length) {
-          const t = z.solids.reduce((a, b) => (b.y > a.y ? b : a));
-          out.push({ id: 'forest', x: t.x, y: t.y });
-        } else if (BY_ID[z.kind]) out.push({ id: z.kind, x: W / 2, y: z.kind === 'river' || z.kind === 'train' ? (z.y0 + z.y1) / 2 : z.y1 - 20 });
-      }
-      for (const h of c.hazards || []) if (h.kind === 'plow' || h.kind === 'grizzly') out.push({ id: h.kind, x: h.kind === 'plow' ? W / 2 : h.x, y: h.y });
-    }
-    return out;
-  }
-
-  function showTip(c, now) {
-    const o = BY_ID[c.id];
-    tip.innerHTML = `<span class="ob-thumb">${thumb(c.id, 34)}</span>${fxHTML(
-      o.fx.filter((f) => !/^[+−=]/.test(f) || c.id === 'gold'),
-      20,
-    )}<span class="ob-short">${t(`obj.${c.id}.short`)}</span><i class="tail"></i>`;
-    tip.hidden = false;
-    tip.classList.remove('out');
-    cur = { id: c.id, x: c.x, y: c.y, pick: c.pick, until: now + 3400 };
-    markSeen(c.id);
-    onShown?.(c.id);
-  }
-  function hideTip(now) {
-    if (!cur) return;
-    cur = null;
-    lastEnd = now;
-    tip.classList.add('out');
-    setTimeout(() => {
-      if (!cur) tip.hidden = true;
-    }, 220);
-  }
-
-  /** Each frame while a run is on screen. */
-  function update(sim, now) {
-    if (!isPlaying() || !sim) return hideTip(now);
-    if (cur) {
-      const s = renderer.screenOf(cur.x, cur.y);
-      const gone = (cur.pick != null && sim.taken.has(cur.pick)) || s.y > innerHeight * 0.86 || now > cur.until;
-      if (gone) return hideTip(now);
-      place(s);
-      return;
-    }
-    if (sim.tick < 90 || now - lastEnd < 2500 || scanN++ % 6) return; // not in the first 1.5 s; one at a time
-    const H = innerHeight;
-    let best = null;
-    for (const c of candidates(sim)) {
-      if (!HINTED.has(c.id) || seen.has(c.id)) continue;
-      const s = renderer.screenOf(c.x, c.y);
-      if (s.y < H * 0.14 || s.y > H * 0.6 || s.x < 0 || s.x > innerWidth) continue;
-      const bear = (o) => (o.id === 'grizzly' ? 1 : 0); // the grizzly first: he is the one to know about before he wakes
-      if (!best || bear(c) > bear(best) || (bear(c) === bear(best) && c.y > best.y)) best = c; // the nearest one first
-    }
-    if (best) {
-      showTip(best, now);
-      place(renderer.screenOf(best.x, best.y));
-    }
-  }
-  function place(s) {
-    const w = tip.offsetWidth;
-    const x = Math.max(8, Math.min(innerWidth - w - 8, s.x - w / 2));
-    const y = Math.max(96, Math.min(innerHeight - 200, s.y + 26)); // just below the thing, between it and the snowman
-    tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
-    tip.querySelector('.tail').style.left = `${Math.max(14, Math.min(w - 14, s.x - x))}px`;
   }
 
   // ── pickup: the object flies to its counter ──
@@ -311,7 +209,6 @@ export function createObjets({ renderer, picture, isPlaying, onShown }) {
   /** A pickup event of our snowman (call after the HUD counters are up to date). */
   function picked(e, hud) {
     const from = renderer.screenOf(e.x, e.y, 14);
-    if (cur?.pick === e.id) hideTip(performance.now());
     if (!PICTURED.has(e.kind)) return;
     if (e.kind === 'flake') return fly(`<span class="ob-ic gold">${icon('flake', { size: 22 })}</span>`, from, hud.flakes, { dur: 520 });
     if (e.kind === 'gold') {
@@ -322,5 +219,5 @@ export function createObjets({ renderer, picture, isPlaying, onShown }) {
     fly(thumb(e.kind, 44), from, hud.power, { dur: 640 });
   }
 
-  return { renderLegend, update, picked, hide: () => hideTip(performance.now()), thumb };
+  return { renderLegend, picked, thumb };
 }

@@ -8,7 +8,8 @@
  */
 
 // The in-run HUD: distance, snow gauge, loot counters, roll recharge, the controls help of the first
-// 100 m, the first-run coach (jump, roll) and the low-snow danger (grey picture, muffled sound).
+// 100 m, the first-run coach (jump, roll), the roll hint when he is too big to pass (once per browser
+// session) and the low-snow danger (grey picture, muffled sound).
 import { dashCooldown, dashMin, powerTicks, CHUNK, ROAD_H } from '../sim/sim.js';
 import { readJSON, writeJSON } from '../local/storage.js';
 import { purseOf } from '../sim/items.js';
@@ -28,7 +29,7 @@ export function setPlaying(on) {
   $('hud').hidden = !on;
   ctx.input.enabled = on;
   ctx.pockets.setEnabled(on);
-  if (!on) (ctx.input.reset(), hideCoach(true));
+  if (!on) (ctx.input.reset(), hideCoach(true), hideRollHint());
   if (on) document.activeElement?.blur?.(); // while playing, Space / A is the jump, not a click on a button
   ctx.setPadUI?.(!on);
   $('btn-dash').hidden = !on || !touchUI();
@@ -145,11 +146,10 @@ export function showHint() {
   const h = $('hint');
   const k = HELP_ROWS[app.lastInputKind] ? app.lastInputKind : 'keys';
   h.dataset.kind = k;
-  h.innerHTML =
-    HELP_ROWS[k]
-      .filter(([, , only]) => only !== 'online' || ctx.backend.canEmote?.()) // emotes: only where they reach someone
-      .map(([key, label]) => `<div class="ctl-row"><span class="ctl-k">${key}</span><span class="ctl-t">${t(label)}</span></div>`)
-      .join('') + `<div class="ctl-note">${t('hud.rollNote')}</div>`;
+  h.innerHTML = HELP_ROWS[k]
+    .filter(([, , only]) => only !== 'online' || ctx.backend.canEmote?.()) // emotes: only where they reach someone
+    .map(([key, label]) => `<div class="ctl-row"><span class="ctl-k">${key}</span><span class="ctl-t">${t(label)}</span></div>`)
+    .join('');
   h.style.opacity = '';
   h.hidden = false;
   placeHint();
@@ -322,6 +322,48 @@ function placeCoach(fresh = false) {
   const say = el.querySelector('.coach-say');
   say.style.left = `${Math.round(Math.max(8, Math.min(innerWidth - say.offsetWidth - 8, cx - say.offsetWidth / 2)))}px`;
   say.style.top = `${Math.round(r.top - say.offsetHeight - 14)}px`;
+}
+
+// ── « Too big to pass? Roll »: when his size holds him back (stuck.js), once per browser session ──
+const ROLL_HINT_KEY = 'bonhomme:v1:roll-hint';
+const ROLL_KEY = { keys: 'C', mouse: 'C', pad: 'B' }; // touch: the Roll button itself nods
+let rollHinted = false;
+let rollHintTimer = 0;
+let rollHintAt = 0;
+/** Not shown yet in this browser session (sessionStorage: kept while the tab lives, not on the device). */
+export function rollHintDue() {
+  if (rollHinted) return false;
+  try {
+    return !sessionStorage.getItem(ROLL_HINT_KEY);
+  } catch {
+    return true;
+  }
+}
+export function showRollHint() {
+  rollHinted = true;
+  rollHintAt = performance.now();
+  const el = $('hud-stuck');
+  const key = touchUI() ? '' : ROLL_KEY[app.lastInputKind] || 'C';
+  el.querySelector('b').textContent = t('hud.stuckRoll');
+  const kbd = el.querySelector('kbd');
+  kbd.textContent = key;
+  kbd.hidden = !key;
+  el.hidden = false;
+  $('btn-dash').classList.toggle('nudge', !key);
+  clearTimeout(rollHintTimer);
+  rollHintTimer = setTimeout(hideRollHint, 6000);
+}
+/** `rolled`: he rolled, so it was read. Cut short otherwise (pause, death in the first 2 s): it may come again. */
+export function hideRollHint(rolled = false) {
+  if ($('hud-stuck').hidden) return;
+  if (rolled || performance.now() - rollHintAt >= 2000) {
+    try {
+      sessionStorage.setItem(ROLL_HINT_KEY, '1');
+    } catch {}
+  } else rollHinted = false;
+  clearTimeout(rollHintTimer);
+  $('hud-stuck').hidden = true;
+  $('btn-dash').classList.remove('nudge');
 }
 
 // ── low snow: grey picture and muffled sound in the last few percent of the gauge ──

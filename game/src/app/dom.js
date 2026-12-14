@@ -29,7 +29,6 @@ export function toast(text) {
   toastTimer = setTimeout(() => el.classList.remove('on'), 2200);
 }
 
-let bannerTimer = 0;
 /** A big announcement in the middle of the run (« 500 m! », the 3-2-1 countdown…). */
 export function banner(text, cls = '') {
   const b = $('banner');
@@ -38,7 +37,4 @@ export function banner(text, cls = '') {
   el.textContent = text;
   b.innerHTML = '';
   b.appendChild(el);
-  document.body.classList.add('banner-on');
-  clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => document.body.classList.remove('banner-on'), cls.includes('count') ? 950 : 1450);
 }

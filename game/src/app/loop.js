@@ -202,7 +202,6 @@ function frame(now) {
   if ((app.lootN = (app.lootN || 0) + 1) % 6 === 0) (renderLoot(), renderEmoteBtn());
   ctx.pockets.render(sim, inRunMode());
   trainBell(now);
-  ctx.objets.update(sim, now);
   if (app.mode === 'menu') r.follow(camPoint(), dt);
   else if (app.mode !== 'dead' || now - app.deadAt < 3000) r.follow(p, dt, false, app.mode === 'dead' && app.screen !== 'dead');
   // menus and pause: the build jobs of the coming pieces get more time per frame
