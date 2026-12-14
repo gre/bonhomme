@@ -1,0 +1,136 @@
+# Deploys one commit to one environment, the Worker first, then the page (docs/RELEASING.md).
+#   staging:    the staging Worker (bonhomme-staging) + the page on Cloudflare Pages (bonhomme-staging.pages.dev)
+#   production: the Worker (bonhomme) + the page on GitHub Pages (gre.github.io/bonhomme/game/)
+# Called by staging.yml (master, once its tests pass) and release.yml (a release's tag); run by hand to redeploy
+# or roll back (Actions › deploy › Run workflow: production + an older tag).
+# Inert until the Cloudflare secret exists: the gate job skips the rest (and then no environment is created).
+name: deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        type: string
+        required: true
+      ref:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      environment:
+        type: choice
+        options: [staging, production]
+        required: true
+      ref:
+        description: 'production: a release tag (bonhomme@1.2.0); staging: a commit or a branch'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+env:
+  STAGING_HOST: bonhomme-staging.gre-bonhomme.workers.dev
+  STAGING_PAGES: bonhomme-staging
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      pages: read
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
+    steps:
+      - id: gate
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          ENVIRONMENT: ${{ inputs.environment }}
+          REF: ${{ inputs.ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$ENVIRONMENT" in staging|production) ;; *) echo "::error::unknown environment $ENVIRONMENT"; exit 1 ;; esac
+          if [ -z "$TOKEN" ] || [ -z "$ACCOUNT" ]; then
+            msg="No CLOUDFLARE_API_TOKEN secret / CLOUDFLARE_ACCOUNT_ID variable: nothing deployed (docs/RELEASING.md, setup)."
+            if [ "$ENVIRONMENT" = production ]; then echo "::error::$msg"; exit 1; fi
+            echo "::notice::$msg"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$ENVIRONMENT" = production ]; then
+            if ! [[ "$REF" =~ ^bonhomme@[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::production deploys a release tag (bonhomme@x.y.z), not $REF"; exit 1
+            fi
+            # checked before the Worker: a new Worker beside a page that can't follow would refuse old pages
+            src=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type)
+            if [ "$src" != workflow ]; then
+              echo "::error::GitHub Pages builds from a branch ($src): switch Settings › Pages › Source to « GitHub Actions » (docs/RELEASING.md). Nothing deployed."
+              exit 1
+            fi
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+  # the Worker first: the server stays compatible with the page before it (additive changes), and a new RULES
+  # number only applies to the periods created after this deploy (an Hour keeps its rules)
+  worker:
+    needs: gate
+    if: needs.gate.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: ${{ inputs.environment }}
+      url: ${{ inputs.environment == 'production' && 'https://gre.github.io/bonhomme/game/' || 'https://bonhomme-staging.pages.dev/game/' }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_HIDE_BANNER: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: jdx/mise-action@v5 # Bun and Node, as in mise.toml
+      - run: bun install --frozen-lockfile
+      - id: build
+        run: echo "id=$(node -p "require('./game/package.json').version")+$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Worker
+        working-directory: server
+        env:
+          WORKER_ENV: ${{ inputs.environment == 'staging' && 'staging' || '' }}
+          BUILD: ${{ steps.build.outputs.id }}
+          REF: ${{ inputs.ref }}
+        run: bunx wrangler deploy --env "$WORKER_ENV" --tag "$BUILD" --message "$REF"
+      - name: Page (staging, Cloudflare Pages)
+        if: inputs.environment == 'staging'
+        env:
+          BUILD: ${{ steps.build.outputs.id }}
+        run: |
+          node .github/scripts/site.js _site --build "$BUILD" --host "$STAGING_HOST"
+          (cd server && bunx wrangler pages deploy ../_site --project-name "$STAGING_PAGES" --branch master --commit-hash "$(git rev-parse HEAD)" --commit-dirty=true)
+
+  # production's page: GitHub Pages, deployed from Actions (the gate checked the Pages source)
+  pages:
+    needs: worker
+    if: inputs.environment == 'production'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://gre.github.io/bonhomme/game/
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - run: node .github/scripts/site.js _site --build "$(node -p "require('./game/package.json').version")+$(git rev-parse --short HEAD)"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - uses: actions/deploy-pages@v5

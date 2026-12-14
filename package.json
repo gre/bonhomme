@@ -1,9 +1,10 @@
 {
-  "name": "bonhomme",
+  "name": "bonhomme-dev",
   "private": true,
   "description": "Bonhomme: a snowman runner. Dev tooling only: the game itself (game/) needs no build.",
   "license": "GPL-3.0-or-later",
   "workspaces": [
+    "game",
     "server"
   ],
   "type": "module",
@@ -25,9 +26,12 @@
     "dev:server:node": "node server/node/serve.js --port 8787",
     "dev:game": "serve -l 4173 --no-clipboard .",
     "bench": "bun server/test/bench.js",
-    "fixtures": "bun server/test/make-fixtures.js"
+    "fixtures": "bun server/test/make-fixtures.js",
+    "changeset:check": "bun .github/scripts/check-changeset.js",
+    "release:version": "changeset version && bun install --lockfile-only"
   },
   "devDependencies": {
+    "@changesets/cli": "^3.2.0",
     "@playwright/test": "1.66.0",
     "oxfmt": "0.82.0",
     "playwright": "1.66.0",

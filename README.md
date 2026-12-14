@@ -93,6 +93,10 @@ bun run bench           # what replaying a run costs the server
 
 `mise run setup` fetched the browsers (alone: `bunx playwright install`).
 
+### Releases
+
+master is deployed to staging; production is a release (a version, a changelog, the Worker then the page). Each PR adds a changeset (`bunx changeset`). See [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Architecture
 
 ```

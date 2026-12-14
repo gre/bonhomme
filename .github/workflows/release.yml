@@ -1,0 +1,57 @@
+# Releases (docs/RELEASING.md). On master, with changesets pending: opens or updates the « Release » PR (the next
+# version, the changelog). That PR merged: tags bonhomme@<version>, makes its GitHub release and deploys it to
+# production (deploy.yml: the Worker, then the page).
+# Off until the repository variable RELEASES is « on » (Settings › Secrets and variables › Actions › Variables).
+name: release
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# no concurrency group: a pending run replaced by a newer one would lose the release of a merged « Release » PR
+# (deploy.yml queues the deploys themselves)
+
+jobs:
+  changesets:
+    if: vars.RELEASES == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the tags: a version already tagged is not released again
+      - uses: jdx/mise-action@v5 # Bun and Node, as in mise.toml
+      - run: bun install --frozen-lockfile
+      - uses: changesets/action@v2
+        id: changesets
+        with:
+          version-script: bun run release:version # bun.lock holds the game's version too
+          publish-script: bunx changeset git-tag
+          pr-title: Release
+          commit-message: Release
+      - id: tag
+        if: steps.changesets.outputs.published == 'true'
+        run: echo "tag=bonhomme@$(node -p "require('./game/package.json').version")" >> "$GITHUB_OUTPUT"
+
+  production:
+    needs: changesets
+    if: needs.changesets.outputs.published == 'true'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      ref: ${{ needs.changesets.outputs.tag }}
+    secrets: inherit

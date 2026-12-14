@@ -14,4 +14,20 @@
   "vars": { "BANNED": "", "TEST": "0", "BENCH": "0" },
   // local development: `bun run dev` (port 8787), the game on http://localhost:3000/game/?online=localhost:8787
   "dev": { "port": 8787 },
+  // The top level is production (`wrangler deploy --env=""`, from a release). `--env staging`: master's preprod,
+  // another Worker (bonhomme-staging.gre-bonhomme.workers.dev), so its own Durable Objects: it never sees
+  // production's rooms, rankings or runs (docs/RELEASING.md). Bindings, migrations and vars are not inherited.
+  "env": {
+    "staging": {
+      "name": "bonhomme-staging",
+      "durable_objects": {
+        "bindings": [
+          { "name": "Room", "class_name": "Room" },
+          { "name": "Hour", "class_name": "Hour" },
+        ],
+      },
+      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Hour"] }],
+      "vars": { "BANNED": "", "TEST": "0", "BENCH": "0" },
+    },
+  },
 }

@@ -40,6 +40,14 @@ tablet shows it.
 
 - The sim is deterministic and its runs are recorded (`RULES` in `game/src/sim/sim.js`, `test/fixtures/old-rules.json`). Prefer render-only changes; a sim change takes the next rules number and the PR says why. Record the new rules in `old-rules.json` (an entry from `allRuns({ rules })`, `test/lib/determinism.js`, as `test/sim-rules.test.js` reads it); if replays change, `bun server/test/make-fixtures.js` too. If `test/coverage.test.js` then misses a rare event, `bun test/coverage-search.js` finds new `COVERAGE_RUNS`.
 - Tests run in Bun (JavaScriptCore), the deployed server is V8 (workerd), and a site may run `server/node` in Node: both must play the same runs. `bun run test:parity` compares them, `bun run test:sim:node` runs the same tests in Node; CI runs both. So tests use `node:test` and `node:assert`, and shared code no `Bun.*` API. Use the `bun run test:*` scripts, not a bare `bun test` (it would also pick the Playwright and Vitest files).
-- The server stays compatible with the deployed game: additive changes only. The PR says what to deploy first.
+- The server stays compatible with the deployed game: additive changes only (a release deploys the Worker, then the page).
 - Format only the files changed: `bunx oxfmt <files>` (`bun run fmt` on everything rewrites the JSON fixtures).
 - Commits and PRs: short, plain English, no attribution lines or trailers. Credit: @greweb only.
+
+## Releases
+
+master is preprod (staging); production is a release. See `docs/RELEASING.md`.
+
+- A PR that changes `game/` or the Worker (`server/src/`, `server/wrangler.jsonc`, `server/package.json`) adds one changeset: `bunx changeset --patch bonhomme -m "<what players get, one line>"`. Kind: `--major` breaks old pages or old runs (a new `RULES` number, a server change old pages can't handle), `--minor` a feature players see, `--patch` a fix; `bunx changeset --empty` when players see no difference. CI checks it (`bun run changeset:check` locally).
+- A new `RULES` number (or a change to `old-rules.json`) is a major changeset. After rebasing, if master took your number meanwhile, take the next one and record it again.
+- Never bump `game/package.json`'s version, edit `game/CHANGELOG.md`, tag or deploy: the « Release » PR and its workflow do.

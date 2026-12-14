@@ -1,0 +1,28 @@
+# master is preprod: each commit whose tests pass is deployed to staging (docs/RELEASING.md).
+name: staging
+
+on:
+  workflow_run:
+    workflows: [test]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  contents: read
+
+# no concurrency group here: a run that deploys nothing (tests failed) would cancel a deploy halfway, the Worker
+# without its page. deploy.yml queues the deploys.
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    # what deploy.yml's jobs may ask for (its GitHub Pages job only runs for production)
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+      ref: ${{ github.event.workflow_run.head_sha }}
+    secrets: inherit
