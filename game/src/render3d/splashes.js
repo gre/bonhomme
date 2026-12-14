@@ -149,7 +149,7 @@ export class Splashes {
         z: b.y,
         vx: Math.cos(a) * v + (b.vx / sp) * 0.05,
         vz: Math.sin(a) * v + (b.vy / sp) * 0.05,
-        vy: rand(0.08, 0.16),
+        vy: fire ? rand(0.03, 0.06) : rand(0.08, 0.16), // (embers are light: they barely fall)
         age: 0,
         life: rand(380, 620),
         size: rand(1.6, 3) * (0.7 + r * 0.04),

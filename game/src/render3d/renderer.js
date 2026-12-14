@@ -3694,6 +3694,7 @@ export class Renderer3D {
         }
       } else if (e.k === 'deflect') {
         // the fireball bounces off the magic scarf
+        if (!other) (this.ballsAway ||= []).push(e.x, e.y); // it flies away: no splash (#updateBalls)
         for (let i = 0; i < 12; i++)
           this.fx.push({
             x: e.x,
@@ -3716,6 +3717,7 @@ export class Renderer3D {
         this.burst(e.x, e.y, 22, { color: [1, 1, 1], speed: 0.18, size: 4 + Math.random() * 5, life: 620, drag: 0.92, up: 0.16 });
         this.burst(e.x, e.y, 10, { color: [0.65, 0.9, 1], speed: 0.15, size: 2.5 + Math.random() * 2.5, life: 520, add: true, drag: 0.94, up: 0.18 });
       } else if (e.k === 'rollSmash') {
+        if (e.what === 'fire' && !other) (this.ballsAway ||= []).push(e.x, e.y); // a roll blows the fireball out: no scorch
         const heavy = e.what === 'car' || e.what === 'train' || e.what === 'plow' || e.what === 'salt' || e.what === 'house';
         if (heavy) quake(6);
         this.burst(e.x, e.y, heavy ? 34 : 20, {
@@ -5621,12 +5623,18 @@ export class Renderer3D {
     live.clear();
     for (const b of sim.own) live.set(b.id, b);
     for (const cw of sim.active.values()) for (const b of cw.balls) live.set(b.id, b);
+    const away = this.ballsAway || [];
+    let added = 0;
     if (prevSeen && this.ballSim === sim && sim.t >= this.ballT && sim.t - this.ballT < 1000) {
       for (const [id, b] of prevSeen) {
         if (live.has(id) || b.y < zTop || b.y > zBot) continue;
         if (id[0] !== 'o' && !sim.active.has(parseInt(id, 10))) continue; // its piece of the map is no longer simulated
+        let gone = false; // deflected or rolled through (the event is at its last place)
+        for (let i = 0; i < away.length && !gone; i += 2) gone = Math.abs(away[i] - b.x) < 1 && Math.abs(away[i + 1] - b.y) < 1;
+        if (gone) continue;
         const fire = b.kind === 1;
         this.splashes.add(this.fx, b, ballHalf(b) * (fire ? 1.4 : 1.25), fire);
+        added++;
         // a fireball that just went out on the snow (not eaten, not on a car): steam and a wet print
         if (fire && sim.t >= b.die - 60 && b.x > -20 && b.x < W + 20) {
           G2.fireFizzle(this, b.x, b.y, b.scale);
@@ -5634,6 +5642,8 @@ export class Renderer3D {
         }
       }
     }
+    away.length = 0;
+    if (added) this.splashes.update(0); // drawn from this frame on
     this.ballSeen = live;
     this._ballSeenNext = prevSeen || new Map();
     this.ballSim = sim;
