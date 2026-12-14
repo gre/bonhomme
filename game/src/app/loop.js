@@ -14,7 +14,7 @@ import { DIR_X, DIR_Y, trainAt, smoothstep } from '../sim/sim.js';
 import { audio } from '../audio/audio.js';
 import { app, ctx, inRunMode } from './state.js';
 import { $ } from './dom.js';
-import { menuSim, menuBg, bgPaint, bgMeasure, paintedScreen, paintStill, stepCamera, camPoint, camAtStart, BG_FPS } from './menu-bg.js';
+import { menuSim, menuBg, bgPaint, bgMeasure, bgWait, paintedScreen, paintStill, stepCamera, camPoint, camAtStart, BG_FPS } from './menu-bg.js';
 import { stepRun, resumeCountdown } from './run.js';
 import { updateHud, renderLoot, dangerTick } from './hud.js';
 import { renderSettings, renderQualityBtn, renderClock, renderHome } from './screens.js';
@@ -168,7 +168,8 @@ function frame(now) {
   const pending = qualityPending();
   if (!cap && adaptFrame(raw, { inRun: busy(), mode: app.mode, sim: app.sim })) renderSettings(); // capped frames would look slow
   else if (qualityPending() !== pending) renderQualityBtn(); // a step now waits for the end of the run (or not anymore)
-  if (bg && r.ready !== false && bgMeasure(raw, bg)) renderSettings();
+  if (bg && r.ready === false) bgWait(now);
+  else if (bg && bgMeasure(raw, bg)) renderSettings();
   tickClock(now);
   if (!app.sim) menuSim();
   const sim0 = app.sim;

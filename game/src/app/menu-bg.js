@@ -14,11 +14,15 @@
 // under a live painting (render3d « huile » look, moment 'menu'). 'still': the start line, world frozen,
 // drawn at 10 fps (weak GPUs that start in « low », devices too slow for the live one). Too slow (under
 // ~26 fps over 4 s): the painting goes, then the level goes down (auto only), then the background
-// stands still. Back from a hidden tab, the world catches up (a new one when far behind).
+// stands still. Not measured while the shaders compile (page load, a level change: `bgWait`) nor in the
+// seconds after, and a window's slowest frames don't count (one-off stalls): drawn at 30 fps, a frame takes
+// 33 ms against a 38 ms limit, a few hitches of the load were enough to step a fast device down to « low »,
+// and the next page started there. Back from a hidden tab, the world catches up (a new one when far behind).
 import { Sim, PAUSE } from '../sim/sim.js';
 import { defaultQuality } from '../render3d/renderer.js';
 import { app, ctx } from './state.js';
 import { manualLevel, highish, stepDown } from './quality.js';
+import { trimmedMean } from '../render3d/adapt.js';
 
 export const BG_FPS = { live: 30, still: 10 };
 /** The camera's way: from START_Y (the start line) up, CAM_SPEED world units a second (10 units = 1 m). */
@@ -26,7 +30,8 @@ const START_Y = 330;
 const CAM_SPEED = 90;
 const NO_BEST_M = 500; // no best this hour: the first 500 m
 const VEIL_MS = 450; // the snowy veil while the camera goes back down (as at a new village)
-const bg = { sum: 0, n: 0, noPaint: false, still: false };
+const BG_QUIET_MS = 3000; // nothing measured this long after the shaders are ready (the first frames still catch up)
+const bg = { times: [], sum: 0, quietUntil: 0, noPaint: false, still: false };
 
 /** The menu's world: rebuilt when forced, at a new hour, or when it fell far behind the world clock. */
 export function menuSim(force = false) {
@@ -61,15 +66,26 @@ export const paintedScreen = () => highish() && !bg.noPaint && (app.mode === 'pa
 /** Too slow for a live painting: pause and end screens get a frozen one. */
 export const paintStill = () => bg.noPaint;
 
-/** Mean interval of the drawn live frames over 4 s; too slow: first the painting goes, then the level, then the bot.
- *  @returns true when the quality changed (settings to redraw) */
+/** The renderer is not ready (its shaders compile: page load, a level change): the window starts again, after. */
+export function bgWait(now = performance.now()) {
+  bg.quietUntil = now + BG_QUIET_MS;
+  bg.times.length = 0;
+  bg.sum = 0;
+}
+
+/** Interval of the drawn live frames over 4 s (trimmed mean); too slow: first the painting goes, then the level,
+ *  then the bot. @returns true when the quality changed (settings to redraw) */
 export function bgMeasure(ms, kind) {
-  if (ms > 500 || document.hidden) return false;
+  if (document.hidden) return false;
+  const now = performance.now();
+  if (ms > 500) return (bgWait(now), false); // a stall (back from a hidden tab...): a warm-up again
+  if (now < bg.quietUntil) return false;
+  bg.times.push(ms);
   bg.sum += ms;
-  bg.n++;
   if (bg.sum < 4000) return false;
-  const avg = bg.sum / bg.n;
-  bg.sum = bg.n = 0;
+  const avg = trimmedMean(bg.times);
+  bg.times.length = 0;
+  bg.sum = 0;
   if (avg < 38 || kind !== 'live') return false;
   if (bgPaint(kind)) return (bg.noPaint = true);
   if (stepDown()) return true;

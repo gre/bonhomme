@@ -17,7 +17,9 @@ import { Adapt, restoreAuto, autoTopLevel, qualityLabel } from '../render3d/adap
 import { readText, writeText, readJSON, writeJSON } from '../local/storage.js';
 
 const QUALITY_KEY = 'bonhomme:quality';
-const MEMO_KEY = 'bonhomme:quality-memo'; // what adapt.js settled on, for the next page
+// what adapt.js settled on, for the next page. « -2 »: the levels saved before were often a load's hitches
+// (menu-bg.js bgMeasure) and kept a fast device in « low » until a few runs climbed back: a fresh start
+const MEMO_KEY = 'bonhomme:quality-memo-2';
 const ORDER = ['auto', 'ultra', 'high', 'medium', 'low']; // « ultra » (MSAA): only by hand, auto never picks it
 export const QUALITY_NAMES = { auto: 'auto', ultra: 'ultra', high: 'high', medium: 'medium', low: 'low' };
 
@@ -107,6 +109,8 @@ export function adaptFrame(frameMs, { inRun, mode, sim }) {
     adapt.quiet(now);
   }
   if (frameMs > 1000) return false;
+  // shaders compiling (page load, a level change): such frames say nothing of the device, measured after
+  if (renderer.ready === false) return (adapt.quiet(now), false);
   const i = QUALITIES.indexOf(renderer.quality);
   // « low »: never a lower resolution (adapt.js noScale), it stays sharp
   return apply(
