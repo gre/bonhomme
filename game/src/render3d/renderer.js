@@ -97,6 +97,24 @@ const BRUME = 1;
 const DIVE_PITCH = (46 * Math.PI) / 180;
 const DIVE_FOV = 42;
 const DIVE_IN = 40; // starts this much before the entrance of the run (y1), so it is under way as one enters
+// the camera breathes (render only): it pulls back a little when the situation asks for a wider view, on top
+// of the speed zoom (not on the sled run: the dive frames it). A crossing or a train line ahead: from ~650 before its near edge, full
+// 200 before it, through it, back over 220 after; a big snowman: from width 120 to 280.
+const BREATH = { rond: 0.14, cross: 0.09, train: 0.08, big: 0.1, max: 0.16, far: 650, near: 200, after: 220 };
+const BREATH_CAP = 1.26; // speed zoom × breath, at most (the bounce lift is apart)
+// going forward fast, the frame leads: the room kept behind him (the move-back reach) shrinks by up to this
+// much (never the pad under his feet), from a walk (0.26 px/ms) to a roll or cocoa (0.52)
+const LEAD = 48;
+const smooth01 = (v) => (v <= 0 ? 0 : v >= 1 ? 1 : v * v * (3 - 2 * v));
+/** Critically damped step of x (velocity v) toward `to`, smooth time st (s), dt (ms): [x, v]. No overshoot, no jitter. */
+function damp(x, v, to, st, dt) {
+  const o = 2 / st;
+  const k = o * (dt / 1000);
+  const e = 1 / (1 + k + 0.48 * k * k + 0.235 * k * k * k);
+  const c = x - to;
+  const tmp = (v + o * c) * (dt / 1000);
+  return [to + (c + tmp) * e, (v - o * tmp) * e];
+}
 const ECHO_COLOR = new THREE.Color('#9cc8ff');
 const ECHO_GLOW = new THREE.Color(0x1c3d66);
 /** A ghost's colours: blue (my echo), or its own tint (the period's best run: world-view.js). */
@@ -2644,6 +2662,10 @@ export class Renderer3D {
     this.carGeo = carGeometries();
     this.camBottom = 500;
     this.speedZoom = 1;
+    this.breath = 1; // situation zoom (#updateBreath), and its velocity (critically damped)
+    this.breathV = 0;
+    this.lead = 0; // look-ahead at speed (follow), and its velocity
+    this.leadV = 0;
     this.camAlt = 0;
     this.dive = 0; // camera dive on the sled run (0..1)
     this.shake = 0;
@@ -3428,6 +3450,49 @@ export class Renderer3D {
     this.#lens(this.dive);
   }
 
+  /** How much wider the situation wants the view (0: none): a crossing (a roundabout most) or a train line
+   *  coming, or a big snowman. Continuous in his position and size, so the target never jumps. */
+  #breathWant(sim, p) {
+    if (!(p?.w > 0) || p.dead || !sim?.chunk) return 0; // the menu's camera point has no snowman
+    let haz = 0;
+    const i0 = Math.floor(-p.y / CHUNK);
+    for (let i = i0 - 1; i <= i0 + 3; i++) {
+      const z = sim.chunk(i)?.zone;
+      const k = z?.kind === 'carrefour' ? (z.type === 'rond' ? BREATH.rond : BREATH.cross) : z?.kind === 'train' ? BREATH.train : 0;
+      if (!k || (z.kind === 'train' && sim.derailedZones?.has(z.id))) continue; // a derailed line is no danger any more
+      const ahead = p.y - z.y1; // > 0: its near edge is still ahead of him
+      const past = z.y0 - p.y; // > 0: he is beyond its far edge
+      const w = ahead > 0 ? smooth01((BREATH.far - ahead) / (BREATH.far - BREATH.near)) : past > 0 ? smooth01(1 - past / BREATH.after) : 1;
+      haz = Math.max(haz, k * w);
+    }
+    const big = BREATH.big * smooth01((p.w - 120) / 160);
+    return Math.min(BREATH.max, haz + big) * (1 - this.dive); // the sled run keeps its own dive framing
+  }
+
+  /** The camera breathes: eases (critically damped) toward the zoom the situation wants; out faster than back
+   *  in, so a danger is seen early. prefers-reduced-motion: half as much, and slower. */
+  #updateBreath(sim, dt) {
+    const calm = this.#calm();
+    const target = 1 + this.#breathWant(sim, this.followP) * (calm ? 0.5 : 1);
+    if (this.breathSnap) {
+      this.breathSnap = false;
+      // portrait: the snap of follow() counted the pad at the old breath; the same snap, at the new one
+      this.camBottom += (this.padBase || 0) * (target - this.breath);
+      this.camPad = this.padBase ? this.padBase * target : this.camPad;
+      this.breath = target;
+      this.breathV = 0;
+      return;
+    }
+    const st = (target > this.breath ? 0.6 : 1.2) * (calm ? 2.5 : 1); // smooth time (s)
+    [this.breath, this.breathV] = damp(this.breath, this.breathV, target, st, dt);
+  }
+
+  /** prefers-reduced-motion: the camera breathes less, and slower. */
+  #calm() {
+    this.reduceMq ||= typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+    return !!this.reduceMq?.matches;
+  }
+
   /** Lower the internal resolution further (very slow devices). */
   setPixelScale(s) {
     this.pixelScale = s;
@@ -3438,15 +3503,24 @@ export class Renderer3D {
   follow(p, dt, snap = false, dying = false) {
     // Keep comfortable room below the snowman (extra on portrait/mobile so it sits cleanly above the action buttons).
     const portrait = this.cw && this.ch && this.cw < this.ch;
-    const pad = portrait ? 135 : 70;
+    // portrait: the pad (room above the action buttons) keeps its size on screen when the camera breathes out
+    this.padBase = portrait ? 135 : 0;
+    const pad = portrait ? 135 * this.breath : 70;
     this.camPad = pad;
     // practice village (below the start): he walks down, the camera shows what lies below him
     const t = Math.max(0, Math.min(1, (p.y - 470) / 180));
     const below = t * t * (3 - 2 * t) * (portrait ? 330 : 240);
-    const target = dying ? p.y + p.h * 0.65 + pad + 60 : Math.max(p.y + p.h * 0.65, p.maxProgress + MAX_MOVE_BACK * 0.85) + pad + below;
+    // look-ahead going forward fast: eats only the move-back room behind him, never the pad under his feet
+    const calm = this.#calm();
+    const leadTo = p.w > 0 && !dying ? LEAD * (calm ? 0.5 : 1) * (portrait ? 0.5 : 1) * (1 - this.dive) * smooth01((-(p.vy || 0) - 0.26) / 0.26) : 0;
+    if (snap) ((this.lead = leadTo), (this.leadV = 0));
+    else [this.lead, this.leadV] = damp(this.lead, this.leadV, leadTo, (leadTo > this.lead ? 0.5 : 0.9) * (calm ? 2.5 : 1), dt);
+    const feet = p.y + p.h * 0.65 + pad;
+    const target = dying ? feet + 60 : Math.max(feet, Math.max(p.y + p.h * 0.65, p.maxProgress + MAX_MOVE_BACK * 0.85) + pad - this.lead) + below;
     this.camBottom = snap ? target : lerp(this.camBottom, target, 1 - Math.pow(0.93, dt / 16.7));
     this.followY = p.y;
-    if (snap) this.diveSnap = true;
+    this.followP = p;
+    if (snap) this.diveSnap = this.breathSnap = true;
     // Subtle zoom-out when moving faster (continuous momentum, sled, cocoa, or roll)
     const spd = Math.hypot(p.vx || 0, p.vy || 0);
     // dying: the camera slowly pulls back while the death animation plays
@@ -3475,6 +3549,10 @@ export class Renderer3D {
       this.otherLoose.clear();
     }
     this.speedZoom = 1;
+    this.breath = 1;
+    this.breathV = 0;
+    this.lead = this.leadV = 0;
+    this.zoom = this.zoomAll = undefined;
     this.camAlt = 0;
     for (const id of [...this.deathAnims.keys()]) this.#clearDeathAnim(id);
     this.trails.reset();
@@ -4122,6 +4200,7 @@ export class Renderer3D {
     this.fireballs.material.uniforms.uTime.value = shaderMs(wt);
     // camera (with subtle dynamic zoom-out when moving fast; dived on the sled run; follows high spring bounces)
     this.#updateDive(sim, this.lastDt);
+    this.#updateBreath(sim, this.lastDt);
     const PITCH = this.pitch;
     const meAlt =
       !sim.p.dead && sim.p.air > 0 && sim.p.airMax > 0
@@ -4132,7 +4211,11 @@ export class Renderer3D {
     this.camAlt = lerp(this.camAlt || 0, altTarget, 1 - Math.pow(altRate, this.lastDt / 16.7));
     if (this.camAlt < 0.2) this.camAlt = 0;
     const altZoom = 1 + clamp(this.camAlt / 130, 0, 1) * 0.26;
-    const dist = this.dist * this.speedZoom * altZoom;
+    // speed zoom × the breath (capped, continuous; nothing on top of the death pull-back)
+    this.zoom = this.speedZoom * Math.min(this.breath, Math.max(1, BREATH_CAP / this.speedZoom));
+    // with a high bounce on top, no further than before (×1.46, what #visHalfX counts on), unless the speed / death zoom is
+    this.zoomAll = Math.min(this.zoom * altZoom, Math.max(1.46, this.speedZoom * altZoom));
+    const dist = this.dist * this.zoomAll;
     const tanH = Math.tan(((this.fov / 2) * Math.PI) / 180);
     const hf = ((this.fov / 2) * Math.PI) / 180;
     // the bottom edge of the screen sees exactly camBottom (lowest point the snowman can go back to)
@@ -4202,8 +4285,9 @@ export class Renderer3D {
     this.storm += (stormT - this.storm) * (1 - Math.pow(0.985, this.lastDt / 16.7));
     const gust = this.storm * (0.75 + 0.25 * Math.sin(wt * 0.0011) * Math.sin(wt * 0.00037 + 1.3));
     this.gust = gust;
-    this.scene.fog.near = this.fogNear * (1 - 0.22 * gust); // slight whiteout
-    this.scene.fog.far = this.fogFar * (1 - 0.12 * gust);
+    const fb = this.zoom / this.speedZoom || 1; // the haze moves back with the breath: what it reveals is not veiled
+    this.scene.fog.near = this.fogNear * fb * (1 - 0.22 * gust); // slight whiteout
+    this.scene.fog.far = this.fogFar * fb * (1 - 0.12 * gust);
     this.#updateFlags(view.board?.flags || [], zTop, zBot);
     this.#updateFences(zTop, zBot, chunks);
     this.decor.update(this, chunks, view, zPre, zBot, time, shaderMs(wt));
@@ -5288,7 +5372,7 @@ export class Renderer3D {
 
   #visHalfX() {
     const hf = ((this.fov / 2) * Math.PI) / 180;
-    const maxDist = Math.max(this.dist * this.speedZoom * (1 + clamp(this.camAlt / 130, 0, 1) * 0.26), this.dist * 1.46);
+    const maxDist = Math.max(this.dist * (this.zoomAll ?? this.speedZoom * (1 + clamp(this.camAlt / 130, 0, 1) * 0.26)), this.dist * 1.46);
     const topDepth = (maxDist * Math.sin(this.pitch) + (this.camAlt || 0)) / Math.sin(Math.max(0.2, this.pitch - hf));
     return topDepth * Math.tan(hf) * this.camera.aspect * 1.15;
   }
