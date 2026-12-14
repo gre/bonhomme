@@ -4,7 +4,7 @@ A snowman runner: walk your snowman as far as you can through a snowy village be
 
 **[Play](https://gre.github.io/bonhomme/game/)**
 
-> XMASXP 2026 Edition : A new village every day, or every hour (Daily / Hourly, UTC): the same village for everybody, each with its own scores. Play Offline (your runs stay in this browser), Online (the ranking with everyone, the other players of your village) or in a Private room with friends. The echo of your best run runs beside you.
+> XMASXP 2026 Edition : A new village every day, or every hour (Daily / Hourly, UTC): the same village for everybody, each with its own scores. Play Offline (your runs stay in this browser), Online (the ranking with everyone, the other players of your village) or in a Private room with friends. The echo of your best run runs beside you, and online the golden ghost of the best run of the village.
 >
 > **One world, in sync, with no server**: the village runs on the clock. Every car, train and fireball is at the same place at the same moment on every screen.
 

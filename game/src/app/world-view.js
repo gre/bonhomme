@@ -16,7 +16,7 @@ import { periodOf, periodWords } from '../local/period.js';
 import { publicShown } from './online-ui.js';
 
 const ECHO_COLOR = '#7fb2ff';
-const PUBLIC_ECHO_COLOR = '#ffb347';
+const BEST_TINT = '#ffc24d'; // the period's best run: a golden ghost, apart from my blue one
 
 function lerpAngle(a, b, t) {
   let d = b - a;
@@ -30,18 +30,18 @@ export { lerpAngle };
 export function echoes() {
   if (!app.showEcho || !inRunMode()) return [];
   const out = [];
-  const w = periodWords(app.run?.village?.period);
-  const mine = ghost(app.echo, 'echo', `My best ${w.of}`, ECHO_COLOR);
+  const mine = ghost(app.echo, 'echo', 'My best', ECHO_COLOR);
   if (mine) out.push(mine);
-  // online: the period's best run, replayed by the server, when it beats mine
+  // online: the period's best run (everyone's), replayed by the server, when it beats mine (offline, or
+  // mine on top: my echo alone). Golden, under the player's name.
   const pub = ctx.backend.publicEcho(app.run?.key);
-  const best = pub && ghost(pub, 'echo-public', `${pub.name} · best ${w.of}`, PUBLIC_ECHO_COLOR);
+  const best = pub && ghost(pub, 'echo-public', `${pub.name} (best)`, BEST_TINT, BEST_TINT);
   if (best) out.push(best);
   return out;
 }
 
-/** A ghost on a trace { track: [x, y, life, …], every }, at our run's tick. */
-function ghost(g, id, name, color) {
+/** A ghost on a trace { track: [x, y, life, …], every }, at our run's tick (`tint`: its body, else blue). */
+function ghost(g, id, name, color, tint = null) {
   if (!g?.track) return null;
   const t = g.track;
   const f = Math.max(0, app.sim.tick / g.every - 1); // sample i: the position after tick (i + 1) × every
@@ -61,6 +61,7 @@ function ghost(g, id, name, color) {
     life: t[i * 3 + 2],
     name,
     color,
+    tint,
     skin: 'classique',
     alpha: 0.38,
     face: g.face,
