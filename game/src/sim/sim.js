@@ -2600,7 +2600,9 @@ export class Sim {
     if (p.life <= 0) {
       p.life = 0;
       p.dead = true;
-      this.events.push({ k: 'die', x: p.x, y: p.y, cause: this.lastCause.cause, vx: this.lastCause.vx });
+      // vy, pvx, pvy: for the render only (the vehicle's and his own velocity, where his pieces fly)
+      const c = this.lastCause;
+      this.events.push({ k: 'die', x: p.x, y: p.y, cause: c.cause, vx: c.vx, vy: c.vy || 0, pvx: p.vx, pvy: p.vy });
     }
     if (this.track && this.tick % TRACK_EVERY === 0) this.track.push(Math.round(p.x), Math.round(p.y), Math.round(p.life));
   }
@@ -3851,7 +3853,7 @@ export class Sim {
     this.stats.cars++;
     p.x += (8000 / p.w) * vx;
     p.y += (8000 / p.w) * vy;
-    this.lastCause = { cause: 'car', vx };
+    this.lastCause = { cause: 'car', vx, vy };
     this.events.push({ k: 'car', x: ix, y: iy, vx, vy, life: p.life });
     if (p.life > 0) {
       const scale = 0.2 + p.life / 2000;

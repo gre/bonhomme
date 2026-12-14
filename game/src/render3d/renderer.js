@@ -3458,8 +3458,9 @@ export class Renderer3D {
     this.deathAnims.delete(id);
   }
 
-  /** other: somebody else's death (it sinks into the snow after a while, ours stays until the next run). */
-  #spawnDeathAnim(id, x, z, R, cause, vx = 0, other = false) {
+  /** other: somebody else's death (it sinks into the snow after a while, ours stays until the next run).
+   *  v: the 'die' event: { vx, vy } the vehicle's velocity, { pvx, pvy } his own, at the impact (px/ms); w: the tick. */
+  #spawnDeathAnim(id, x, z, R, cause, v = {}, other = false) {
     this.#clearDeathAnim(id);
     const group = new THREE.Group();
     this.scene.add(group);
@@ -3470,21 +3471,35 @@ export class Renderer3D {
     const darkMat = new THREE.MeshStandardMaterial({ color: '#1b2434', roughness: 0.6 });
 
     if (cause === 'car' || cause === 'train' || cause === 'plow') {
-      // Launch high into the air and break apart into spinning 3D pieces!
-      const dirX = vx ? Math.sign(vx) * Math.max(0.22, Math.abs(vx)) : (Math.random() < 0.5 ? 1 : -1) * 0.25;
+      // Launch high into the air and break apart into spinning 3D pieces. Each piece takes his own velocity,
+      // plus the vehicle's (it pushes them along: a slow car still gives a good kick), plus a radial spread:
+      // the spray fans out where the vehicle goes, skewed by where he was going. Seeded by the tick and the
+      // spot, so it falls the same way for everyone.
+      const rnd = G2.seededRand(`burst|${v.w}|${Math.round(x)}|${Math.round(z)}`);
+      let cx = v.vx || 0,
+        cz = v.vy || 0;
+      const cs = Math.hypot(cx, cz);
+      if (cs > 1e-6) ((cx /= cs), (cz /= cs));
+      else ((cx = rnd() < 0.5 ? 1 : -1), (cz = 0)); // no known vehicle velocity: one side or the other
+      const kick = Math.max(0.3, cs);
+      const pvx = v.pvx || 0,
+        pvz = v.pvy || 0;
       const addPiece = (mesh, r, ox, oy, oz, extraVy = 0) => {
         mesh.position.set(x + ox, Math.max(r, oy), z + oz);
         mesh.castShadow = true;
         group.add(mesh);
+        const k = kick * (0.6 + rnd() * 0.7);
+        const a = rnd() * TAU,
+          s = 0.05 + rnd() * 0.11;
         pieces.push({
           mesh,
           r,
-          vx: dirX * (0.55 + Math.random() * 0.75) + (Math.random() - 0.5) * 0.18,
-          vy: 0.32 + Math.random() * 0.18 + extraVy,
-          vz: (Math.random() - 0.5) * 0.22,
-          rx: (Math.random() - 0.5) * 0.02,
-          ry: (Math.random() - 0.5) * 0.02,
-          rz: (Math.random() - 0.5) * 0.02,
+          vx: cx * k + pvx + Math.cos(a) * s,
+          vy: 0.32 + rnd() * 0.18 + extraVy,
+          vz: cz * k + pvz + Math.sin(a) * s,
+          rx: (rnd() - 0.5) * 0.02,
+          ry: (rnd() - 0.5) * 0.02,
+          rz: (rnd() - 0.5) * 0.02,
           bounces: 0,
         });
       };
@@ -3518,10 +3533,10 @@ export class Renderer3D {
       }
       // Flying snow chunks
       for (let i = 0; i < 5; i++) {
-        const cr = R * (0.25 + Math.random() * 0.22);
+        const cr = R * (0.25 + rnd() * 0.22);
         const chunk = new THREE.Mesh(this.kit.geo.sphere, snowMat);
         chunk.scale.setScalar(cr);
-        addPiece(chunk, cr, (Math.random() - 0.5) * R, R * (0.6 + Math.random() * 1.2), (Math.random() - 0.5) * R, 0.05);
+        addPiece(chunk, cr, (rnd() - 0.5) * R, R * (0.6 + rnd() * 1.2), (rnd() - 0.5) * R, 0.05);
       }
       this.deathAnims.set(id, { cause, group, pieces, x, z, R, age: 0, dur: 2600, smokeAcc: 0, other });
     } else {
@@ -3822,14 +3837,18 @@ export class Renderer3D {
         this.burst(e.x, e.y, 26, { color: [1, 1, 1], speed: 0.2, size: 4 + Math.random() * 5, life: 800, drag: 0.94, up: 0.25 });
         this.text(e.x, e.y, t('fx.bam'), '#ff6b00', 1.4);
       } else if (e.k === 'die') {
-        quake(e.cause === 'car' || e.cause === 'train' || e.cause === 'plow' ? 16 : 10);
+        const hit = e.cause === 'car' || e.cause === 'train' || e.cause === 'plow';
+        quake(hit ? 16 : 10);
         const R = Math.max(14, playerSize(Math.max(other ? 0 : sim.p.life, 40)).w * 0.25);
-        this.#spawnDeathAnim(other ? opt.id : 'me', e.x, e.y, R, e.cause || 'melt', e.vx || 0, other);
+        this.#spawnDeathAnim(other ? opt.id : 'me', e.x, e.y, R, e.cause || 'melt', { ...e, w: sim.w }, other);
         if (e.cause === 'fire') {
           this.burst(e.x, e.y, 8, { color: [0.45, 0.48, 0.54], speed: 0.1, size: R * 0.5, life: 700, grow: 1.4, up: 0.14, alpha: 0.55 }); // short, not continuous
           this.burst(e.x, e.y, 18, { color: [1, 0.45, 0.08], speed: 0.14, size: 4, life: 700, add: true, up: 0.18 });
         } else {
-          this.burst(e.x, e.y, 40, { color: [1, 1, 1], speed: 0.24, size: R * 0.36, life: 1300, drag: 0.93, up: 0.32 });
+          // hit by a vehicle: the snow cloud drifts with the pieces (half the vehicle's velocity plus his own)
+          const dx = hit ? 0.5 * (e.vx || 0) + (e.pvx || 0) : 0,
+            dz = hit ? 0.5 * (e.vy || 0) + (e.pvy || 0) : 0;
+          this.burst(e.x, e.y, 40, { color: [1, 1, 1], speed: 0.24, size: R * 0.36, life: 1300, drag: 0.93, up: 0.32, vx: dx, vz: dz });
           this.burst(e.x, e.y, 16, { color: [0.7, 0.85, 1], speed: 0.1, size: R * 0.5, life: 1500, grow: 1.4, up: 0.05, alpha: 0.6 });
         }
       }
@@ -3845,8 +3864,8 @@ export class Renderer3D {
         x,
         y: 6 + Math.random() * 8,
         z,
-        vx: Math.cos(a) * v,
-        vz: Math.sin(a) * v,
+        vx: Math.cos(a) * v + (o.vx || 0),
+        vz: Math.sin(a) * v + (o.vz || 0),
         vy: (o.up || 0) * (0.5 + Math.random()),
         age: 0,
         life: o.life * (0.6 + Math.random() * 0.6),
