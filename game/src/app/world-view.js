@@ -12,7 +12,7 @@
 // line of its best, the in-world slate of its scores and the crowd's placards.
 import { app, ctx, inRunMode } from './state.js';
 import { fmt, clockText } from './dom.js';
-import { periodOf, periodWords } from '../local/period.js';
+import { periodOf, periodWords, previousKey, villageOf } from '../local/period.js';
 import { publicShown } from './online-ui.js';
 import { t } from '../i18n/i18n.js';
 import { mySkin } from '../local/outfit.js';
@@ -86,15 +86,24 @@ function refresh() {
   const want = publicShown() && ctx.backend.status() === 'online';
   const top = want ? ctx.backend.board(key) : null;
   const w = periodWords(periodOf(key));
+  // nothing yet in this period: the podium of the one before (yesterday's, the hour before's), under the name
+  // of its village, until the first run of this one
+  const prevKey = previousKey(key);
+  const foot = `— ${villageOf(prevKey).name} —`;
+  const publicRows = (list) => list.map((e, i) => ({ name: e.name, score: e.score, rank: i + 1, me: e.me, color: e.me ? '#ff7b00' : '#7fb2ff' }));
+  const localRows = (runs, best = true) => runs.map((r, i) => ({ name: clockText(r.at), score: r.score, rank: i + 1, me: best && i === 0, color: '#ff7b00' }));
   let board;
   if (top) {
-    const rows = top.slice(0, 5).map((e, i) => ({ name: e.name, score: e.score, rank: i + 1, me: e.me, color: e.me ? '#ff7b00' : '#7fb2ff' }));
-    board = { rows, flags: [], title: [w.board1, w.board2], when: w.this };
+    const prev = top.length ? null : ctx.backend.prevBoard(key);
+    board = prev?.length
+      ? { rows: publicRows(prev.slice(0, 3)), flags: [], title: [w.prev1, w.prev2], when: w.this, foot }
+      : { rows: publicRows(top.slice(0, 5)), flags: [], title: [w.board1, w.board2], when: w.this };
   } else {
     const runs = ctx.backend.hourRuns(key);
-    const best = runs[0];
-    const rows = runs.slice(0, 5).map((r, i) => ({ name: clockText(r.at), score: r.score, rank: i + 1, me: r === best, color: '#ff7b00' }));
-    board = { rows, flags: [], title: [w.local1, w.local2], when: w.this };
+    const prev = runs.length ? [] : ctx.backend.hourRuns(prevKey);
+    board = prev.length
+      ? { rows: localRows(prev.slice(0, 3), false), flags: [], title: [w.localPrev1, w.localPrev2], when: w.this, foot }
+      : { rows: localRows(runs.slice(0, 5)), flags: [], title: [w.local1, w.local2], when: w.this };
   }
   cache = { key, rev, top: want, carrots, board };
   return cache;

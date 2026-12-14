@@ -12,7 +12,7 @@
 // run in the ranking, changed from the menu), and on the end screen the server's verdict on the run.
 import { app, ctx } from './state.js';
 import { $, esc, fmt, clockText, toast } from './dom.js';
-import { periodWords, PERIOD_NAMES } from '../local/period.js';
+import { periodWords, PERIOD_NAMES, previousKey, villageOf } from '../local/period.js';
 import { cleanName, nameShape, CODE_RE } from '../backend/protocol.js';
 import { t } from '../i18n/i18n.js';
 
@@ -52,6 +52,14 @@ export const PLAY_MODES = {
 };
 const playMode = (be) => Object.keys(PLAY_MODES).find((m) => PLAY_MODES[m].is(be)) || 'offline';
 
+/** The podium of the period before `v` (`list`: its ranking or my runs, best first), under a heading with its
+ *  village's name; '' when there is none. */
+function prevRows(v, list, row, [a, b]) {
+  if (!list?.length) return '';
+  const name = villageOf(previousKey(v.key)).name;
+  return `<li class="empty prev">${esc(`${a} ${b} · ${name}`)}</li>${list.slice(0, 3).map(row).join('')}`;
+}
+
 /**
  * The scores of the village `v`, as list items: the ranking with everyone when online, else my runs on this
  * device; the first `n` (my place after them when I am further down). more: there are others.
@@ -62,14 +70,21 @@ function scoreRows(v, n = Infinity) {
   if (publicShown() && be.status() === 'online') {
     const top = be.board(v.key);
     if (!top) return { rows: `<li class="empty">${t('scores.loading')}</li>`, more: false };
-    if (!top.length) return { rows: `<li class="empty">${t('scores.nobody')}</li>`, more: false };
+    if (!top.length)
+      return { rows: `<li class="empty">${t('scores.nobody')}</li>${prevRows(v, be.prevBoard(v.key), boardRow, [w.prev1, w.prev2])}`, more: false };
     const rows = top.slice(0, n).map(boardRow);
     const mine = top.findIndex((t) => t.me);
     if (mine >= n) rows.push('<li class="gap" aria-hidden="true">…</li>', boardRow(top[mine], mine));
     return { rows: rows.join(''), more: top.length > n };
   }
   const runs = be.hourRuns(v.key);
-  if (!runs.length) return { rows: `<li class="empty">${t('scores.noRun', { this: w.this })}</li>`, more: false };
+  if (!runs.length) {
+    const prev = be.hourRuns(previousKey(v.key));
+    return {
+      rows: `<li class="empty">${t('scores.noRun', { this: w.this })}</li>${prevRows(v, prev, (r, i) => localRow(r, i, false), [w.localPrev1, w.localPrev2])}`,
+      more: false,
+    };
+  }
   return {
     rows: runs
       .slice(0, n)

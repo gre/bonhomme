@@ -14,6 +14,7 @@ import {
   villageOf,
   villageAt,
   joinable,
+  previousKey,
   DEFAULT_PERIOD,
 } from '../game/src/local/period.js';
 import { parseRoom, publicRoom, privateRoom } from '../game/src/backend/protocol.js';
@@ -70,12 +71,32 @@ test('every period is complete, and keys of two periods never look alike', () =>
     const P = PERIODS[p];
     for (const f of ['key', 'start', 'end', 'seed']) assert.equal(typeof P[f], 'function', `${p}.${f}`);
     const words = periodWords(p);
-    for (const w of ['label', 'title', 'of', 'this', 'This']) assert.ok(words[w] && !words[w].startsWith('period.'), `${p}: ${w}`);
+    for (const w of ['label', 'title', 'of', 'this', 'This', 'prev1', 'prev2', 'localPrev1', 'localPrev2'])
+      assert.ok(words[w] && !words[w].startsWith('period.'), `${p}: ${w}`);
     assert.match(words.unitBest('1,371'), /1,371/);
     const key = periodKey(at, p);
     assert.equal(periodOf(key), p);
     const v = villageOf(key);
     assert.ok(v.start <= at && at < v.end && v.seed.startsWith('jour:'), p);
+  }
+});
+
+test('previousKey: yesterday, the hour before (UTC, across months, years and days)', () => {
+  assert.equal(previousKey('20261214'), '20261213');
+  assert.equal(previousKey('20261201'), '20261130');
+  assert.equal(previousKey('20270101'), '20261231');
+  assert.equal(previousKey('20280301'), '20280229');
+  assert.equal(previousKey('2026121409'), '2026121408');
+  assert.equal(previousKey('2026121400'), '2026121323');
+  assert.equal(previousKey('2027010100'), '2026123123');
+  assert.equal(previousKey('bench'), null);
+  // for every period: the one that ends where `key` starts, a key of the same period
+  for (const p of PERIOD_NAMES) {
+    const key = periodKey(AT, p);
+    const prev = previousKey(key);
+    assert.equal(periodOf(prev), p);
+    assert.ok(validKey(prev));
+    assert.equal(villageOf(prev).end, villageOf(key).start, p);
   }
 });
 

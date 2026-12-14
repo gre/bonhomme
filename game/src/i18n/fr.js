@@ -138,6 +138,10 @@ export default {
   'period.daily.board2': 'du jour',
   'period.daily.local1': 'Tes scores',
   'period.daily.local2': 'du jour',
+  'period.daily.prev1': 'Podium',
+  'period.daily.prev2': 'd’hier',
+  'period.daily.localPrev1': 'Ton podium',
+  'period.daily.localPrev2': 'd’hier',
   'period.hourly.label': 'Heure',
   'period.hourly.title': 'Un nouveau village chaque heure',
   'period.hourly.of': 'de l’heure',
@@ -149,6 +153,10 @@ export default {
   'period.hourly.board2': 'de l’heure',
   'period.hourly.local1': 'Tes scores',
   'period.hourly.local2': 'de l’heure',
+  'period.hourly.prev1': 'Podium',
+  'period.hourly.prev2': 'de l’heure passée',
+  'period.hourly.localPrev1': 'Ton podium',
+  'period.hourly.localPrev2': 'de l’heure passée',
 
   // ── Accueil, scores, en ligne ──
   'home.allTime': 'Record absolu sur cet appareil',

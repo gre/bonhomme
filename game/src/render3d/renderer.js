@@ -2962,9 +2962,10 @@ export class Renderer3D {
     return { root, face, blob, key: null, w: BW };
   }
 
-  /** Draw the period's top 5 on the chalkboard (only when it changes); `when`: « today », « this hour ». */
-  #setScoreboard(rows, title = [t('period.hourly.local1'), t('period.hourly.local2')], when = t('period.hourly.this')) {
-    const key = JSON.stringify([title, when, rows.map((r) => [r.name, r.score, r.me ? 1 : 0, r.color])]);
+  /** Draw the period's top 5 on the chalkboard (only when it changes); `when`: « today », « this hour »;
+   *  `foot`: a line under the rows (the village of the period before, under its podium) and « Your turn! ». */
+  #setScoreboard(rows, title = [t('period.hourly.local1'), t('period.hourly.local2')], when = t('period.hourly.this'), foot = null) {
+    const key = JSON.stringify([title, when, foot, rows.map((r) => [r.name, r.score, r.me ? 1 : 0, r.color])]);
     if (this.scoreboard.key === key) return;
     this.scoreboard.key = key;
     const Wc = 512;
@@ -3055,6 +3056,18 @@ export class Renderer3D {
       ctx.fillStyle = '#ffffff';
       ctx.fillText(name, 122, y + 2);
     });
+    if (foot && rows.length && rows.length <= 3) {
+      const y = 190 + rows.length * 86;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(244,241,228,0.8)';
+      let fs = 34;
+      ctx.font = `700 ${fs}px ${FONT}`;
+      while (ctx.measureText(foot).width > Wc - 60 && fs > 20) ctx.font = `700 ${--fs}px ${FONT}`;
+      ctx.fillText(foot, Wc / 2, y - 6);
+      ctx.fillStyle = '#ffb36b';
+      ctx.font = `800 46px ${FONT}`;
+      ctx.fillText(t('board.yourTurn'), Wc / 2, Math.min(Hc - 40, y + 70));
+    }
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
@@ -3081,7 +3094,7 @@ export class Renderer3D {
     const k = solid ? 0.62 : portrait ? 0.6 : 1;
     sb.root.scale.set(k, k, k);
     sb.blob.visible = this.blobs;
-    this.#setScoreboard(board.rows, board.title, board.when);
+    this.#setScoreboard(board.rows, board.title, board.when, board.foot);
     this.boardSpot = { x0: x - 130 * k, x1: x + 130 * k, z0: z - 190 * k, z1: z + 60 };
   }
 

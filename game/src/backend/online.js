@@ -14,7 +14,7 @@
 // The game never waits on the network: no server, a refused one or a quota reached, and `kind` is 'local'
 // again, others() is empty, and the game goes on as it would offline.
 import { RULES, TICK_MS, PAUSE, encodeRle } from '../sim/sim.js';
-import { villageAt, villageOf, periodKey } from '../local/period.js';
+import { villageAt, villageOf, periodKey, previousKey } from '../local/period.js';
 import { readText, writeText } from '../local/storage.js';
 import { mySkin, onOutfit } from '../local/outfit.js';
 import { createLocalBackend } from './local.js';
@@ -40,6 +40,7 @@ import {
   EMOTES,
   EMOTE_EVERY_MS,
   EMOTE_MS,
+  END_GRACE_MS,
 } from './protocol.js';
 
 const PID_KEY = 'bonhomme:v1:pid';
@@ -365,6 +366,22 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
     if ((echo.score || 0) < best && tries > 1) setTimeout(() => st.echo === echo && loadEcho(key, best, tries - 1), 2000);
   }
 
+  // The podium of the period before (yesterday, the hour before): read once, it no longer changes once its
+  // last runs are in (END_GRACE_MS after its end); before that, or after a failure, again a minute later.
+  const prevBoards = new Map(); // key → { top, at, final, loading }
+  async function loadPrevBoard(key) {
+    const old = prevBoards.get(key);
+    const e = { top: old?.top || null, at: performance.now(), final: now() > villageOf(key).end + END_GRACE_MS, loading: true };
+    prevBoards.set(key, e);
+    const b = await getJSON(`${http}/api/hour/${key}`);
+    e.loading = false;
+    if (b && !b.error && b.key === key && Array.isArray(b.top)) {
+      e.top = b.top.slice(0, 3);
+      st.rev++;
+      changed('board');
+    } else e.final = false;
+  }
+
   // the period turns (in the menu): the room of the new one; the clock again now and then (in the menu)
   setInterval(() => {
     if (st.running) return;
@@ -638,6 +655,15 @@ export function createOnlineBackend(host, { code = null, period = null } = {}) {
         return null;
       }
       return st.board.top.map((t) => ({ ...t, me: t.id === st.id }));
+    },
+
+    /** The top 3 of the period before `key` (null when not known): [{ id, name, score, me }]. */
+    prevBoard(key) {
+      const pk = previousKey(key);
+      if (!pk || st.kind !== 'online') return null;
+      const e = prevBoards.get(pk);
+      if (!e || (!e.loading && !e.final && performance.now() - e.at > 60_000)) loadPrevBoard(pk);
+      return e?.top ? e.top.map((t) => ({ ...t, me: t.id === st.id })) : null;
     },
 
     room: () => (st.kind === 'online' ? { name: st.room, code: st.code, players: st.players.size + 1 } : { name: null, code: st.code, players: 0 }),

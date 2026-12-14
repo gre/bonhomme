@@ -139,6 +139,10 @@ export default {
   'period.daily.board2': 'ranking',
   'period.daily.local1': 'Local daily',
   'period.daily.local2': 'score',
+  'period.daily.prev1': 'Yesterday’s',
+  'period.daily.prev2': 'podium',
+  'period.daily.localPrev1': 'Your podium',
+  'period.daily.localPrev2': 'yesterday',
   'period.hourly.label': 'Hourly',
   'period.hourly.title': 'A new village every hour',
   'period.hourly.of': 'of the hour',
@@ -150,6 +154,10 @@ export default {
   'period.hourly.board2': 'ranking',
   'period.hourly.local1': 'Local hourly',
   'period.hourly.local2': 'score',
+  'period.hourly.prev1': 'Last hour’s',
+  'period.hourly.prev2': 'podium',
+  'period.hourly.localPrev1': 'Your podium',
+  'period.hourly.localPrev2': 'last hour',
 
   // ── Home, scores, online ──
   'home.allTime': 'All-time best on this device',

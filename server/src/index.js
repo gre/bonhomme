@@ -12,7 +12,7 @@
 import { routePartykitRequest } from 'partyserver';
 import { stub } from './stub.js';
 import { villageOf, validKey, joinable } from '../../game/src/local/period.js';
-import { parseRoom, CODE_RE, KEEP_MS } from '../../game/src/backend/protocol.js';
+import { parseRoom, CODE_RE, KEEP_MS, END_GRACE_MS } from '../../game/src/backend/protocol.js';
 
 export { Room } from './room.js';
 export { Hour } from './hour.js';
@@ -47,11 +47,15 @@ const json = (body, origin, { status = 200, maxAge = 0 } = {}) =>
 
 /** A period's key the server answers for (a day YYYYMMDD or an hour YYYYMMDDHH): a real one, from 48 h after
  *  its end to the next one. */
-function knownKey(key, now) {
+export function knownKey(key, now) {
   if (!validKey(key)) return false;
   const v = villageOf(key);
   return v.start <= now + (v.end - v.start) && v.end + KEEP_MS > now;
 }
+/** How long the edge keeps a period's ranking (s): 5 while runs can still come in; an hour once they cannot
+ *  (its end and the grace of a run still going are past): the podium of the period before, which every
+ *  player of an empty village reads, no longer changes. */
+export const boardMaxAge = (key, now) => (now > villageOf(key).end + END_GRACE_MS ? 3600 : 5);
 /** A period one can join now: the current one, or one just before or after (local/period.js joinable). */
 const joinableKey = (key, now) => knownKey(key, now) && joinable(key, now);
 
@@ -123,7 +127,7 @@ export default {
       if (!knownKey(key, now)) return json({ error: 'key' }, origin, { status: 404 });
       const hour = () => stub(env.Hour, key);
       if (echo) return cached(request, ctx, 30, async () => (await hour()).echo());
-      return cached(request, ctx, 5, async () => (await hour()).snapshot());
+      return cached(request, ctx, boardMaxAge(key, now), async () => (await hour()).snapshot());
     }
 
     if (url.pathname === '/api/bench' && env.BENCH === '1' && request.method === 'POST') {
