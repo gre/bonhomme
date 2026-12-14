@@ -71,6 +71,7 @@ import { EdgeRopes, postPose } from './edges.js';
 import { Jalons } from './milestones.js';
 import { Reactifs } from './reactives.js';
 import { Faune } from './fauna.js';
+import { Flocks } from './flocks.js';
 import { buildUfo } from './ufo.js';
 import { buildGrizzly } from './grizzly.js';
 import { Splashes } from './splashes.js';
@@ -4445,6 +4446,7 @@ export class Renderer3D {
     this.reactifs.update(this, chunks, view, zPre, zBot, time, this.lastDt || 16);
     if (!this.faune) this.faune = new Faune(this.kit, this.scene);
     this.faune.update(this, chunks, view, zPre, zBot, time, this.lastDt || 16);
+    (this.flocks ||= new Flocks(this.scene)).update(this, sim, chunks, view, zPre, zBot);
     this.startFence.update(sim.rules, zPre, zBot);
     this.jalons.update(this, view, this.decor, zPre, zBot, wt); // world clock: the same crowd and ribbon on every screen
     this.#updatePines(zTop, zBot, halfW, chunks);

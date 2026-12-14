@@ -812,6 +812,11 @@ class Audio {
       case 'wings':
         for (let i = 0; i < 3; i++) this.#noise(t + i * 0.055, 0.045, { type: 'bandpass', freq: 1100 + i * 180, q: 1.4, gain: 0.05 * v });
         break;
+      case 'flock':
+        // a whole flock taking off: a soft flutter of many wings, staggered, fading
+        for (let i = 0; i < 9; i++)
+          this.#noise(t + i * 0.045 + Math.random() * 0.03, 0.05, { type: 'bandpass', freq: 800 + Math.random() * 700, q: 1.2, gain: (0.05 - i * 0.004) * v });
+        break;
       case 'quack':
         this.#tone(t, 0.08, { type: 'sawtooth', freq: 520, to: 370, gain: 0.045 * v });
         this.#tone(t + 0.11, 0.07, { type: 'sawtooth', freq: 490, to: 350, gain: 0.035 * v });
