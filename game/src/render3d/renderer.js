@@ -63,6 +63,7 @@ import { StartFence } from './start-fence.js';
 import { createLookStack } from './looks.js';
 import { Jobs } from './jobs.js';
 import { CarFleet, FlakeFleet, sendFirst, carMotion } from './fleets.js';
+import { Chevrons } from './chevrons.js';
 import { FallBatch, bakeMarker } from './fall-markers.js';
 import { buildCarrefourSteps, crossBlocks, moundHeight } from './crossroads.js';
 import { crossCars, makeCrossing } from '../sim/crossroads.js';
@@ -4222,6 +4223,16 @@ export class Renderer3D {
     this.#updateWinterShadows(chunks, zPre, zBot);
     this.#updateHazards(chunks, sim, zPre, zBot, wt);
     this.#updateCars(chunks, sim, zPre, zBot);
+    // warning chevrons at the edge of the view, a second before a car, a train or a plough comes in
+    (this.chevrons ||= new Chevrons(this.scene)).update(
+      Boolean(view.me) && !view.me.frozen && !sim.p.dead && sim.tick > 0,
+      this.camera,
+      chunks,
+      sim,
+      this.viewTop,
+      this.camBottom,
+      time,
+    );
     this.#updateBalls(sim, zPre, zBot);
     this.#updateMarkers(view, zTop, zBot);
     this.#updateCarrots(view.carrots || [], zTop, zBot, sim.seed, zPre);
