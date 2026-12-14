@@ -14,7 +14,7 @@
 // the lane's depth (a phone in portrait sees less of the field), or the fence when the view is wider.
 // Rendering only: reads the simulation, never changes it. A small pool of sprites, nothing built per frame.
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { W, spawnerFires, trainAt, laneAt } from '../sim/sim.js';
+import { W, FENCE_X, spawnerFires, trainAt, laneAt } from '../sim/sim.js';
 
 export const LEAD = 1000; // ms of warning
 const CAR_HALF = 43; // half the length of a drawn car (86)
@@ -80,10 +80,10 @@ export class Chevrons {
     return d * this.tanH * camera.aspect;
   }
 
-  /** The visible part of the field on a lane at depth z, for a vehicle going dir: the x it enters at. */
+  /** The visible part of the field (up to its fence) on a lane at depth z, for a vehicle going dir: the x it enters at. */
   #edge(camera, z, dir) {
     const h = this.#half(camera, z);
-    return dir > 0 ? Math.max(0, W / 2 - h) : Math.min(W, W / 2 + h);
+    return dir > 0 ? Math.max(-FENCE_X, W / 2 - h) : Math.min(W + FENCE_X, W / 2 + h); // the fence along the track at most
   }
 
   #show(kind, dir, edge, z, time) {
