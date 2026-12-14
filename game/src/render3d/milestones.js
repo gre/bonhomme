@@ -9,16 +9,21 @@
 
 // the big milestones (retour #42): every 1 000 m, the cheering crowd of the start (the same
 // instanced villagers and snowmen, the same placards with the players' names) on both sides of the track,
-// and a ribbon stretched across it like a stage finish. The first snowman through tears it: both halves
-// fly on and fall on the snow, and it stays torn for the ones after (until the next run). One more in
-// the practice village, under the arch. Visual only: the simulation knows nothing about it (no new rules).
+// and a ribbon stretched across it like a stage finish. The first snowman through takes it away like a
+// rope: it comes off the poles, winds around him for a few seconds, then falls and lies on the snow for
+// the ones after (until the next run). One more in the practice village, under the arch. Visual only:
+// the simulation knows nothing about it (no new rules).
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { W, CHUNK, ROAD_H, playerSize } from '../sim/sim.js';
 import { Crowd } from './biomes.js';
 import { audio } from '../audio/audio.js';
 
 const EVERY = 10000; // 1 000 m (10 world units per metre)
-const N = 25; // ribbon points
+const N = 49; // ribbon points
+const SNAG_MS = 300; // still tied to the poles a moment after it caught him (it stretches), then off
+const HOLD_MS = 3200; // wound around him this long, then it falls
+const LIE_MS = 3500; // after that, still on the snow
+const TURNS = 0.6; // wound this far round him, each way from where it caught him
 const POLE_X = [-15, W + 15];
 const TIE_Y = 12;
 const TAPE_H = 5;
@@ -61,11 +66,16 @@ function poleTex() {
 }
 const fmt = (m) => `${String(m).replace(/\B(?=(\d{3})+(?!\d))/g, ',')} m`;
 
-/** The ribbon: Verlet points (fixed arrays), drawn as a strip that keeps its width whatever its direction. */
+/** The ribbon: a Verlet rope (fixed arrays), drawn as a strip that keeps its width whatever its direction.
+ *  whole: stretched across the track, fluttering. caught: the first snowman through takes it on his belly,
+ *  it stretches between the poles, comes off them and winds around him as he runs on. loose: he lets go,
+ *  it falls. lying: on the snow, still, for the rest of the run. */
 class Ribbon {
   constructor(scene) {
     this.pos = new Float32Array(N * 3);
     this.old = new Float32Array(N * 3);
+    this.tgt = new Float32Array(N * 3);
+    this.pin = new Uint8Array(N);
     this.rest = LEN / (N - 1);
     const g = new THREE.BufferGeometry();
     this.vtx = new Float32Array(N * 2 * 3);
@@ -76,9 +86,9 @@ class Ribbon {
     }
     g.setAttribute('position', new THREE.BufferAttribute(this.vtx, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    this.whole = [];
-    for (let i = 0; i + 1 < N; i++) this.whole.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
-    g.setIndex(this.whole);
+    const idx = [];
+    for (let i = 0; i + 1 < N; i++) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
+    g.setIndex(idx);
     this.mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, side: THREE.DoubleSide });
     this.mesh = new THREE.Mesh(g, this.mat);
     this.mesh.castShadow = true;
@@ -86,8 +96,9 @@ class Ribbon {
     scene.add(this.mesh);
     this.tex = new Map();
     this.key = null;
+    this.state = 'whole';
   }
-  /** Stretched across the track at z (label on the tape); torn already if `torn` ({ x, dir }). */
+  /** Stretched across the track at z (label on the tape); taken already if `torn` ({ x, dir, pts }). */
   reset(key, z, label, torn) {
     this.key = key;
     this.z = z;
@@ -97,66 +108,136 @@ class Ribbon {
     }
     this.mat.map = this.tex.get(label);
     this.mat.needsUpdate = true;
-    this.torn = false;
-    this.still = false;
-    this.mesh.geometry.setIndex(this.whole);
+    this.state = 'whole';
+    this.pin.fill(0);
     for (let i = 0; i < N; i++) {
       const u = i / (N - 1);
       this.pos.set([POLE_X[0] + LEN * u, TIE_Y - 2.4 * 4 * u * (1 - u), z], i * 3);
     }
     this.old.set(this.pos);
-    if (torn) {
-      this.tear(torn.x, torn.dir);
-      for (let k = 0; k < 240; k++) this.step(16); // already lying on the snow
-      this.still = true;
+    if (torn?.pts) {
+      // where it fell (we saw it), lying on the snow
+      this.pos.set(torn.pts);
+      this.old.set(torn.pts);
+      this.state = 'lying';
+    } else if (torn) {
+      // taken by someone far ahead: a snowman of the usual size runs through at full speed, out of sight
+      const ghost = { id: null, x: torn.x, y: z - torn.dir * 8, R: 14 };
+      this.take(ghost, torn.dir);
+      for (let k = 0; k < 600 && this.state !== 'lying'; k++) ((ghost.y += torn.dir * 4), this.update(16, 0, [ghost]));
+      this.state = 'lying';
+      torn.pts = Float32Array.from(this.pos);
+      this.snap = false;
     }
-    this.#draw(0);
+    this.#draw();
   }
-  /** Torn at x by a snowman going `dir` (-1: up the track, +1: down, practice village). */
-  tear(x, dir) {
-    this.torn = true;
-    this.still = false;
-    this.born = performance.now();
-    const k = Math.max(2, Math.min(N - 4, Math.round(((x - POLE_X[0]) / LEN) * (N - 1)) - 1));
-    this.cut = k; // no link between k and k + 1
-    const idx = this.whole.filter((_, j) => Math.floor(j / 6) !== k);
-    this.mesh.geometry.setIndex(idx);
-    // the ends near the cut are flung on (and up), less and less towards the poles
-    for (let i = 0; i < N; i++) {
-      const d = i <= k ? (k - i) / (k + 1) : (i - k - 1) / (N - k - 1);
-      const f = Math.max(0, 1 - d) ** 1.5;
-      const j = i * 3;
-      this.old[j] = this.pos[j] - (i <= k ? -1 : 1) * 1.6 * f;
-      this.old[j + 1] = this.pos[j + 1] - 2.2 * f;
-      this.old[j + 2] = this.pos[j + 2] - dir * 7 * f;
+  /** Caught on the belly of `who` ({ id, x, y, R }) going `dir` (-1: up the track, +1: down). */
+  take(who, dir) {
+    this.state = 'caught';
+    this.holder = who.id;
+    this.dir = dir;
+    this.age = 0;
+    this.snap = false;
+    this.k = Math.max(4, Math.min(N - 5, Math.round(((who.x - POLE_X[0]) / LEN) * (N - 1))));
+    this.pin.fill(0);
+    this.pin[0] = this.pin[N - 1] = 1;
+    this.tgt.set([POLE_X[0], TIE_Y, this.z], 0);
+    this.tgt.set([POLE_X[1], TIE_Y, this.z], (N - 1) * 3);
+  }
+  release() {
+    this.state = 'loose';
+    this.pin.fill(0);
+    this.looseAt = this.age;
+  }
+  update(dt, time, runners) {
+    if (this.state === 'lying') return;
+    if (this.state === 'whole') {
+      // it flutters a little in the wind
+      for (let i = 1; i < N - 1; i++) {
+        const u = i / (N - 1);
+        const s = Math.sin(Math.PI * u);
+        this.pos[i * 3 + 1] = TIE_Y - 2.4 * 4 * u * (1 - u) + Math.sin(time * 0.004 + u * 9) * 0.35 * s;
+        this.pos[i * 3 + 2] = this.z + Math.sin(time * 0.0027 + u * 6) * 1.1 * s;
+      }
+      this.#draw();
+      return;
     }
+    let h = null;
+    if (this.state === 'caught') {
+      h = runners.find((p) => p.id === this.holder) || null;
+      // he lets go after a while, or when he rolls, jumps or melts
+      if (!h || h.air || h.roll || this.age > HOLD_MS) ((h = null), this.release());
+    }
+    const n = Math.min(4, Math.ceil(dt / 12));
+    for (let s = 0; s < n; s++) this.#step(dt / n, h);
+    if (this.state === 'loose' && this.age - this.looseAt > LIE_MS) this.state = 'lying';
+    this.#draw();
   }
-  step(dt) {
+  #step(ms, h) {
     const P = this.pos;
     const O = this.old;
-    const G = 0.0009 * dt * dt;
-    for (let i = 1; i < N - 1; i++) {
+    const T = this.tgt;
+    const pin = this.pin;
+    this.age += ms;
+    const G = 0.0011 * ms * ms;
+    for (let i = 0; i < N; i++) {
       const j = i * 3;
-      const ground = P[j + 1] <= 0.4;
       for (let c = 0; c < 3; c++) {
-        let v = (P[j + c] - O[j + c]) * 0.975;
-        if (ground && c !== 1) v *= 0.7; // the snow holds it
+        const v = (P[j + c] - O[j + c]) * 0.98;
         O[j + c] = P[j + c];
         P[j + c] += v - (c === 1 ? G : 0);
       }
     }
-    for (let it = 0; it < 6; it++) {
+    const snag = this.age < SNAG_MS;
+    if (h) {
+      if (!snag && pin[0]) ((pin[0] = pin[N - 1] = 0), (this.snap = true)); // off the poles
+      // the tape winds around his body from where it caught him, both ways, one point after the other:
+      // on the snowball (centre 0.95 R, as built in renderer.js), up to his shoulders one way, down the other
+      const R = h.R;
+      this.cx = h.x;
+      this.cz = h.y;
+      this.cy = R * 0.95;
+      const nmax = Math.round((TURNS * Math.PI * 2 * R) / this.rest);
+      const nw = Math.min(nmax, Math.floor(this.age / 40));
+      for (const sd of [-1, 1]) {
+        let a = this.dir < 0 ? -Math.PI / 2 : Math.PI / 2; // his front
+        for (let j = 0; j <= nw; j++) {
+          const i = this.k + sd * j;
+          if (i <= 0 || i >= N - 1) break;
+          const f = j / nmax;
+          const y = R * (sd < 0 ? 1.15 + 0.45 * f : 1.15 - 0.45 * f);
+          const e = (y / R - 0.95) / 0.95;
+          const rw = R * (Math.sqrt(Math.max(0, 1 - e * e)) + 0.1);
+          pin[i] = 1;
+          T[i * 3] = h.x + Math.cos(a) * rw;
+          T[i * 3 + 1] = y;
+          T[i * 3 + 2] = h.y + Math.sin(a) * rw;
+          a += (sd * this.dir * this.rest) / rw;
+        }
+      }
+    }
+    // the pins ease to their places (no jerk when the tape catches him)
+    for (let i = 0; i < N; i++) {
+      if (!pin[i]) continue;
+      const j = i * 3;
+      for (let c = 0; c < 3; c++) P[j + c] += (T[j + c] - P[j + c]) * 0.45;
+    }
+    // stretchy while it still holds on the poles
+    const stiff = snag && pin[0] ? 0.3 : 1;
+    for (let it = 0; it < 8; it++) {
       for (let i = 0; i + 1 < N; i++) {
-        if (this.torn && i === this.cut) continue;
         const a = i * 3;
         const b = a + 3;
+        const wa0 = pin[i] ? 0 : 1;
+        const wb0 = pin[i + 1] ? 0 : 1;
+        if (!wa0 && !wb0) continue;
         const dx = P[b] - P[a];
         const dy = P[b + 1] - P[a + 1];
         const dz = P[b + 2] - P[a + 2];
         const d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-4;
-        const diff = (d - this.rest) / d;
-        const wa = i === 0 ? 0 : i + 1 === N - 1 ? 1 : 0.5;
-        const wb = 1 - wa;
+        const diff = ((d - this.rest) / d) * stiff;
+        const wa = wa0 / (wa0 + wb0);
+        const wb = wb0 / (wa0 + wb0);
         P[a] += dx * diff * wa;
         P[a + 1] += dy * diff * wa;
         P[a + 2] += dz * diff * wa;
@@ -164,26 +245,29 @@ class Ribbon {
         P[b + 1] -= dy * diff * wb;
         P[b + 2] -= dz * diff * wb;
       }
-      for (let i = 1; i < N - 1; i++) if (P[i * 3 + 1] < 0.3) P[i * 3 + 1] = 0.3;
+      for (let i = 0; i < N; i++) {
+        if (pin[i]) continue;
+        const j = i * 3;
+        if (h && P[j + 1] < h.R * 2.2) {
+          // not through his body
+          const dx = P[j] - h.x;
+          const dz = P[j + 2] - h.y;
+          const d = Math.sqrt(dx * dx + dz * dz) || 1e-4;
+          if (d < h.R) ((P[j] = h.x + (dx / d) * h.R), (P[j + 2] = h.y + (dz / d) * h.R));
+        }
+        if (P[j + 1] < 0.3) {
+          P[j + 1] = 0.3;
+          // the snow holds it
+          O[j] = P[j] - (P[j] - O[j]) * 0.6;
+          O[j + 2] = P[j + 2] - (P[j + 2] - O[j + 2]) * 0.6;
+          if (O[j + 1] < 0.3) O[j + 1] = 0.3;
+        }
+      }
     }
   }
-  update(dt, time) {
-    if (this.torn) {
-      if (this.still) return;
-      const n = Math.min(3, Math.ceil(dt / 16));
-      for (let s = 0; s < n; s++) this.step(Math.min(dt, 48) / n);
-      if (performance.now() - this.born > 4500) this.still = true;
-      this.#draw(time);
-      return;
-    }
-    // intact: it flutters a little in the wind
-    for (let i = 1; i < N - 1; i++) {
-      const u = i / (N - 1);
-      const s = Math.sin(Math.PI * u);
-      this.pos[i * 3 + 1] = TIE_Y - 2.4 * 4 * u * (1 - u) + Math.sin(time * 0.004 + u * 9) * 0.35 * s;
-      this.pos[i * 3 + 2] = this.z + Math.sin(time * 0.0027 + u * 6) * 1.1 * s;
-    }
-    this.#draw(time);
+  /** Seen between zTop and zBot (the tape, wherever it went)? */
+  seen(zTop, zBot) {
+    return this.key != null && this.zMin < zBot + 30 && this.zMax > zTop - 30;
   }
   #draw() {
     const P = this.pos;
@@ -191,18 +275,41 @@ class Ribbon {
     let px = 0;
     let py = 1;
     let pz = 0;
+    this.zMin = Infinity;
+    this.zMax = -Infinity;
+    const wound = this.state === 'caught';
     for (let i = 0; i < N; i++) {
-      // width: across the tape's direction, upright when it is stretched, flat when it hangs
+      const j = i * 3;
       const a = Math.max(0, i - 1) * 3;
       const b = Math.min(N - 1, i + 1) * 3;
-      const tx = P[b] - P[a];
-      const ty = P[b + 1] - P[a + 1];
-      const tz = P[b + 2] - P[a + 2];
-      let wx = ty; // t × (0, 0, 1)
-      let wy = -tx;
-      let wz = 0;
-      if (wx * wx + wy * wy < 0.3 * (tx * tx + ty * ty + tz * tz)) ((wx = 0), (wy = tz), (wz = -ty)); // t × (1, 0, 0)
-      let l = Math.hypot(wx, wy, wz) || 1;
+      let tx = P[b] - P[a];
+      let ty = P[b + 1] - P[a + 1];
+      let tz = P[b + 2] - P[a + 2];
+      const tl = Math.sqrt(tx * tx + ty * ty + tz * tz) || 1;
+      ((tx /= tl), (ty /= tl), (tz /= tl));
+      // width: upright when stretched across the track; once taken, it twists between upright and flat as
+      // it goes (seen from above, not a thin bar); flat on the snow
+      const ux = -ty * tx; // up, minus its part along the tape
+      const uy = 1 - ty * ty;
+      const uz = -ty * tz;
+      const fx = -tz; // t × up: across, level
+      const fz = tx;
+      const ul = Math.sqrt(ux * ux + uy * uy + uz * uz);
+      const fl = Math.sqrt(fx * fx + fz * fz);
+      let k = Math.max(0, Math.min(1, (P[j + 1] - 1.2) / 5));
+      if (this.state !== 'whole') k *= 0.3 + 0.3 * Math.sin(i * 0.45 + this.age * 0.004);
+      let wx = (ul > 0.2 ? ux / ul : px) * k + (fl > 0.2 ? fx / fl : px) * (1 - k);
+      let wy = (ul > 0.2 ? uy / ul : py) * k + (fl > 0.2 ? 0 : py) * (1 - k);
+      let wz = (ul > 0.2 ? uz / ul : pz) * k + (fl > 0.2 ? fz / fl : pz) * (1 - k);
+      if (wound && this.pin[i] && i > 0 && i < N - 1) {
+        // wound around him: flat on his snowball (t × its normal), seen from above on his shoulders
+        const nx = P[j] - this.cx;
+        const ny = P[j + 1] - this.cy;
+        const nz = P[j + 2] - this.cz;
+        ((wx = ty * nz - tz * ny), (wy = tz * nx - tx * nz), (wz = tx * ny - ty * nx));
+      }
+      let l = Math.sqrt(wx * wx + wy * wy + wz * wz);
+      if (l < 0.2) ((wx = px), (wy = py), (wz = pz), (l = 1));
       if (wx * px + wy * py + wz * pz < 0) l = -l; // no twist
       wx /= l;
       wy /= l;
@@ -210,9 +317,11 @@ class Ribbon {
       px = wx;
       py = wy;
       pz = wz;
-      const h = TAPE_H / 2;
-      const y = Math.max(P[i * 3 + 1], h * Math.abs(wy) + 0.2);
-      V.set([P[i * 3] + wx * h, y + wy * h, P[i * 3 + 2] + wz * h, P[i * 3] - wx * h, y - wy * h, P[i * 3 + 2] - wz * h], i * 6);
+      const hw = TAPE_H / 2;
+      const y = Math.max(P[j + 1], hw * Math.abs(wy) + 0.2);
+      V.set([P[j] + wx * hw, y + wy * hw, P[j + 2] + wz * hw, P[j] - wx * hw, y - wy * hw, P[j + 2] - wz * hw], i * 6);
+      this.zMin = Math.min(this.zMin, P[j + 2]);
+      this.zMax = Math.max(this.zMax, P[j + 2]);
     }
     const g = this.mesh.geometry;
     g.attributes.position.needsUpdate = true;
@@ -293,19 +402,38 @@ export class Jalons {
       this.sim = sim;
       this.torn.clear();
       this.key = null;
+      this.ribbon.key = null;
       this.reach = Infinity;
       this.deep = -Infinity;
     }
     this.tick = sim.tick;
     // the snowmen of this run: us, the live players (not the echoes: another moment of the world)
     const runners = [];
-    if (sim.p && !sim.p.dead && sim.tick > 0) runners.push({ x: sim.p.x, y: sim.p.y, me: Boolean(view.me), w: sim.p.w || 30 });
-    for (const o of view.others || []) if (!o.echo && !o.hidden) runners.push({ x: o.x, y: o.y, w: playerSize(Math.max(o.life || 1, 1)).w });
+    const p0 = sim.p;
+    if (p0 && !p0.dead && sim.tick > 0) {
+      const w = p0.w || 30;
+      runners.push({ id: 'me', x: p0.x, y: p0.y, me: Boolean(view.me), w, R: w * 0.25, air: p0.air > 0, roll: p0.dash > 0 });
+    }
+    for (const o of view.others || []) {
+      if (o.echo || o.hidden) continue;
+      const w = playerSize(Math.max(o.life || 1, 1)).w;
+      runners.push({ id: o.id, x: o.x, y: o.y, w, R: w * 0.25, air: (o.air || 0) > 0, roll: o.roll >= 0 });
+    }
     for (const p of runners) ((this.reach = Math.min(this.reach, p.y)), (this.deep = Math.max(this.deep, p.y)));
 
+    // the tape goes on with the snowman who took it, wherever the milestone is
+    if (this.ribbon.key != null) this.ribbon.update(Math.min(48, r.lastDt || 16), time, runners);
+    // fallen: kept where it lies, for when this milestone comes back in view
+    const tn = this.torn.get(this.ribbon.key);
+    if (tn && !tn.pts && this.ribbon.state === 'lying') tn.pts = Float32Array.from(this.ribbon.pos);
+    if (this.ribbon.snap) {
+      // off the poles: a little pop at both
+      this.ribbon.snap = false;
+      for (const x of POLE_X) r.burst?.(x, this.ribbon.z, 5, { color: [1, 0.85, 0.45], speed: 0.07, size: 2.4, life: 450, up: 0.06, add: true });
+    }
     const s = this.#spot(sim, zTop, zBot);
-    const vis = Boolean(s);
-    this.root.visible = this.signs.visible = this.ribbon.mesh.visible = vis;
+    this.root.visible = this.signs.visible = Boolean(s);
+    this.ribbon.mesh.visible = this.ribbon.seen(zTop, zBot);
     if (!s) {
       if (this.key != null) (this.crowd.place(-1e7), (this.key = null));
       this.crowd.update(time, zTop, zBot, null, r.q?.crowdDensity ?? 1);
@@ -322,7 +450,10 @@ export class Jalons {
       // already passed by someone this run (a live player far ahead): lying on the snow
       const past = s.dir < 0 ? this.reach < s.z : this.deep > s.z;
       if (past && !this.torn.has(s.key)) this.torn.set(s.key, { x: W / 2, dir: s.dir });
-      this.ribbon.reset(s.key, s.z, s.label, this.torn.get(s.key) || null);
+      if (this.ribbon.key !== s.key) {
+        this.ribbon.reset(s.key, s.z, s.label, this.torn.get(s.key) || null);
+        this.ribbon.mesh.visible = this.ribbon.seen(zTop, zBot);
+      }
       this.signKey = null;
     }
     if (decor.plans.size !== this.plansN) {
@@ -343,14 +474,14 @@ export class Jalons {
       }
       this.signs.position.z = s.z - CROWD_MID;
     }
-    // torn by the first one through
+    // taken by the first one through
     let cheer = null;
-    if (!this.ribbon.torn) {
+    if (this.ribbon.state === 'whole') {
       for (const p of runners) {
-        const front = p.y + s.dir * (p.w * 0.25);
+        const front = p.y + s.dir * p.R;
         if (s.dir < 0 ? front > s.z : front < s.z) continue;
         this.torn.set(s.key, { x: p.x, dir: s.dir });
-        this.ribbon.tear(p.x, s.dir);
+        this.ribbon.take(p, s.dir);
         this.tornAt = time;
         r.burst?.(p.x, s.z, 14, { color: [1, 0.25, 0.25], speed: 0.12, size: 2.4, life: 650, up: 0.12 });
         r.burst?.(p.x, s.z, 10, { color: [1, 0.85, 0.3], speed: 0.1, size: 2, life: 600, up: 0.14, add: true });
@@ -358,10 +489,9 @@ export class Jalons {
         break;
       }
     }
-    // everybody cheers, arms up, for a few seconds after the tear (then as the snowmen run past)
+    // everybody cheers, arms up, for a few seconds after it is taken (then as the snowmen run past)
     if (this.tornAt && time - this.tornAt < 3500) cheer = { y: s.z };
     else cheer = runners.find((p) => p.me) || null;
     this.crowd.update(time, zTop, zBot, cheer, r.q?.crowdDensity ?? 1);
-    this.ribbon.update(Math.min(48, r.lastDt || 16), time);
   }
 }
