@@ -10,6 +10,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # a PR that changes the game or the server has a changeset; new rules: a major one (docs/RELEASING.md)
+  changeset:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2 # the PR merged into its base, and that base
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node .github/scripts/check-changeset.js HEAD^1 HEAD
+
   sim-server:
     name: sim + server
     runs-on: ubuntu-latest

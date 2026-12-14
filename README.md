@@ -72,6 +72,10 @@ pnpm bench           # what replaying a run costs the server
 
 `pnpm exec playwright install` fetches the browsers once.
 
+### Releases
+
+master is deployed to staging; production is a release (a version, a changelog, the Worker then the page). Each PR adds a changeset (`pnpm changeset`). See [docs/RELEASING.md](docs/RELEASING.md).
+
 ## Architecture
 
 ```
