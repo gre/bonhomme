@@ -13,7 +13,7 @@
 // All the birds are one instanced mesh (wings and head posed in the vertex shader), all the prints
 // another (they fade in the shader): two draw calls, none when no flock is in view.
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { CHUNK, rngInt } from '../sim/sim.js';
+import { CHUNK, TICK_MS, rngInt } from '../sim/sim.js';
 import { flockOf, FLOCK_R } from '../sim/flocks.js';
 import { shopBox } from '../sim/items.js';
 import { audio } from '../audio/audio.js';
@@ -23,7 +23,7 @@ const MAX_PRINTS = 512;
 const PER_FLOCK = { medium: 18, high: 25, ultra: 25 }; // low: none
 const SCARE_R = FLOCK_R + 90; // a snowman this close to the flock's centre: they all fly away
 const PRINT_LIFE = 40000; // ms a print takes to fade away
-const SIZE = 1.25; // world units per model unit (a sparrow ≈ 7.5 long)
+const SIZE = 1.6; // world units per model unit (a sparrow ≈ 9.5 long: a bit bigger than life, to read at this distance)
 const FOLD = -1.3; // wing angle at rest (along the flank)
 const PECK_MS = 230;
 // part of the model (vertex colour r = part / 8): back, belly, head, beak, left wing, right wing, tail
@@ -112,7 +112,7 @@ function printTexture() {
   const g = cv.getContext('2d');
   g.strokeStyle = '#fff';
   g.lineCap = 'round';
-  g.lineWidth = 7;
+  g.lineWidth = 8;
   const toe = (x, y) => {
     g.beginPath();
     g.moveTo(32, 40);
@@ -140,10 +140,11 @@ export class Flocks {
     this.specs = new Map(); // chunk key -> flock spec or null
     this.live = new Map(); // flock id -> { spec, birds, fled }
     this.flown = new Set(); // flocks gone for this run
-    this.seed = null;
-    this.now = 0; // ms, the clock of the prints' fade (stops with the game)
+    this.sim = null; // the run (a new Sim: the flocks come back, the prints go)
+    this.w = 0;
+    this.now = 0; // ms of world time: the birds and the prints' fade stop with the game (pause, countdown)
     this.nPrint = 0;
-    this.lastPrint = 0;
+    this.printZ = new Float32Array(MAX_PRINTS);
 
     const pal = PALETTE.flat().map((c) => new THREE.Color(c));
     const geo = birdGeometry();
@@ -163,9 +164,9 @@ export class Flocks {
     pgeo.setAttribute('aBorn', this.aBorn);
     const pmat = new THREE.MeshBasicMaterial({
       map: printTexture(),
-      color: 0x7088aa,
+      color: 0x5d7598,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.75,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
@@ -205,10 +206,10 @@ export class Flocks {
     M.compose(P.set(x, 0.3, z), Q, S.set(s, 1, s));
     this.prints.setMatrixAt(i, M);
     this.aBorn.array[i] = this.now;
+    this.printZ[i] = z;
     this.prints.instanceMatrix.needsUpdate = true;
     this.aBorn.needsUpdate = true;
     this.prints.count = Math.min(this.nPrint, MAX_PRINTS);
-    this.prints.visible = true;
   }
 
   #spawn(spec, cap) {
@@ -239,11 +240,11 @@ export class Flocks {
     return { spec, birds, fled: false, t: 0 };
   }
 
-  update(renderer, sim, chunks, view, zTop, zBot, dt) {
+  update(renderer, sim, chunks, view, zTop, zBot) {
     const cap = PER_FLOCK[renderer.quality] || 0;
-    if (sim.seed !== this.seed || (sim.tick <= 2 && (this.flown.size || this.nPrint))) {
-      if (sim.seed !== this.seed) this.specs.clear();
-      this.seed = sim.seed;
+    if (sim !== this.sim) {
+      this.sim = sim;
+      this.w = sim.w;
       this.#reset();
     }
     if (!cap) {
@@ -252,7 +253,8 @@ export class Flocks {
       this.live.clear();
       return;
     }
-    const step = Math.min(50, dt || 16);
+    const step = Math.max(0, Math.min(50, (sim.w - this.w) * TICK_MS));
+    this.w = sim.w;
     this.now += step;
     this.printNow.value = this.now;
 
@@ -261,7 +263,7 @@ export class Flocks {
     for (const c of chunks) {
       const y0 = -c.i * CHUNK;
       if (c.i < 3 || y0 > zBot + 100 || y0 + CHUNK < zTop - 100) continue;
-      const key = `${sim.seed}|${c.i}`;
+      const key = `${sim.seed}|${sim.rules}|${c.i}`;
       if (!this.specs.has(key)) {
         const boxes = sim.shops
           ? sim.shops
@@ -286,6 +288,8 @@ export class Flocks {
     const p = sim.p;
     if (p && !p.dead) actors.push({ x: p.x, y: p.y, local: true });
     for (const o of view.others || []) if (!o.dead) actors.push({ x: o.x, y: o.y, local: false });
+    // a snowball or a fireball flying through the flock scares it too (only if a flock is still on the ground)
+    let balls = null;
 
     let n = 0;
     const A = this.aBird.array;
@@ -297,6 +301,11 @@ export class Flocks {
         for (const a of actors) {
           const d2 = (a.x - sp.x) ** 2 + (a.y - sp.z) ** 2;
           if (d2 < best) ((best = d2), (near = a));
+        }
+        if (!near) {
+          balls ||= sim.balls;
+          const R2 = (FLOCK_R + 15) ** 2;
+          near = balls.find((bl) => (bl.x - sp.x) ** 2 + (bl.y - sp.z) ** 2 < R2) || null;
         }
         if (near) this.#scare(f, near, p);
       }
@@ -325,7 +334,11 @@ export class Flocks {
       this.aBird.needsUpdate = true;
       this.birds.castShadow = Boolean(renderer.q.shadows);
     }
-    if (this.prints.visible && this.now - this.lastPrint > PRINT_LIFE) this.prints.visible = false;
+    // the prints are drawn only while some of them, not yet faded, lie in view
+    let shown = false;
+    const B = this.aBorn.array;
+    for (let i = 0; i < this.prints.count && !shown; i++) shown = this.now - B[i] < PRINT_LIFE && this.printZ[i] > zTop - 20 && this.printZ[i] < zBot + 20;
+    this.prints.visible = shown;
   }
 
   #scare(f, a, p) {
@@ -344,9 +357,9 @@ export class Flocks {
         delay: (d - dmin) * 4 + r() * 280,
         dx: Math.sin(ang),
         dz: Math.cos(ang),
-        v: 0.02,
-        vmax: 0.13 + r() * 0.06,
-        vy: 0.035 + r() * 0.03,
+        v: 0.05,
+        vmax: 0.38 + r() * 0.16, // faster than a snowman (0.25)
+        vy: 0.05 + r() * 0.04,
         ph: r() * 6.28,
         t: 0,
       };
@@ -367,7 +380,7 @@ export class Flocks {
         b.peck = 0;
         return;
       }
-      if (b.mode === 'peck') b.mode = 'idle'; // heads up
+      if (b.mode === 'peck') ((b.mode = 'idle'), (b.pitch = 0)); // heads up
     }
     b.t -= step;
     if (b.mode === 'idle') {
@@ -428,21 +441,20 @@ export class Flocks {
     const cx = Math.cos(b.h);
     const sx = -Math.sin(b.h);
     const w = 0.55 * b.s;
-    const ps = 1.6 * b.s;
+    const ps = 2.8 * b.s;
     if (b.sp === 2) {
       b.side = -b.side;
       this.#print(b.x + cx * w * b.side, b.z + sx * w * b.side, b.h + b.side * 0.15, ps);
     } else {
       for (const sd of [-1, 1]) this.#print(b.x + cx * w * sd, b.z + sx * w * sd, b.h + sd * 0.2, ps);
     }
-    this.lastPrint = this.now;
   }
 
   #fly(b, step) {
     const F = b.fly;
     F.t += step;
-    F.v = Math.min(F.vmax, F.v + step * 0.0004);
-    F.vy = Math.min(0.16, F.vy + step * 0.00004);
+    F.v = Math.min(F.vmax, F.v + step * 0.0012);
+    F.vy = Math.min(0.22, F.vy + step * 0.0001);
     b.x += F.dx * F.v * step;
     b.z += F.dz * F.v * step;
     b.y += F.vy * step;
@@ -450,6 +462,6 @@ export class Flocks {
     b.pitch = -0.45;
     b.peck = -0.15;
     b.wing = 0.15 + Math.sin(F.ph + F.t * 0.055) * 1.0;
-    if (F.t > 4000 || b.y > 320) b.mode = 'gone';
+    if (F.t > 3000 || b.y > 400) b.mode = 'gone';
   }
 }

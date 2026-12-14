@@ -11,15 +11,15 @@
 // Deterministic from (seed, chunk), render-only (rules unchanged): the same flocks for everybody.
 import { W, CHUNK, ROAD_H, rngInt, hashStr, barExt } from './sim.js';
 import { reactifsOf } from './reactives.js';
+import { cannonReaches } from './items.js';
 
 export const FLOCK_R = 34; // the birds peck within this radius of the flock's centre
 const CLEAR = FLOCK_R + 16; // free snow around the centre (the birds walk a little past FLOCK_R)
-export const SPECIES = ['sparrow', 'robin', 'crow'];
 
-/** How often this village has a flock: chance per chunk (50 m), from 0.24 (one every ~300 m once the busy spots are left out)
- *  to 0.54 (one every ~130 m). */
+/** How often this village tries a flock: chance per chunk (50 m), 0.36 to 0.7. Most chunks have no free
+ *  open snow (roads, map pieces, cannons' fire), so it comes to a flock every 200 to 400 m. */
 export function flockDensity(seed) {
-  return 0.24 + 0.3 * rngInt(hashStr(`flocks|${seed}`))();
+  return 0.36 + 0.34 * rngInt(hashStr(`flocks|${seed}`))();
 }
 
 /** The flock of chunk c, or null: { id, x, z, n, species, seed }. `near(k)` gives chunk k (the map
@@ -31,6 +31,7 @@ export function flockOf(seed, c, near = () => null, boxes = []) {
   if ((c.hazards || []).some((h) => h.kind === 'sun' || h.kind === 'dog' || h.kind === 'ufo')) return null;
   const zones = [c.zone, near(c.i - 1)?.zone, near(c.i + 1)?.zone].filter(Boolean);
   const reacts = reactifsOf(seed, c);
+  const guns = [c, near(c.i - 1), near(c.i + 1)].flatMap((k) => k?.spawners || []).filter((sp) => sp.kind !== 'car');
   const y0 = -c.i * CHUNK;
   const free = (x, y) => {
     const d = CLEAR;
@@ -41,14 +42,17 @@ export function flockOf(seed, c, near = () => null, boxes = []) {
       const [ex, ey] = barExt(b);
       if (Math.abs(b.x - x) < ex + d && Math.abs(b.y - y) < ey + d) return false;
     }
-    if (c.spawners.some((sp) => sp.kind !== 'car' && Math.abs(sp.x - x) < d + 20 && Math.abs(sp.y - y) < d + 20)) return false;
+    // nor where the snowballs and fireballs fly (cannons of this chunk and of the ones around)
+    const box = [x - d, y - d, x + d, y + d];
+    // (a turning cannon sprays all around: only its near reach)
+    if (guns.some((sp) => (sp.rot ? Math.hypot(sp.x - x, sp.y - y) < d + 110 : cannonReaches(sp, box, true)))) return false;
     if (c.pickups.some((it) => Math.abs(it.x - x) < d && Math.abs(it.y - y) < d)) return false;
     if ((c.rocks || []).some((o) => Math.abs(o.x - x) < o.r + d && Math.abs(o.y - y) < o.r + d)) return false;
     if (reacts.some((o) => Math.abs(o.x - x) < d && Math.abs(o.z - y) < d)) return false;
     if (boxes.some(([bx0, by0, bx1, by1]) => x > bx0 - d && x < bx1 + d && y > by0 - d && y < by1 + d)) return false;
     return true;
   };
-  for (let t = 0; t < 12; t++) {
+  for (let t = 0; t < 24; t++) {
     const x = CLEAR + r() * (W - 2 * CLEAR);
     const y = y0 + CLEAR + r() * (CHUNK - 2 * CLEAR);
     if (!free(x, y)) continue;
