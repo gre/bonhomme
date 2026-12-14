@@ -7,28 +7,28 @@
  * License, or (at your option) any later version. See LICENSE.
  */
 
-// Room: one shard of a village of the hour (Durable Object named <hourKey>-<n> or <hourKey>-p-<CODE>).
+// Room: one shard of a village of the period (Durable Object named <key>-<n> or <key>-p-<CODE>, the key of a
+// day or an hour).
 // It relays each message as it comes (presence, positions, starts and ends of runs) and keeps nothing but
 // each connection's own state (≤ 2 KB, kept through hibernation): no memory of its own, no timer, so it
 // hibernates between messages. Tickets and ends of runs go to Hour by RPC.
 import { Server } from 'partyserver';
 import { stub } from './stub.js';
 import { W } from '../../game/src/sim/sim.js';
-import { hourStart } from '../../game/src/local/hourly.js';
+import { validKey, joinable } from '../../game/src/local/period.js';
 import {
   ROOM_CAP,
   MAX_MESSAGE,
   MAX_P_PER_S,
   SAMPLE_LEN,
-  END_GRACE_MS,
   CLOSE_FULL,
   CLOSE_REPLACED,
   CLOSE_REFUSED,
   parseRoom,
+  RENAME_EVERY_MS,
 } from '../../game/src/backend/protocol.js';
 import { nameOr, validName } from './names.js';
 
-const HOUR_MS = 3_600_000;
 /** Samples in a position message, at most (16 ticks = 4; a little room for a late one). */
 const MAX_SAMPLES = 8;
 /** A look string (sim/look.js: « o:hat.scarf.nose.arms.buttons.trail », or an old snowman id). */
@@ -36,8 +36,6 @@ const SKINS = /^(o:)?[a-z0-9-]{1,16}(\.[a-z0-9-]{1,16}){0,5}$/;
 
 /** Messages other than positions, a second, at most (more are ignored). */
 const MAX_MSG_PER_S = 12;
-/** A name changes at most this often. */
-const RENAME_EVERY_MS = 10_000;
 
 async function sha256hex(s) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
@@ -81,11 +79,10 @@ export class Room extends Server {
       send(conn, ['x', why, msg]);
       conn.close(code, why);
     };
-    if (!info) return refuse(CLOSE_REFUSED, 'bad', 'room');
+    if (!info || !validKey(info.key)) return refuse(CLOSE_REFUSED, 'bad', 'room'); // 20261232: not a day
     if (!/^[0-9a-f]{32}$/.test(pid)) return refuse(CLOSE_REFUSED, 'bad', 'pid');
     const now = Date.now();
-    const start = hourStart(info.key);
-    if (now < start - 60_000 || now > start + HOUR_MS + END_GRACE_MS) return refuse(CLOSE_REFUSED, 'stale', 'hour');
+    if (!joinable(info.key, now)) return refuse(CLOSE_REFUSED, 'stale', 'hour'); // the same window as /api/join
     const h = await sha256hex(pid);
     if ((this.env.BANNED || '').split(',').includes(h)) return refuse(CLOSE_REFUSED, 'banned', '');
     const hour = await this.hour();

@@ -20,14 +20,12 @@ import { writeText } from '../local/storage.js';
 import { SCARVES, myScarf, setScarf } from '../local/scarf.js';
 
 export const ECHO_KEY = 'bonhomme:echo-shown';
-const SUB_SCREENS = ['help', 'legend', 'credits', 'privacy'];
-/** Where the privacy page was opened from: back goes there. */
-let privacyFrom = 'help';
+const SUB_SCREENS = ['help', 'legend', 'credits', 'privacy', 'scores'];
 
 function back() {
   if (app.mode === 'paused') return resume();
   if (app.mode === 'dead' && app.screen === 'dead') return toMenu();
-  if (app.screen === 'privacy') return show(privacyFrom);
+  if (app.screen === 'privacy') return show('help');
   if (app.screen === 'legend' || app.screen === 'credits') return show('help');
   if (SUB_SCREENS.includes(app.screen)) return show('home');
 }
@@ -60,23 +58,17 @@ export function bindControls() {
     $('btn-me').style.setProperty('--scarf', SCARVES.find((s) => s.id === myScarf()).color);
   };
   showScarf();
-  // the mini snowman left of the title: its drawer (one drawer open at a time)
-  const drawer = (id, btn, other, otherBtn) => () => {
-    const d = $(id);
-    d.hidden = !d.hidden;
-    $(btn).setAttribute('aria-expanded', String(!d.hidden));
-    if (!d.hidden) (($(other).hidden = true), $(otherBtn).setAttribute('aria-expanded', 'false'));
-  };
-  click('btn-me', drawer('me-drawer', 'btn-me', 'home-drawer', 'btn-scores'));
-  click('btn-privacy', () => ((privacyFrom = 'help'), show('privacy')));
-  click('btn-privacy-scores', () => ((privacyFrom = 'home'), show('privacy')));
-  click('btn-legend', () => show('legend'));
-  click('btn-scores', () => {
+  // the home panel (me, how I play, the scores): the Customize button or the mini snowman left of the title
+  const panel = () => {
     const d = $('home-drawer');
     d.hidden = !d.hidden;
-    $('btn-scores').setAttribute('aria-expanded', String(!d.hidden));
-    if (!d.hidden) (($('me-drawer').hidden = true), $('btn-me').setAttribute('aria-expanded', 'false'));
-  });
+    for (const id of ['btn-scores', 'btn-me']) $(id).setAttribute('aria-expanded', String(!d.hidden));
+  };
+  click('btn-me', panel);
+  click('btn-scores', panel);
+  click('btn-privacy', () => show('privacy'));
+  click('btn-scores-all', () => show('scores'));
+  click('btn-legend', () => show('legend'));
   click('btn-pause', () => pause());
   click('btn-resume', () => resume());
   click('btn-quit', () => toMenu());

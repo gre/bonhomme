@@ -9,11 +9,12 @@
 
 // A run on the village of the hour: start, one world tick at a time, pause (the world goes on: the
 // snowman is frozen and safe, then a 3-2-1 countdown), the end (melted, or 20 minutes), the result
-// kept by the backend (local hourly score, echo of the best run).
+// kept by the backend (scores of the day or the hour, echo of the best run).
 import { Sim, MAX_TICKS, PAUSE, DASH, JUMP, dashMin } from '../sim/sim.js';
 import { audio } from '../audio/audio.js';
 import { app, ctx, inRunMode } from './state.js';
 import { $, banner } from './dom.js';
+import { periodWords } from '../local/period.js';
 import { setPlaying, showHint, updateHint, renderLoot } from './hud.js';
 import { feelEvent } from './run-events.js';
 import { menuSim } from './menu-bg.js';
@@ -21,12 +22,12 @@ import { show, renderDead, renderHome } from './screens.js';
 
 const RESUME_TICKS = 180; // 3 s countdown after a pause
 
-/** « Play »: a run on the village of the hour, as soon as the 3D view is warmed up (at most 8 s). */
+/** « Play »: a run on the village of the period, as soon as the 3D view is warmed up (at most 8 s). */
 export function startRun() {
   audio.unlock();
   if (inRunMode()) return;
   if (ctx.renderer.ready === false) return whenReady(startRun);
-  app.village = ctx.backend.village(); // the hour may have changed while on the end screen
+  app.village = ctx.backend.village(); // the period may have changed while on the end screen
   beginRun(ctx.backend.startRun(app.village));
 }
 
@@ -104,7 +105,7 @@ export function stepRun() {
   }
   if (app.bestAtStart >= 10 && score > app.bestAtStart && !app.recordShown) {
     app.recordShown = true;
-    banner('Best of the hour!', 'gold');
+    banner(`Best ${periodWords(app.run.village?.period).of}!`, 'gold');
     audio.play('record');
   }
 }

@@ -2720,9 +2720,9 @@ export class Renderer3D {
     return { root, face, blob, key: null, w: BW };
   }
 
-  /** Draw today's top 5 on the chalkboard (only when it changes). */
-  #setScoreboard(rows, title = ['Local hourly', 'score']) {
-    const key = JSON.stringify([title, rows.map((r) => [r.name, r.score, r.me ? 1 : 0, r.color])]);
+  /** Draw the period's top 5 on the chalkboard (only when it changes); `when`: « today », « this hour ». */
+  #setScoreboard(rows, title = ['Local hourly', 'score'], when = 'this hour') {
+    const key = JSON.stringify([title, when, rows.map((r) => [r.name, r.score, r.me ? 1 : 0, r.color])]);
     if (this.scoreboard.key === key) return;
     this.scoreboard.key = key;
     const Wc = 512;
@@ -2762,7 +2762,7 @@ export class Renderer3D {
       ctx.fillStyle = '#f4f1e4';
       ctx.font = `700 38px ${FONT}`;
       ctx.fillText('No run yet', Wc / 2, 300);
-      ctx.fillText('this hour.', Wc / 2, 348);
+      ctx.fillText(`${when}.`, Wc / 2, 348);
       ctx.fillStyle = '#ffb36b';
       ctx.font = `800 46px ${FONT}`;
       ctx.fillText('Your turn!', Wc / 2, 430);
@@ -2839,7 +2839,7 @@ export class Renderer3D {
     const k = solid ? 0.62 : portrait ? 0.6 : 1;
     sb.root.scale.set(k, k, k);
     sb.blob.visible = this.blobs;
-    this.#setScoreboard(board.rows, board.title);
+    this.#setScoreboard(board.rows, board.title, board.when);
     this.boardSpot = { x0: x - 130 * k, x1: x + 130 * k, z0: z - 190 * k, z1: z + 60 };
   }
 

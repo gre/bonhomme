@@ -10,7 +10,7 @@
     <meta name="theme-color" content="#2f6fdf" />
     <meta
       name="description"
-      content="Bonhomme: guide a snowman as far as you can through a new snowy village every hour. Christmas Experiments 2026 edition by @greweb."
+      content="Bonhomme: guide a snowman as far as you can through a new snowy village every day, or every hour. Christmas Experiments 2026 edition by @greweb."
     />
     <title>Bonhomme</title>
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
@@ -72,68 +72,77 @@
     <section id="screen-home" class="screen home-d">
       <p class="home-credit"><a href="https://github.com/gre/bonhomme" target="_blank" rel="noopener">Bonhomme by @greweb</a> • XMASXP 2026 Edition</p>
       <div class="home-bar">
-        <div id="me-drawer" class="home-drawer me-drawer" hidden>
-          <div class="dr-head"><span>Your snowman</span></div>
-          <form id="home-name-form" class="name-form me-name" hidden>
-            <label for="home-name-input">Name</label>
-            <input
-              id="home-name-input"
-              class="name-input"
-              maxlength="12"
-              autocomplete="nickname"
-              spellcheck="false"
-              placeholder="YOUR NAME"
-              aria-label="Your name (1 to 12 letters, digits, spaces)"
-            />
-            <button class="btn small primary" type="submit">Save</button>
-            <small class="name-help">Shown to everyone in Public scores: not your real name.</small>
-          </form>
-          <div id="home-scarf" class="hs-scarf" role="radiogroup" aria-label="Scarf"><span>Scarf</span></div>
-        </div>
+        <!-- the panel of the home screen (the Customize button, or the snowman by the title): me, how I play, the scores -->
         <div id="home-drawer" class="home-drawer" hidden>
-          <div class="dr-head">
-            <span id="home-scores-title">This hour, on this device</span>
-            <div id="score-mode" class="seg" role="radiogroup" aria-label="Scores" hidden>
-              <button id="mode-local" class="seg-btn" role="radio" aria-checked="true">Local</button>
-              <button id="mode-public" class="seg-btn" role="radio" aria-checked="false">Public</button>
+          <section class="dr-sec">
+            <div class="dr-head dr-title"><span>You</span></div>
+            <div id="home-name-row" class="dr-row" hidden>
+              <label for="home-name-input">Nickname</label>
+              <input
+                id="home-name-input"
+                class="name-input"
+                maxlength="12"
+                autocomplete="off"
+                data-1p-ignore
+                data-lpignore="true"
+                data-form-type="other"
+                spellcheck="false"
+                placeholder="NICKNAME"
+                aria-label="Your nickname (1 to 12 letters, digits, spaces)"
+                aria-describedby="home-name-help"
+              />
+              <button id="home-name-clear" class="name-clear" type="button" aria-label="No nickname" title="No nickname" hidden>×</button>
+              <span id="home-name-help" class="name-tip" role="tooltip">Shown to everyone online: not your real name</span>
             </div>
-          </div>
-          <p id="home-online" class="hs-status" hidden></p>
-          <div id="home-room" class="hs-room" hidden>
-            <div id="room-public" class="room-row">
-              <button id="btn-room-new" class="link-btn">Play with friends</button>
-              <form id="room-join" class="room-join">
-                <input
-                  id="room-code"
-                  class="code-input"
-                  maxlength="5"
-                  autocomplete="off"
-                  spellcheck="false"
-                  placeholder="CODE"
-                  aria-label="Code of a private room"
-                />
-                <button class="btn small" type="submit">Join</button>
+
+            <div id="home-scarf" class="dr-row hs-scarf" role="radiogroup" aria-label="Scarf"><span>Scarf</span></div>
+          </section>
+          <section id="home-play" class="dr-sec" hidden>
+            <div class="dr-head dr-title">
+              <span>Play</span>
+              <!-- one button per way to play (app/online-ui.js PLAY_MODES) -->
+              <div id="play-mode" class="seg" role="radiogroup" aria-label="Play"></div>
+            </div>
+            <div id="home-room" class="hs-room" hidden>
+              <div class="room-row">
+                <span>Your room <b id="room-code-shown">—</b></span>
+                <button id="btn-room-copy" class="link-btn">Copy the link</button>
+              </div>
+              <form id="room-join" class="room-row room-join">
+                <span>A friend’s room</span>
+                <span class="room-join-in">
+                  <input
+                    id="room-code"
+                    class="code-input"
+                    maxlength="5"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="CODE"
+                    aria-label="Code of a friend’s room"
+                  />
+                  <button class="btn small" type="submit">Join</button>
+                </span>
               </form>
             </div>
-            <div id="room-private" class="room-row" hidden>
-              <span>Private room <b id="room-code-shown">—</b></span>
-              <button id="btn-room-copy" class="link-btn">Copy link</button>
-              <button id="btn-room-leave" class="link-btn">Leave</button>
-            </div>
-          </div>
-          <ol id="home-scores" class="hs-list"></ol>
-          <p id="home-alltime" class="hs-all"></p>
-          <p class="hs-privacy"><button id="btn-privacy-scores" class="linkish">Privacy</button></p>
+          </section>
+          <section class="dr-sec">
+            <div class="dr-head dr-title"><span>Scores</span><small id="home-scores-title">Today · this device</small></div>
+            <p id="home-online" class="hs-status" hidden></p>
+            <ol id="home-scores" class="hs-list"></ol>
+            <button id="btn-scores-all" class="link-btn hs-more" hidden>See all <span aria-hidden="true">›</span></button>
+            <p id="home-alltime" class="hs-all"></p>
+          </section>
         </div>
         <div class="bar-row">
           <div class="bar-title">
             <span class="bar-name">
+              <h1>Bonhomme</h1>
               <button
                 id="btn-me"
                 class="me-btn"
                 aria-expanded="false"
-                aria-controls="me-drawer"
-                aria-label="Your snowman: change its scarf"
+                aria-controls="home-drawer"
+                aria-label="Your snowman: name, scarf, how you play"
                 title="Your snowman"
               >
                 <svg viewBox="0 0 40 46" aria-hidden="true">
@@ -145,20 +154,21 @@
                   <rect x="10" y="21" width="20" height="5" rx="2.5" fill="var(--scarf)" />
                   <rect x="23" y="24" width="4.5" height="10" rx="2" fill="var(--scarf)" />
                 </svg>
-                <span class="me-edit" aria-hidden="true">✎</span>
               </button>
-              <h1>Bonhomme</h1>
             </span>
             <span class="bar-by">by <a href="https://greweb.me" target="_blank" rel="noopener">@greweb</a></span>
           </div>
           <span class="bar-sep" aria-hidden="true"></span>
+          <!-- two rows: the periods and the village's name; the scores and the countdown -->
           <div class="bar-village">
+            <!-- one button per period (local/period.js), made by app/online-ui.js -->
+            <div id="period" class="seg seg-period" role="radiogroup" aria-label="A new village every"></div>
             <b class="js-village">…</b>
+            <button id="btn-scores" class="scores-btn" aria-expanded="false" aria-controls="home-drawer">
+              <span data-icon="pencil" data-size="14"></span><span>Customize</span><span class="chev" aria-hidden="true">▴</span>
+            </button>
             <span>new village in <b class="js-countdown num">–</b></span>
           </div>
-          <button id="btn-scores" class="scores-btn" aria-expanded="false" aria-controls="home-drawer">
-            <span data-icon="trophy" data-size="18"></span><span>Scores</span><span class="chev" aria-hidden="true">▴</span>
-          </button>
           <button id="btn-play" class="play-btn"><span data-icon="play" data-size="22"></span><span>Play</span></button>
         </div>
       </div>
@@ -171,6 +181,10 @@
           <button class="icon-btn" data-back aria-label="Back"><span data-icon="back"></span></button>
           <h2>How to play</h2>
         </div>
+        <p class="howto-more howto-intro">
+          Every day (Daily) or every hour (Hourly), a new village, the same for everybody: each has its own scores. Your runs are kept on this device, and the
+          echo of your best one runs beside you.
+        </p>
         <div class="rules">
           <div class="rule">
             <span class="rule-ico grow" data-icon="grow" data-size="22"></span>
@@ -201,7 +215,43 @@
           </div>
           <div class="kg"><kbd class="kc">Esc</kbd><span>Pause</span></div>
         </div>
-        <p class="ctl ctl-keys ctl-pad">Gamepad: left stick to move · A jump · B roll · LB, Y, RB items · Start pause</p>
+        <!-- the gamepad (keys and gamepad share the same screens: hidden on touch devices) -->
+        <p class="ctl ctl-keys ctl-pad-fig" role="img" aria-label="Gamepad: left stick to move, A jump, B or X roll, LB, Y, RB items, Start pause">
+          <svg viewBox="0 0 540 200" aria-hidden="true">
+            <path
+              d="M152 62 Q152 42 178 42 L342 42 Q368 42 368 62 L392 150 Q400 186 368 189 Q345 191 330 162 L318 142 L202 142 L190 162 Q175 191 152 189 Q120 186 128 150 Z"
+              fill="#fff"
+            />
+            <rect x="166" y="26" width="58" height="14" rx="7" fill="#dfe6f0" />
+            <text class="pad-k" x="195" y="33">LB</text>
+            <rect x="296" y="26" width="58" height="14" rx="7" fill="#dfe6f0" />
+            <text class="pad-k" x="325" y="33">RB</text>
+            <circle cx="198" cy="84" r="20" fill="#c9d3e3" />
+            <circle cx="198" cy="84" r="12" fill="#8796ad" />
+            <path d="M226 110 h10 v10 h10 v10 h-10 v10 h-10 v-10 h-10 v-10 h10 Z" fill="#8796ad" />
+            <rect x="240" y="70" width="16" height="7" rx="3.5" fill="#8796ad" />
+            <rect x="264" y="70" width="16" height="7" rx="3.5" fill="#8796ad" />
+            <circle cx="322" cy="64" r="10" fill="#f5b400" />
+            <text class="pad-k" x="322" y="64">Y</text>
+            <circle cx="300" cy="86" r="10" fill="#3b7be0" />
+            <text class="pad-k" x="300" y="86">X</text>
+            <circle cx="344" cy="86" r="10" fill="#e0414f" />
+            <text class="pad-k" x="344" y="86">B</text>
+            <circle cx="322" cy="108" r="10" fill="#2fa35a" />
+            <text class="pad-k" x="322" y="108">A</text>
+            <path class="pad-line" d="M176 84 H112" />
+            <text x="106" y="88" text-anchor="end">Move</text>
+            <path class="pad-line" d="M272 68 V12" />
+            <text x="278" y="16">Pause (Start)</text>
+            <path class="pad-line" d="M332 58 L372 40 H412" />
+            <path class="pad-line" d="M354 33 H412" />
+            <text x="418" y="40">Items: LB · Y · RB</text>
+            <path class="pad-line" d="M354 86 H412" />
+            <text x="418" y="90">Roll: B or X</text>
+            <path class="pad-line" d="M332 112 L372 132 H412" />
+            <text x="418" y="136">Jump: A</text>
+          </svg>
+        </p>
         <div class="ctl ctl-touch">
           <p class="touch-steer"><span data-icon="slide" data-size="22"></span><b>Swipe or drag to steer</b></p>
           <div class="touch-btns">
@@ -210,9 +260,6 @@
             <p>Bottom right. Rolling costs snow and recharges in 30 s.</p>
           </div>
         </div>
-        <p class="howto-more">
-          Every hour, a new village, the same for everybody. Your runs are kept on this device, and the echo of your best one runs beside you.
-        </p>
         <div class="howto-foot">
           <button id="btn-legend" class="ghost-pill">Everything you can meet in the village <span aria-hidden="true">›</span></button>
           <span class="howto-links"
@@ -248,6 +295,18 @@
     </section>
 
     <!-- credits -->
+    <!-- all the scores of the period (the panel shows the top 5) -->
+    <section id="screen-scores" class="screen" hidden>
+      <div class="card dark">
+        <div class="card-head">
+          <button class="btn ghost back-btn" data-back aria-label="Back"><span data-icon="back"></span></button>
+          <h2>Scores</h2>
+          <small id="all-scores-sub" class="card-sub"></small>
+        </div>
+        <ol id="all-scores" class="hs-list all-scores"></ol>
+      </div>
+    </section>
+
     <section id="screen-credits" class="screen" hidden>
       <div class="card dark">
         <div class="card-head">
@@ -280,8 +339,8 @@
         <div class="credits">
           <p>No cookies, no ads, no analytics.</p>
           <p>
-            In <b>Public</b> scores, your name and scores are shown to everyone for the hour (don't use your real name), then deleted 48 hours later. In
-            <b>Local</b> scores, everything stays on this device.
+            Playing <b>Online</b> or in a <b>Private</b> room, your nickname and scores are shown to everyone for the day or the hour (don't use your real
+            name), then deleted 48 hours later. <b>Offline</b>, everything stays on this device.
           </p>
           <p>Questions or erasure: greweb at protonmail.com</p>
         </div>
@@ -298,7 +357,7 @@
       </div>
     </section>
 
-    <!-- end of a run: the result, then the local hourly score -->
+    <!-- end of a run: the result, then the scores of the day or the hour -->
     <section id="screen-dead" class="screen" hidden>
       <div class="card narrow dead dark">
         <div class="dead-head">
@@ -308,24 +367,27 @@
         <div id="dead-badges" class="badges"></div>
         <p id="dead-verdict" class="verdict" hidden></p>
         <form id="dead-name-form" class="name-form ask" hidden>
-          <label for="dead-name-input">You are in the ranking of the hour! Your name on the board:</label>
+          <label id="dead-name-label" for="dead-name-input">You are in the ranking of the day! Your nickname on the board:</label>
           <div class="name-row">
             <input
               id="dead-name-input"
               class="name-input"
               maxlength="12"
-              autocomplete="nickname"
+              autocomplete="off"
+              data-1p-ignore
+              data-lpignore="true"
+              data-form-type="other"
               spellcheck="false"
-              placeholder="YOUR NAME"
-              aria-label="Your name (1 to 12 letters, digits, spaces)"
+              placeholder="NICKNAME"
+              aria-label="Your nickname (1 to 12 letters, digits, spaces)"
             />
             <button class="btn small primary" type="submit">Save</button>
             <button class="btn small" type="button" data-cancel>Later</button>
           </div>
-          <small class="name-help">1 to 12 letters, digits or spaces. Shown to everyone this hour: not your real name.</small>
+          <small id="dead-name-help" class="name-help">1 to 12 letters, digits or spaces. Shown to everyone: not your real name.</small>
         </form>
         <div id="dead-board" class="day-board">
-          <div class="db-head"><span id="dead-board-title">Local hourly score</span><b id="dead-rank"></b></div>
+          <div class="db-head"><span id="dead-board-title">Local daily score</span><b id="dead-rank"></b></div>
           <ol id="dead-list" class="db-list"></ol>
         </div>
         <div id="dead-info" class="dead-info"></div>

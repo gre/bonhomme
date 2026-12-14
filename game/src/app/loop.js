@@ -59,8 +59,11 @@ function trainBell(now) {
 const SWAP_MS = 450; // the snowy veil over the menu while the next village is built
 let swapping = false;
 
-/** Every second: the countdown on the home screen, and a new village when the hour turns (in the menu;
- *  a run goes on in the village it started in). A veil hides the rebuild. */
+/** The village may have changed now (the Daily / Hourly switch): checked at the next frame. */
+export const villageChanged = () => void (clockAt = 0);
+
+/** Every second: the countdown on the home screen, and a new village when the period turns or the player
+ *  picks the other one (in the menu; a run goes on in the village it started in). A veil hides the rebuild. */
 function tickClock(now) {
   if (now - clockAt < 1000 || swapping) return;
   clockAt = now;
@@ -72,7 +75,7 @@ function tickClock(now) {
   document.body.classList.add('village-swap');
   setTimeout(() => {
     if (app.mode === 'menu') {
-      app.village = v;
+      app.village = ctx.backend.village(); // read again: the period may have been switched meanwhile
       menuSim(true);
       if (app.screen === 'home') renderHome();
     }

@@ -7,12 +7,13 @@
  * License, or (at your option) any later version. See LICENSE.
  */
 
-// The local backend: this device's clock, the village of the hour, scores and echo in localStorage.
-// It implements the backend interface the app talks to (backend/index.js); an online backend (shared
-// ranking, live players, server-verified runs) would implement the same one.
+// The local backend: this device's clock, the village of the period (the day or the hour, the player's
+// choice), scores and echo in localStorage. It implements the backend interface the app talks to
+// (backend/index.js); the online backend (shared ranking, live players, server-verified runs) wraps it.
 import { RULES, TICK_MS, TRACK_EVERY } from '../sim/sim.js';
 import { fanSlot } from '../sim/fans.js';
-import { villageAt } from '../local/hourly.js';
+import { villageAt, isPeriod, DEFAULT_PERIOD } from '../local/period.js';
+import { readText, writeText } from '../local/storage.js';
 import { hourRuns, hourBest, allTimeBest, recordRun, loadEcho, saveEcho, scoresRev } from '../local/scores.js';
 import { mySkin } from '../local/scarf.js';
 import { RUNS_KEPT } from './protocol.js';
@@ -22,16 +23,30 @@ const START_LEAD_TICKS = 6;
 /** What the crowd at the start cheers: no player names in this version, generic cheers instead
  *  (they fill the « GO … ! », « … CHAMPION », « FAN CLUB … » placards). */
 const CHEERS = ['BONHOMME', 'SNOWMAN', 'SNOWBALL', 'MR CARROT', 'BIG BALL', 'FROSTY FEET'];
+/** The period chosen by the player (local/period.js PERIODS; DEFAULT_PERIOD when none). */
+const PERIOD_KEY = 'bonhomme:v1:period';
 
-export function createLocalBackend() {
+/** @param {{ period?: string|null }} [opt] period: from the page's link (?period=hourly, a friend's private
+ *  room), over the one kept for this page only: the player's own choice stays the default */
+export function createLocalBackend({ period: asked = null } = {}) {
   const now = () => Date.now();
+  let period = isPeriod(asked) ? asked : readText(PERIOD_KEY, DEFAULT_PERIOD);
+  if (!isPeriod(period)) period = DEFAULT_PERIOD;
   return {
     kind: 'local',
     now,
     /** World tick (fractional) of a world whose tick 0 is `epoch`. */
     worldTick: (epoch) => (now() - epoch) / TICK_MS,
-    /** The village of the hour (at `ms`): { key, seed, name, start, end, epoch }. */
-    village: (ms = now()) => villageAt(ms),
+    /** The period of the villages (a name of PERIODS). */
+    period: () => period,
+    /** Another period (the menu's switch): kept on this device. */
+    setPeriod(p) {
+      if (!isPeriod(p)) return period;
+      writeText(PERIOD_KEY, (period = p));
+      return period;
+    },
+    /** The village of the period (at `ms`): { key, period, seed, name, start, end, epoch }. */
+    village: (ms = now(), p = period) => villageAt(ms, p),
     /** A run on the village `v`, starting now. */
     startRun(v) {
       return { mode: 'daily', key: v.key, seed: v.seed, epoch: v.epoch, startTick: Math.floor((now() - v.epoch) / TICK_MS) + START_LEAD_TICKS, rules: RULES };
@@ -50,8 +65,7 @@ export function createLocalBackend() {
     allTimeBest,
     /** The echo of my best run of the hour, or null. */
     echo: (key) => loadEcho(key),
-    /** Carrots where I melted during this hour. */
-    // my RUNS_KEPT best runs of the hour, as the server keeps for each player
+    /** Carrots where I melted during this period: my RUNS_KEPT best runs, as the server keeps for each player. */
     carrots: (key) =>
       hourRuns(key)
         .map((r, i) => ({ x: r.x, y: r.y, score: r.score, skin: r.skin, u: `me:${r.at || i}` }))

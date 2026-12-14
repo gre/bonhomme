@@ -7,8 +7,8 @@
  * License, or (at your option) any later version. See LICENSE.
  */
 
-// Boot: the renderer (WebGL 2, else a message), the backend (local), the inputs, then the home screen
-// over the village of the hour and the frame loop.
+// Boot: the renderer (WebGL 2, else a message), the backend (local or online), the inputs, then the home
+// screen over the village of the day (or of the hour, the player's choice) and the frame loop.
 import { Input } from '../input/input.js';
 import { Pockets } from '../input/pockets.js';
 import { mountIcons } from '../ui/icons.js';
@@ -25,7 +25,7 @@ import { show, renderHome, renderDead } from './screens.js';
 import { bindOnlineUI } from './online-ui.js';
 import { menuSim } from './menu-bg.js';
 import { bindControls, ECHO_KEY } from './controls.js';
-import { startLoop } from './loop.js';
+import { startLoop, villageChanged } from './loop.js';
 
 const LIGHT_LOOK = 'reve'; // the game's fixed light look (render3d/light.js)
 
@@ -64,7 +64,7 @@ function boot() {
   app.showEcho = readText(ECHO_KEY, '1') !== '0';
   app.village = ctx.backend.village();
   bindControls();
-  bindOnlineUI({ renderHome, renderDead });
+  bindOnlineUI({ renderHome, renderDead, onPeriod: villageChanged });
   setPlaying(false);
   menuSim(true);
   show('home');

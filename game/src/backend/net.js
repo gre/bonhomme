@@ -48,6 +48,7 @@ export function createSocket({ url, onMessage, onOpen, onClose }) {
   let failures = 0;
   let timer = 0;
   let opened = false;
+  let attempt = 0; // a restart while url() is awaited: that older answer is dropped
 
   const retry = (ms = Math.min(BACKOFF_MAX, BACKOFF_MIN * 2 ** Math.max(0, failures - 1))) => {
     clearTimeout(timer);
@@ -56,8 +57,9 @@ export function createSocket({ url, onMessage, onOpen, onClose }) {
 
   async function open() {
     if (stopped || ws) return;
+    const a = ++attempt;
     const u = await url().catch(() => null);
-    if (stopped || ws) return;
+    if (stopped || ws || a !== attempt) return;
     if (!u) {
       failures++;
       onClose?.(0, failures);

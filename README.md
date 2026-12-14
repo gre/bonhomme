@@ -4,7 +4,7 @@ A snowman runner: walk your snowman as far as you can through a snowy village be
 
 **[Play](https://gre.github.io/bonhomme/game/)**
 
-> XMASXP 2026 Edition : A new village every hour (UTC): the same village for everybody during that hour. Scores are local: your best runs of the hour are kept in this browser only (no names, no server), and the echo of your best run of the hour runs beside you.
+> XMASXP 2026 Edition : A new village every day, or every hour (Daily / Hourly, UTC): the same village for everybody, each with its own scores. Play Offline (your runs stay in this browser), Online (the ranking with everyone, the other players of your village) or in a Private room with friends. The echo of your best run runs beside you.
 >
 > **One world, in sync, with no server**: the village runs on the clock. Every car, train and fireball is at the same place at the same moment on every screen.
 
@@ -50,7 +50,7 @@ Then open `/game/` on the address it prints. Opening `game/index.html` from `fil
 
 ### Online, locally
 
-The online part (rooms, the ranking of the hour, runs verified by the server) is a Cloudflare Worker in `server/`. It runs on your machine with `wrangler dev`, with no Cloudflare account:
+The online part (rooms, the ranking of the day or the hour, runs verified by the server) is a Cloudflare Worker in `server/`. It runs on your machine with `wrangler dev`, with no Cloudflare account:
 
 ```sh
 pnpm install
@@ -58,7 +58,7 @@ pnpm dev:server   # the Worker on http://localhost:8787
 pnpm dev:game     # the game on http://localhost:4173
 ```
 
-Then open `http://localhost:4173/game/index.html?online=localhost:8787`. Two browsers (or a private window) are two players. `&room=CODE` joins a private room, and `?offline` plays without the server. Without the `online` parameter, the game uses the host set in `game/src/backend/index.js` (none yet: local only). If the server can't be reached, the game plays locally.
+Then open `http://localhost:4173/game/index.html?online=localhost:8787`. Two browsers (or a private window) are two players. `&room=CODE` joins a private room, `&period=hourly` (or `daily`) opens that period, and `?offline` plays without the server. Without the `online` parameter, the game uses the host set in `game/src/backend/index.js`. If the server can't be reached, the game plays locally.
 
 ### Tests
 
@@ -82,13 +82,13 @@ game/
     render3d/   three.js rendering
     app/        boot, loop, screens, run
     backend/    local.js (this device), online.js (the server's), net.js, protocol.js (shared with server/)
-    local/      hourly seed, scores and echo in localStorage
+    local/      periods (daily, hourly) and their seeds, scores and echo in localStorage
     audio/      music, sound effects, wind
     input/      keyboard, touch, gamepad, pockets
     ui/         icons and objects
   styles/  assets/  vendor/three/
-server/          the Worker (partyserver): Room (a relay, one per room), Hour (SQLite: tickets, replay,
-                 ranking, carrots, echo); it replays runs with game/src/sim, imported as it is
+server/          the Worker (partyserver): Room (a relay, one per room), Hour (one per day or hour, SQLite:
+                 tickets, replay, ranking, carrots, echo); it replays runs with game/src/sim, imported as it is
 test/            simulation, protocol and browser tests
 ```
 

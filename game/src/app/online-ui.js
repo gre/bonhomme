@@ -8,10 +8,11 @@
  */
 
 // The online parts of the screens: Local / Public scores in the home drawer (this device's runs, or the
-// ranking of the hour shared by everyone), the room's status, my name (asked after my first run in the
-// ranking, changed from the menu), and on the end screen the server's verdict on the run.
+// ranking of the period, day or hour, shared by everyone), the room's status, my name (asked after my first
+// run in the ranking, changed from the menu), and on the end screen the server's verdict on the run.
 import { app, ctx } from './state.js';
 import { $, esc, fmt, clockText, toast } from './dom.js';
+import { periodWords, PERIOD_NAMES } from '../local/period.js';
 import { cleanName, nameShape, CODE_RE } from '../backend/protocol.js';
 
 const rankBadge = (i) => `<span class="rk rk${i < 3 ? i + 1 : 'n'}">${i + 1}</span>`;
@@ -29,55 +30,100 @@ const STATUS = {
   stale: ['bad', 'A new version of the game is out: reload the page to play online'],
 };
 
-/** The home drawer: the switch, the status, the scores of the hour, my name. */
+/**
+ * The ways to play, in the panel's « Play » switch. Each one: what it is called, whether it is the one going on,
+ * and how to go to it (the online backend: public scores on or off, a private room's code). A new way to play is
+ * a new entry here.
+ */
+export const PLAY_MODES = {
+  offline: {
+    label: 'Offline',
+    title: 'Your runs stay on this device',
+    is: (be) => !be.enabled,
+    go: (be) => be.setEnabled(false),
+  },
+  online: {
+    label: 'Online',
+    title: 'The ranking with everyone, and the players of your village',
+    is: (be) => be.enabled && !be.room().code,
+    go: (be) => (be.setEnabled(true), be.room().code && be.setRoom(null)),
+  },
+  private: {
+    label: 'Private',
+    title: 'A private room: send its link to your friends',
+    is: (be) => be.enabled && Boolean(be.room().code),
+    go: (be) => (be.setEnabled(true), be.setRoom(be.room().code || true)),
+  },
+};
+const playMode = (be) => Object.keys(PLAY_MODES).find((m) => PLAY_MODES[m].is(be)) || 'offline';
+
+/**
+ * The scores of the village `v`, as list items: the ranking with everyone when online, else my runs on this
+ * device; the first `n` (my place after them when I am further down). more: there are others.
+ */
+function scoreRows(v, n = Infinity) {
+  const be = ctx.backend;
+  const w = periodWords(v.period);
+  if (publicShown() && be.status() === 'online') {
+    const top = be.board(v.key);
+    if (!top) return { rows: '<li class="empty">Loading the ranking…</li>', more: false };
+    if (!top.length) return { rows: '<li class="empty">Nobody in the ranking yet · your turn!</li>', more: false };
+    const rows = top.slice(0, n).map(boardRow);
+    const mine = top.findIndex((t) => t.me);
+    if (mine >= n) rows.push('<li class="gap" aria-hidden="true">…</li>', boardRow(top[mine], mine));
+    return { rows: rows.join(''), more: top.length > n };
+  }
+  const runs = be.hourRuns(v.key);
+  if (!runs.length) return { rows: `<li class="empty">No run yet ${w.this} · your turn!</li>`, more: false };
+  return {
+    rows: runs
+      .slice(0, n)
+      .map((r, i) => localRow(r, i, false))
+      .join(''),
+    more: runs.length > n,
+  };
+}
+
+/** The screen of all the scores of the period. */
+export function renderAllScores(v) {
+  if (!v) return;
+  const w = periodWords(v.period);
+  $('all-scores-sub').textContent = `${v.name} · ${w.This} · ${publicShown() ? 'everyone' : 'this device'}`;
+  $('all-scores').innerHTML = scoreRows(v).rows;
+}
+
+/** The home panel: my name (when the game can go online), how I play, the status, the scores of the period. */
 export function renderHomeScores(v) {
   const be = ctx.backend;
-  $('score-mode').hidden = !be.available;
   const pub = publicShown();
-  $('mode-local').setAttribute('aria-checked', String(!pub));
-  $('mode-public').setAttribute('aria-checked', String(pub));
-  $('home-scores-title').textContent = pub ? 'This hour, everyone' : 'This hour, on this device';
+  const w = periodWords(v.period);
+  // the name and « Play »: only when there is a server (the local build has neither)
+  $('home-play').hidden = !be.available;
+  $('home-name-row').hidden = !be.available;
+  const mode = playMode(be);
+  for (const b of $('play-mode').children) b.setAttribute('aria-checked', String(b.dataset.play === mode));
+  $('home-scores-title').textContent = `${w.This} · ${pub ? 'everyone' : 'this device'}`;
   const status = be.status();
   const line = $('home-online');
   line.hidden = !pub;
   if (pub) {
     const room = be.room();
-    const [cls, text] =
-      status === 'online' ? ['on', `Online · ${room.players} in your village${room.code ? ` · private room ${room.code}` : ''}`] : STATUS[status] || ['', ''];
+    const [cls, text] = status === 'online' ? ['on', `Online · ${room.players} in your ${room.code ? 'room' : 'village'}`] : STATUS[status] || ['', ''];
     line.innerHTML = `<span class="dot ${cls}"></span>${esc(text)}`;
   }
-  let rows;
-  if (pub && status === 'online') {
-    const top = be.board(v.key);
-    rows = !top
-      ? '<li class="empty">Loading the ranking…</li>'
-      : top.length
-        ? top.slice(0, 10).map(boardRow).join('')
-        : '<li class="empty">Nobody in the ranking yet · your turn!</li>';
-  } else {
-    const runs = be.hourRuns(v.key);
-    rows = runs.length
-      ? runs
-          .slice(0, 5)
-          .map((r, i) => localRow(r, i, false))
-          .join('')
-      : '<li class="empty">No run yet this hour · your turn!</li>';
-  }
+  const { rows, more } = scoreRows(v, 5);
   $('home-scores').innerHTML = rows;
-  // private rooms: create one (a link to share), join one by its code, leave it
-  const room = be.room();
-  $('home-room').hidden = !pub || status === 'off';
-  $('room-public').hidden = Boolean(room.code);
-  $('room-private').hidden = !room.code;
-  $('room-code-shown').textContent = room.code || '—';
-  // the name, in « Your snowman »: whenever the game can go online (kept here until it is)
-  $('home-name-form').hidden = status === 'off';
+  $('btn-scores-all').hidden = !more;
+  // a private room: its code, its link, another one by its code
+  $('home-room').hidden = mode !== 'private';
+  $('room-code-shown').textContent = be.room().code || '—';
 }
 
 /** End screen: the verdict of the server, the name asked after the first ranked run, the ranking. */
 export function renderDeadOnline(r) {
   const be = ctx.backend;
   const pub = publicShown() && be.status() === 'online';
+  const w = periodWords(r?.village?.period);
   const verdict = $('dead-verdict');
   const runId = r?.result?.runId;
   const v = runId ? be.verdict(runId) : null;
@@ -87,8 +133,8 @@ export function renderDeadOnline(r) {
     if (!v) verdict.textContent = 'Checking your run on the server…';
     else if (v.status === 'verified') {
       verdict.classList.add('ok');
-      verdict.textContent = v.rank ? `Verified ✓ · #${v.rank} of the hour` : 'Verified ✓';
-    } else if (v.status === 'unranked') verdict.textContent = 'Sent · not better than your best of the hour';
+      verdict.textContent = v.rank ? `Verified ✓ · #${v.rank} ${w.of}` : 'Verified ✓';
+    } else if (v.status === 'unranked') verdict.textContent = `Sent · not better than your best ${w.of}`;
     else if (v.status === 'lost') verdict.textContent = 'No answer from the server: kept on this device only';
     else {
       verdict.classList.add('bad');
@@ -102,8 +148,9 @@ export function renderDeadOnline(r) {
     $('dead-name-input').value = '';
     $('dead-name-input').classList.remove('bad');
   } else if (!asking) ask.hidden = true;
-  // the ranking of the hour, everyone, when online; else my runs of the hour on this device
-  $('dead-board-title').textContent = pub ? 'Ranking of the hour' : 'Local hourly score';
+  // the ranking of the period, everyone, when online; else my runs of the period on this device
+  $('dead-board-title').textContent = pub ? `Ranking ${w.of}` : `Local ${w.label.toLowerCase()} score`;
+  $('dead-name-label').textContent = `You are in the ranking ${w.of}! Your nickname on the board:`;
   if (!pub) return false;
   const top = r ? be.board(r.key) : null;
   if (!top) return false;
@@ -121,7 +168,7 @@ function bindNameForm(form, input, { onDone }) {
   });
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!ctx.backend.setName(input.value)) {
+    if (!cleanName(input.value) || !ctx.backend.setName(input.value)) {
       input.classList.add('bad');
       input.focus();
       return;
@@ -140,36 +187,77 @@ export function renderNetInfo() {
   if (text !== infoShown) $('net-info').textContent = infoShown = text;
 }
 
-/** Once at boot: the switch, the name forms, and the screens redrawn when the server says something. */
-export function bindOnlineUI({ renderHome, renderDead }) {
-  const be = ctx.backend;
-  const pick = (on) => {
-    be.setEnabled(on);
-    renderHome();
-  };
-  $('mode-local').addEventListener('click', () => pick(false));
-  $('mode-public').addEventListener('click', () => pick(true));
+/** The periods' switch of the home screen (Daily, Hourly…): the villages, the rooms and the scores of that period. */
+export function renderPeriod() {
+  const p = ctx.backend.period();
+  for (const b of document.querySelectorAll('#period [data-period]')) b.setAttribute('aria-checked', String(b.dataset.period === p));
+}
 
-  // private rooms: the code goes in the page's URL (?room=CODE), the link to share
-  const roomLink = (code) => {
+/** Once at boot: the switches, the name forms, and the screens redrawn when the server says something. */
+export function bindOnlineUI({ renderHome, renderDead, onPeriod }) {
+  const be = ctx.backend;
+  // how I play (Offline, Online, Room…): the room's link in the page's URL
+  for (const [m, P] of Object.entries(PLAY_MODES)) {
+    const b = document.createElement('button');
+    b.className = 'seg-btn';
+    b.setAttribute('role', 'radio');
+    b.dataset.play = m;
+    b.textContent = P.label;
+    b.title = P.title;
+    $('play-mode').append(b);
+    b.addEventListener('click', () => {
+      if (playMode(be) === m) return;
+      P.go(be);
+      const code = be.enabled ? be.room().code : null;
+      history.replaceState(null, '', roomLink(code));
+      // into a private room (a new one, or the last one again): its link to send
+      if (code) copyLink(code, `Private room ${code}: link copied, send it to your friends`);
+      renderHome();
+    });
+  }
+
+  // the periods (Daily, Hourly…): the village changes at once (onPeriod), not during a run
+  for (const p of PERIOD_NAMES) {
+    const b = document.createElement('button');
+    b.className = 'seg-btn';
+    b.setAttribute('role', 'radio');
+    b.dataset.period = p;
+    b.textContent = periodWords(p).label;
+    b.title = periodWords(p).title;
+    $('period').append(b);
+    b.addEventListener('click', () => {
+      if (be.period() === b.dataset.period) return;
+      if (be.setPeriod(b.dataset.period) !== b.dataset.period) return; // refused (a run going on)
+      // a private room's link in the page's URL: with the new period (friends land in the same village)
+      const q = new URL(location.href).searchParams;
+      if (q.has('room') || q.has('period')) history.replaceState(null, '', roomLink(be.enabled ? be.room().code : null));
+      renderPeriod();
+      onPeriod();
+    });
+  }
+  renderPeriod();
+
+  // private rooms: the code goes in the page's URL (?room=CODE), the link to share; with the period
+  // (?period=…): friends land in the same village
+  function roomLink(code) {
     const u = new URL(location.href);
-    if (code) u.searchParams.set('room', code);
-    else u.searchParams.delete('room');
+    if (code) (u.searchParams.set('room', code), u.searchParams.set('period', be.period()));
+    else (u.searchParams.delete('room'), u.searchParams.delete('period'));
     return u;
-  };
+  }
   const goRoom = (code) => {
     const c = be.setRoom(code);
     history.replaceState(null, '', roomLink(c));
     renderHome();
     return c;
   };
-  $('btn-room-new').addEventListener('click', () => {
-    const c = goRoom(true);
-    navigator.clipboard?.writeText(String(roomLink(c))).then(
-      () => toast(`Private room ${c}: link copied, send it to your friends`),
-      () => toast(`Private room ${c}`),
+  function copyLink(code, said) {
+    const link = String(roomLink(code));
+    navigator.clipboard?.writeText(link).then(
+      () => toast(said),
+      () => toast(link),
     );
-  });
+  }
   $('room-join').addEventListener('submit', (e) => {
     e.preventDefault();
     const input = $('room-code');
@@ -180,24 +268,51 @@ export function bindOnlineUI({ renderHome, renderDead }) {
     input.blur();
     goRoom(c);
   });
-  $('btn-room-copy').addEventListener('click', () => {
-    const link = String(roomLink(be.room().code));
-    navigator.clipboard?.writeText(link).then(
-      () => toast('Link copied'),
-      () => toast(link),
-    );
-  });
-  $('btn-room-leave').addEventListener('click', () => goRoom(null));
+  $('btn-room-copy').addEventListener('click', () => copyLink(be.room().code, 'Link copied'));
 
+  // my name: saved as I type (a moment after the last key), when it is a valid one
   const input = $('home-name-input');
   input.value = be.name() || '';
-  $('btn-me').addEventListener('click', () => (input.value = be.name() || ''));
-  bindNameForm($('home-name-form'), input, {
-    onDone: () => {
+  let typing = 0;
+  input.addEventListener('input', () => {
+    clearTimeout(typing);
+    const c = cleanName(input.value);
+    const empty = !input.value.trim(); // an empty field: no nickname (symbols only: a bad one, the name stays)
+    const ok = empty || nameShape(c);
+    input.classList.toggle('bad', !ok);
+    if (!ok || (empty ? null : c) === be.name()) return;
+    typing = setTimeout(() => {
+      if (!be.setName(empty ? '' : input.value)) return;
       input.classList.add('ok');
       setTimeout(() => input.classList.remove('ok'), 900);
       renderHome();
-    },
+    }, 600);
+  });
+  // leaving the field: it shows the name kept (cleaned: « zoé » → ZOE; an invalid one: the last one kept; empty:
+  // none)
+  input.addEventListener('blur', () => {
+    clearTimeout(typing);
+    const c = cleanName(input.value);
+    const empty = !input.value.trim();
+    if ((empty || nameShape(c)) && (empty ? null : c) !== be.name()) be.setName(empty ? '' : c);
+    input.value = be.name() || '';
+    input.classList.remove('bad');
+  });
+  input.addEventListener('keydown', (e) => e.key === 'Enter' && input.blur());
+  // × : no nickname
+  const clear = $('home-name-clear');
+  const showClear = () => (clear.hidden = !input.value);
+  input.addEventListener('input', showClear);
+  input.addEventListener('blur', showClear);
+  showClear();
+  clear.addEventListener('pointerdown', (e) => e.preventDefault()); // the field keeps the focus (its bubble)
+  clear.addEventListener('click', () => {
+    clearTimeout(typing);
+    input.value = '';
+    input.classList.remove('bad');
+    be.setName('');
+    showClear();
+    renderHome();
   });
   bindNameForm($('dead-name-form'), $('dead-name-input'), {
     onDone: (saved) => {
@@ -209,6 +324,7 @@ export function bindOnlineUI({ renderHome, renderDead }) {
 
   be.onChange(() => {
     if (app.screen === 'home') renderHome();
+    else if (app.screen === 'scores') renderAllScores(app.village);
     else if (app.screen === 'dead') renderDead();
   });
 }

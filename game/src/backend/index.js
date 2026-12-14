@@ -10,8 +10,9 @@
 // The only place that knows where the world and the scores come from. The app and the renderer get the
 // backend from here at boot and never import an implementation directly.
 //
-// Interface (see local.js; online.js adds what is shared):
-//   now(), worldTick(epoch), village(ms) → { key, seed, name, start, end, epoch }
+// Interface (see local.js; online.js adds what is shared). A key names a period's village: YYYYMMDD (daily)
+// or YYYYMMDDHH (hourly); « hour » in the names below means that period, whichever it is.
+//   now(), worldTick(epoch), period(), setPeriod(p), village(ms) → { key, period, seed, name, start, end, epoch }
 //   startRun(village) → { mode, key, seed, epoch, startTick, rules }
 //   onTick(sim, input) after each step of my run
 //   endRun({ key, score, x, y, track, inputs }) → { at, hourBest, allTime, newHourBest, newAllTime }
@@ -20,7 +21,8 @@
 //
 // Online on a real site (https) with ONLINE_HOST; on a plain http page (local development, the tests) only
 // with ?online=<host>, e.g. ?online=localhost:8787 (never on https: a link with ?online=evil.com would hand
-// the player's secret id to another server). Not with ?offline. ?room=CODE joins a private room.
+// the player's secret id to another server). Not with ?offline. ?room=CODE joins a private room,
+// ?period=<name> (daily, hourly…) picks the villages (a private room's link carries it).
 import { createLocalBackend } from './local.js';
 import { createOnlineBackend } from './online.js';
 
@@ -35,6 +37,7 @@ export function createBackend(
   // a plain http page (this machine, the local network, the tests): online only with ?online=, never the real
   // server by default; a real site (https): the real server, never another one
   const host = protocol === 'http:' ? q.get('online') : ONLINE_HOST;
-  if (!host || q.has('offline') || !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) return createLocalBackend();
-  return createOnlineBackend(host.toLowerCase(), { code: (q.get('room') || '').toUpperCase() || null });
+  const period = q.get('period');
+  if (!host || q.has('offline') || !/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) return createLocalBackend({ period });
+  return createOnlineBackend(host.toLowerCase(), { code: (q.get('room') || '').toUpperCase() || null, period });
 }

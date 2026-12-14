@@ -7,24 +7,26 @@
  * License, or (at your option) any later version. See LICENSE.
  */
 
-// The screens over the world: home (village of the hour, its clock, the local hourly score), help,
-// credits, pause and the end of a run. Plus the settings icons at the top right.
+// The screens over the world: home (village of the day or the hour, the switch between the two, its clock,
+// the scores), help, credits, pause and the end of a run. Plus the settings icons at the top right.
 import { gamepad } from '../input/gamepad.js';
 import { renderShopLegend } from '../input/pockets.js';
 import { audio } from '../audio/audio.js';
 import { icon } from '../ui/icons.js';
 import { app, ctx } from './state.js';
 import { $, esc, fmt, clockText } from './dom.js';
+import { periodWords } from '../local/period.js';
 import { manualLevel, qualityText } from './quality.js';
-import { renderHomeScores, renderDeadOnline } from './online-ui.js';
+import { renderHomeScores, renderDeadOnline, renderPeriod, renderAllScores } from './online-ui.js';
 
-const SCREENS = ['home', 'help', 'legend', 'credits', 'privacy', 'pause', 'dead'];
+const SCREENS = ['home', 'help', 'legend', 'credits', 'privacy', 'scores', 'pause', 'dead'];
 
 export function show(name) {
   app.screen = name;
   document.body.dataset.screen = name || '';
   for (const s of SCREENS) $('screen-' + s).hidden = s !== name;
   if (name === 'home') renderHome();
+  if (name === 'scores') renderAllScores(app.village);
   if (name === 'legend') renderHelp();
   renderSettings();
   if (name && (gamepad.connected || app.lastInputKind === 'pad'))
@@ -42,7 +44,8 @@ export function renderHome() {
   const v = app.village;
   if (!v) return;
   for (const e of document.querySelectorAll('.js-village')) e.textContent = v.name;
-  // the « Scores » drawer: my runs of the hour on this device, or the ranking of the hour (public)
+  renderPeriod();
+  // the « Scores » drawer: my runs of the period on this device, or the ranking of the period (public)
   renderHomeScores(v);
   const all = ctx.backend.allTimeBest();
   $('home-alltime').innerHTML = all > 0 ? `${icon('star', { size: 16 })}<span>All-time best on this device</span><b>${fmt(all)} m</b>` : '';
@@ -54,9 +57,12 @@ export function renderClock() {
   const v = app.village;
   if (!v) return;
   const left = Math.max(0, v.end - ctx.backend.now());
-  const m = Math.floor(left / 60000);
+  const h = Math.floor(left / 3_600_000);
+  const m = Math.floor((left % 3_600_000) / 60000);
   const s = Math.floor((left % 60000) / 1000);
-  for (const e of document.querySelectorAll('.js-countdown')) e.textContent = `${m}:${String(s).padStart(2, '0')}`;
+  const pad = (n) => String(n).padStart(2, '0');
+  const text = h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+  for (const e of document.querySelectorAll('.js-countdown')) e.textContent = text;
 }
 
 // ── help ──
@@ -76,9 +82,9 @@ export function renderDead() {
   $('dead-dist').textContent = fmt(r?.score ?? app.sim.score);
   const badges = [];
   if (res?.newAllTime) badges.push(`<span class="badge gold">${icon('star', { size: 16 })}New all-time best!</span>`);
-  else if (res?.newHourBest) badges.push(`<span class="badge gold">${icon('trophy', { size: 16 })}Best of the hour!</span>`);
+  else if (res?.newHourBest) badges.push(`<span class="badge gold">${icon('trophy', { size: 16 })}Best ${periodWords(r?.village?.period).of}!</span>`);
   $('dead-badges').innerHTML = badges.join('');
-  // online: the verdict, my name, the ranking of the hour; else the local hourly score of this run's village
+  // online: the verdict, my name, the ranking of the period; else my runs of this run's village on this device
   const shared = renderDeadOnline(r);
   const runs = r && !shared ? ctx.backend.hourRuns(r.key) : [];
   const mine = res?.at ? runs.findIndex((x) => x.at === res.at) : -1;

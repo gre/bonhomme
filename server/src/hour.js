@@ -7,14 +7,15 @@
  * License, or (at your option) any later version. See LICENSE.
  */
 
-// Hour: the truth of one village of the hour (Durable Object named by its hour key, YYYYMMDDHH). Run
-// tickets, the replay of runs (the only place the sim runs on the server), the ranking of the hour, the
-// carrots, the public echo and the directory of the hour's rooms. Everything sits in its SQLite, thrown
-// away 48 h after the end of the hour. Rooms and the Worker call it by RPC; it has no socket of its own.
+// Hour: the truth of one village of a period (Durable Object named by its key: YYYYMMDD for a day,
+// YYYYMMDDHH for an hour; « hour » below means either). Run tickets, the replay of runs (the only place the
+// sim runs on the server), the ranking of the period, the carrots, the public echo and the directory of its
+// rooms. Everything sits in its SQLite, thrown away 48 h after the end of the period. Rooms and the Worker
+// call it by RPC; it has no socket of its own.
 import { Server } from 'partyserver';
 import { stub } from './stub.js';
 import { RULES, TICK_MS, TRACK_EVERY, MAX_TICKS, W } from '../../game/src/sim/sim.js';
-import { villageAt, hourStart } from '../../game/src/local/hourly.js';
+import { villageOf } from '../../game/src/local/period.js';
 import {
   ROOM_FILL,
   START_SLACK,
@@ -31,7 +32,6 @@ import {
 } from '../../game/src/backend/protocol.js';
 import { verifyRun } from './verify.js';
 
-const HOUR_MS = 3_600_000;
 /** Runs whose inputs are kept after a mismatch, to be replayed by hand. */
 const KEEP_MISMATCH = 20;
 /** A player starts at most one run in this long (a ticket each). */
@@ -105,7 +105,7 @@ export class Hour extends Server {
     if (this.#meta('rules') == null) {
       this.#setMeta('rules', RULES);
       this.#setMeta('rev', 0);
-      await this.ctx.storage.setAlarm(hourStart(this.key) + HOUR_MS + KEEP_MS);
+      await this.ctx.storage.setAlarm(villageOf(this.key).end + KEEP_MS);
     }
     this.#ready = true;
   }
@@ -182,7 +182,7 @@ export class Hour extends Server {
   async ticket(player, runId, startTick, at = null) {
     await this.#init();
     if (typeof runId !== 'string' || runId.length > 64 || !Number.isInteger(startTick)) return { ok: false, why: 'bad' };
-    const v = villageAt(hourStart(this.key));
+    const v = villageOf(this.key);
     const now = at ?? this.now(); // when the room received it: a queue here must not make it late
     const last = this.#sql('SELECT MAX(at) AS a FROM tickets WHERE player = ?', player).toArray()[0]?.a;
     if (last != null && now - last < TICKET_EVERY_MS) return { ok: false, why: 'rate' };
@@ -258,7 +258,7 @@ export class Hour extends Server {
     if (!t || t.used || t.player !== player) return done('rejected', 'ticket');
     this.#sql('UPDATE tickets SET used = 1 WHERE run_id = ?', runId);
     if (!Number.isInteger(ticks) || ticks <= 0 || ticks > MAX_TICKS || !Array.isArray(rle)) return done('rejected', 'length');
-    const v = villageAt(hourStart(this.key));
+    const v = villageOf(this.key);
     const lag = now - (v.epoch + (t.start_tick + ticks) * TICK_MS);
     if (lag < -END_EARLY_MS || lag > END_LATE_MS || now > v.end + END_GRACE_MS) return done('rejected', 'time');
 
