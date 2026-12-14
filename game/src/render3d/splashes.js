@@ -8,19 +8,22 @@
  */
 
 // Shots that die burst on the ground (purely visual, never touches the simulation): on a car, a hay
-// bale, the snowman, at the end of their life or out of the field. The renderer only sees a ball gone
-// from one frame to the next (Renderer3D #updateBalls) and calls add() with its last state:
+// bale, at the end of their life or out of the field (not on the snowman: he takes them). The renderer
+// only sees a ball gone from one frame to the next (Renderer3D #updateBalls) and calls add() with its
+// last state:
 //   - the ball squashes flat in a few frames (drawn by the renderer with the live balls, see squash());
 //   - a few drops fly out, along the way it was going;
-//   - a stain spreads on the ground and fades: packed snow (white core, blue shadowed rim), or a
-//     scorch for a fireball (glowing orange at first, then dark, then gone).
+//   - a snowball on snow leaves a little heap of snow (and a few lumps) that sinks into the snow;
+//   - elsewhere a stain spreads on the ground and fades: packed snow (white core, blue shadowed rim) on
+//     a road or ice, or a scorch for a fireball (glowing orange at first, then dark, then gone).
 import * as THREE from '../../vendor/three/three.module.min.js';
 
 const MAX = 128; // stains at once (the oldest is reused)
 const SQUASH = 130; // ms: the ball flattens
 const SPREAD = 240; // ms: the stain spreads out
 // [hold, fade] in ms: the stain stays, then fades out
-const LIFE = { snow: [700, 1500], fire: [1100, 1900] };
+const LIFE = { snow: [700, 1500], fire: [1100, 1900], heap: [900, 1700] };
+const lifeOf = (s) => (s.heap ? LIFE.heap : s.fire ? LIFE.fire : LIFE.snow);
 const rand = (a, b) => a + Math.random() * (b - a); // particles (each device its own)
 
 /** 4 irregular splats (2 × 2 atlas): white core, greyer rim (tinted per instance), drops around. */
@@ -120,7 +123,7 @@ export class Splashes {
     this.mesh.receiveShadow = true; // darker in the shade, like the snow under it
     this.mesh.count = 0;
     scene.add(this.mesh);
-    this.list = []; // { x, z, r, fire, age, rot, cell, ux, uz }
+    this.list = []; // { x, z, r, fire, heap, age, rot, cell, ux, uz, lumps }
     this._m = new THREE.Matrix4();
     this._q = new THREE.Quaternion();
     this._v = new THREE.Vector3();
@@ -133,11 +136,22 @@ export class Splashes {
     this.mesh.count = 0;
   }
 
-  /** Shot b (sim ball, last state) is gone: r its drawn radius. fx: the renderer's particles. */
-  add(fx, b, r, fire) {
+  /** Shot b (sim ball, last state) is gone: r its drawn radius, heap: a snowball on snow. fx: the
+   *  renderer's particles. */
+  add(fx, b, r, fire, heap = false) {
     if (this.list.length >= MAX) this.list.shift();
     const sp = Math.hypot(b.vx, b.vy) || 1;
-    this.list.push({ x: b.x, z: b.y, r, fire, age: 0, rot: rand(0, Math.PI * 2), cell: (Math.random() * 4) | 0, ux: b.vx / sp, uz: b.vy / sp });
+    const ux = b.vx / sp;
+    const uz = b.vy / sp;
+    // the lumps of a heap: thrown mostly forward, [dx, dz, size] in units of r
+    const lumps = [];
+    if (heap)
+      for (let i = 0; i < 4; i++) {
+        const a = Math.atan2(uz, ux) + rand(-1.3, 1.3);
+        const d = rand(1.6, 2.6);
+        lumps.push([Math.cos(a) * d, Math.sin(a) * d, rand(0.22, 0.38)]);
+      }
+    this.list.push({ x: b.x, z: b.y, r, fire, heap, age: 0, rot: rand(0, Math.PI * 2), cell: (Math.random() * 4) | 0, ux, uz, lumps });
     // drops: thrown forward (where it was going) and up, they fall back on the snow
     const n = Math.round((fire ? 5 : 6) + r * 0.35);
     for (let i = 0; i < n && fx.length < 1300; i++) {
@@ -169,14 +183,17 @@ export class Splashes {
     for (let i = 0; i < L.length; i++) {
       const s = L[i];
       s.age += dt;
-      const [hold, fade] = s.fire ? LIFE.fire : LIFE.snow;
+      const [hold, fade] = lifeOf(s);
       if (s.age < hold + fade) L[w++] = s;
     }
     L.length = w;
     const { mesh, aSplat, _m: m, _q: q, _v: v, _s: sc } = this;
-    for (let i = 0; i < w; i++) {
-      const s = L[i];
-      const [hold, fade] = s.fire ? LIFE.fire : LIFE.snow;
+    let n = 0;
+    for (let j = 0; j < w; j++) {
+      const s = L[j];
+      if (s.heap) continue; // drawn as snow (squash())
+      const i = n++;
+      const [hold, fade] = lifeOf(s);
       const k = Math.min(1, s.age / SPREAD);
       const grow = 0.35 + 0.65 * (1 - (1 - k) ** 3);
       const R = s.r * (s.fire ? 7.5 : 7) * grow; // (the splat fills half of its quad)
@@ -189,22 +206,50 @@ export class Splashes {
       const heat = s.fire ? Math.max(0, 1 - s.age / 700) : -1;
       aSplat.setXYZW(i, alpha, heat, (s.cell % 2) * 0.5, s.cell < 2 ? 0 : 0.5);
     }
-    mesh.count = w;
-    if (w) {
+    mesh.count = n;
+    if (n) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor.needsUpdate = true;
       aSplat.needsUpdate = true;
     }
   }
 
-  /** The balls flattening on the ground (the first frames): calls draw(x, y, z, sxz, sy, fire). */
+  /** The balls flattening on the ground (the first frames), and the heaps of snow: calls
+   *  draw(x, y, z, sxz, sy, fire) for each ball shape (centre y, radii). */
   squash(draw) {
     for (const s of this.list) {
+      if (s.heap) {
+        this.#heap(s, draw);
+        continue;
+      }
       if (s.age >= SQUASH) continue;
       const k = s.age / SQUASH;
       const e = k * (2 - k);
       const sy = s.r * (1 - 0.85 * e);
       draw(s.x + s.ux * s.r * 0.4 * e, s.fire ? 8 * (1 - e) + sy : sy, s.z + s.uz * s.r * 0.4 * e, s.r * (1 + 0.7 * e), sy, s.fire);
+    }
+  }
+
+  /** A snowball on snow: it slumps into a low heap (a flattened ball, mostly under the surface), its
+   *  lumps land around, then all of it sinks into the snow and is gone. */
+  #heap(s, draw) {
+    const r = s.r;
+    const [hold, fade] = LIFE.heap;
+    const k = Math.min(1, s.age / SQUASH);
+    const e = k * (2 - k);
+    const t = Math.max(0, Math.min(1, (s.age - hold) / fade));
+    const sink = t * t * (3 - 2 * t);
+    const sy = r * (1 - 0.5 * e); // down to half its height
+    const sxz = r * (1 + 0.6 * e);
+    // its centre goes from r (a ball on the ground) to a dome showing 70% of its height, then under
+    const cy = r * (1 - e) + sy * (-0.3 * e - 1.1 * sink);
+    const x = s.x + s.ux * r * 0.4 * e;
+    const z = s.z + s.uz * r * 0.4 * e;
+    draw(x, cy, z, sxz, sy, false);
+    if (s.age < SQUASH * 2) return; // the drops have not landed yet
+    for (const [dx, dz, k2] of s.lumps) {
+      const lr = r * k2;
+      draw(x + dx * r, lr * (0.1 - 1.2 * sink), z + dz * r, lr * 1.3, lr * 0.8, false);
     }
   }
 }

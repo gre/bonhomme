@@ -74,6 +74,8 @@ import { Faune } from './fauna.js';
 import { buildUfo } from './ufo.js';
 import { Splashes } from './splashes.js';
 import { Wildfire, BURN_MS, fireMaterials, flicker, treeFx, catchFx } from './wildfire.js';
+// the grounds that are not snow (a snowball leaves a stain there, not a heap: #snowAt)
+const HARD_ZONES = new Set(['lake', 'river', 'train', 'lava', 'workshop', 'carrefour']);
 // shared time for the v2 shaders (wind in the pines, river flow)
 const gfxTime = { value: 0 };
 // The world's animations (belts, water, lava, floes, lamps, spectators…) follow the shared world clock
@@ -3463,6 +3465,7 @@ export class Renderer3D {
   // ── effects API (same as the 2D renderer) ──
   clearFx() {
     this.fx = [];
+    if (this.ballsAway) this.ballsAway.length = 0;
     this.splashes.clear();
     for (const w of this.wrecks || []) this.scene.remove(w.g);
     this.wrecks = [];
@@ -3569,24 +3572,17 @@ export class Renderer3D {
       }
       this.deathAnims.set(id, { cause, group, pieces, x, z, R, age: 0, dur: 2600, smokeAcc: 0, other });
     } else {
-      // Burned or melted: shrinking snowman body + puddle, a brief puff of smoke / steam at first
+      // Burned or melted: shrinking snowman body, a brief puff of smoke / steam at first (no puddle)
       const body = new THREE.Mesh(this.kit.geo.sphere, cause === 'fire' ? new THREE.MeshStandardMaterial({ color: '#c8cdd6', roughness: 0.9 }) : snowMat);
       body.scale.set(R * 1.1, R * 0.85, R * 1.1);
       body.position.set(x, R * 0.65, z);
       group.add(body);
-      const puddle = new THREE.Mesh(
-        this.kit.geo.cyl,
-        new THREE.MeshBasicMaterial({ color: cause === 'fire' ? '#5c6673' : '#8ec5fc', transparent: true, opacity: 0.65 }),
-      );
-      puddle.scale.set(R * 1.1, 0.4, R * 1.1);
-      puddle.position.set(x, 0.35, z);
-      group.add(puddle);
       const nose = new THREE.Mesh(this.kit.geo.cone, carrotMat);
       nose.scale.set(R * 0.18, R * 0.55, R * 0.18);
       nose.rotation.x = Math.PI / 2;
       nose.position.set(x, R * 0.85, z + R * 0.5);
       group.add(nose);
-      this.deathAnims.set(id, { cause, group, body, puddle, nose, x, z, R, age: 0, dur: 2600, smokeAcc: 0, other });
+      this.deathAnims.set(id, { cause, group, body, nose, x, z, R, age: 0, dur: 2600, smokeAcc: 0, other });
     }
   }
 
@@ -3647,7 +3643,6 @@ export class Renderer3D {
       const flat = 1 - k * 0.88;
       a.body.scale.set(a.R * (1.1 + k * 0.7), Math.max(0.4, a.R * 0.85 * flat), a.R * (1.1 + k * 0.7));
       a.body.position.y = Math.max(0.4, a.R * 0.65 * flat);
-      a.puddle.scale.set(a.R * (1.1 + k * 1.4), 0.4, a.R * (1.1 + k * 1.4));
       a.nose.position.y = Math.max(1.8, a.R * 0.85 * flat);
       a.smokeAcc += dt;
       if (a.cause === 'fire' && a.age < 350 && a.smokeAcc > 90) {
@@ -3720,6 +3715,9 @@ export class Renderer3D {
       if (!other) this.text(x, z, str, color, big);
     };
     for (const e of events) {
+      // a shot that ends on the snowman (eaten, burning him) leaves no splash on the ground (#updateBalls);
+      // the others' events are about their own copy of the world, not the balls drawn here
+      if ((e.k === 'snow' || e.k === 'fire') && !other) (this.ballsAway ||= []).push(e.x, e.y);
       if (e.k === 'snow') {
         this.burst(e.x, e.y, 9, { color: [1, 1, 1], speed: 0.09, size: 4 + 6 * e.s, life: 520, up: 0.12 });
         num(e.x, e.y, '+' + Math.max(1, Math.round(e.v)), '#2b7bd6');
@@ -5782,11 +5780,12 @@ export class Renderer3D {
       for (const [id, b] of prevSeen) {
         if (live.has(id) || b.y < zTop || b.y > zBot) continue;
         if (id[0] !== 'o' && !sim.active.has(parseInt(id, 10))) continue; // its piece of the map is no longer simulated
-        let gone = false; // deflected or rolled through (the event is at its last place)
+        if (id[0] === 'o' && sim.p.dead) continue; // the snow he lost: nothing on the ground at his death
+        let gone = false; // on the snowman, deflected or rolled through (the event is at its last place)
         for (let i = 0; i < away.length && !gone; i += 2) gone = Math.abs(away[i] - b.x) < 1 && Math.abs(away[i + 1] - b.y) < 1;
         if (gone) continue;
         const fire = b.kind === 1;
-        this.splashes.add(this.fx, b, ballHalf(b) * (fire ? 1.4 : 1.25), fire);
+        this.splashes.add(this.fx, b, ballHalf(b) * (fire ? 1.4 : 1.25), fire, !fire && this.#snowAt(sim, b.x, b.y));
         added++;
         // a fireball that just went out on the snow (not eaten, not on a car): steam and a wet print
         if (fire && sim.t >= b.die - 60 && b.x > -20 && b.x < W + 20) {
@@ -5857,6 +5856,23 @@ export class Renderer3D {
         } else l.intensity = 0;
       }
     }
+  }
+
+  /** The ground at (x, y) is snow: no road, no lake, river, rails, lava, workshop, crossing or salt
+   *  there. For the splash of a snowball (splashes.js). */
+  #snowAt(sim, x, y) {
+    for (const cw of sim.active.values()) {
+      const c = cw.chunk;
+      for (const r of c.roads) if (y > r.y - 4 && y < r.y + ROAD_H + 4) return false;
+      const z = c.zone;
+      if (z && y > z.y0 && y < z.y1 && HARD_ZONES.has(z.kind)) return false;
+      for (const h of c.hazards || []) {
+        if (h.kind !== 'salt' || Math.abs(y - h.y) >= h.h / 2) continue;
+        const st = saltStrip(h, sim.t);
+        if (st && x > st[0] && x < st[1]) return false;
+      }
+    }
+    return true;
   }
 
   #updateMarkers(view, zTop, zBot) {
