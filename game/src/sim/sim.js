@@ -180,7 +180,14 @@ const UP_DIR = 25; // direction index of -π/2 (up the map)
 //  48: a car hurts more (CAR_KILL_RULES): at least CAR_DAMAGE_MIN of snow, still at least 55% of the life
 //      before the first hit. A snowman of 250 or less (about 7 hits in 10 for the attract bot) melts at the
 //      first hit; a bigger one survives it, not the next
-export const RULES = 48;
+//  49: a hay bale he pushed onto a road, the rails or a truck's lane bursts under the first car, train,
+//      snowplough or salt spreader that reaches it (BALE_FLAT_RULES), and lies flat there for the rest of
+//      the run: it no longer blocks him, the snowballs or the other bales. Before, the vehicles went
+//      through it and it stayed solid. The bales of the map never lie on a road, so only a pushed one can
+//      meet a vehicle: the runs where no bale reaches a road are the same as under rules 48
+export const RULES = 49;
+/** Rules ≥ BALE_FLAT_RULES: a vehicle flattens a hay bale (see 49 above). */
+export const BALE_FLAT_RULES = 49;
 /** Rules ≥ CAR_KILL_RULES: a car takes at least CAR_DAMAGE_MIN (see 48 above). */
 export const CAR_KILL_RULES = 48;
 /** Rules ≥ START_FLOOR_RULES: the floor of the start area keeps his body above the start rail. */
@@ -2584,6 +2591,7 @@ export class Sim {
     if (p.magnet > 0 || (this.rules >= RULES_43 && p.aimant > 0)) this.#magnet();
     if (this.rules >= 33 && this.bales.size) this.#rollBales(dt);
     if (this.rules >= 35 && this.pushBalls.size) this.#stepPushBalls(dt);
+    if (this.rules >= BALE_FLAT_RULES && this.bales.size) this.#flattenBales();
     this.#collidePlayer(px0, py0);
     this.#roadsCrossed();
     if (p.stone > 0 && p.life < life0) ((p.life = life0), this.#resize()); // rules ≥ 31: a stone loses no snow
@@ -3176,6 +3184,43 @@ export class Sim {
       for (const [id, st] of this.bales) stepOne(id, st, st.w || 40, st.h || 30);
     } else {
       for (const cw of this.active.values()) for (const b of cw.chunk.barriers) stepOne(b.id, this.bales.get(b.id), b.w, b.h);
+    }
+  }
+
+  /** Rules ≥ BALE_FLAT_RULES: a hay bale he pushed bursts under the first vehicle that reaches it (a car,
+   *  a train, a snowplough, a salt spreader) and lies flat for the rest of the run: broken, so no longer
+   *  solid, still in this.bales (st.flat: when) so that it is drawn flat where it burst. */
+  #flattenBales() {
+    const tr = this.rules >= RULES_DTRIG ? 1 : 0;
+    for (const [id, st] of this.bales) {
+      if (this.broken.has(id)) continue;
+      const [hw, hh] = barExt({ w: st.w || 40, h: st.h || 30, a: st.a, dt: tr });
+      let by = null;
+      for (const c of this.cars) {
+        if (c.cross ? carHit(c, st.x, st.y, hw, hh, CAR_HW) : Math.abs(st.x - c.x) < hw + CAR_HW && Math.abs(st.y - c.y) < hh + CAR_HH) {
+          by = 'car';
+          break;
+        }
+      }
+      for (const cw of this.active.values()) {
+        if (by) break;
+        const z = cw.chunk.zone;
+        if (z?.kind === 'train' && !this.derailedZones?.has(z.id) && st.y + hh > z.y0 && st.y - hh < z.y1) {
+          const tn = trainAt(z, this.t);
+          if (tn.on && st.x + hw > tn.x0 && st.x - hw < tn.x1) by = 'train';
+        }
+        for (const h of cw.chunk.hazards || []) {
+          if (by || (h.kind !== 'plow' && h.kind !== 'salt') || Math.abs(st.y - h.y) >= hh + h.h / 2) continue;
+          const L = laneAt(h, this.t);
+          if (L.on && st.x + hw > L.x0 && st.x - hw < L.x1) by = h.kind;
+        }
+      }
+      if (!by) continue;
+      this.broken.add(id);
+      st.v = 0;
+      st.pushed = false;
+      st.flat = this.t;
+      this.events.push({ k: 'baleFlat', x: st.x, y: st.y, id, by });
     }
   }
 
