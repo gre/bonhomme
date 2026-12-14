@@ -30,13 +30,12 @@ export { lerpAngle };
 export function echoes() {
   if (!app.showEcho || !inRunMode()) return [];
   const out = [];
-  const w = periodWords(app.run?.village?.period);
-  const mine = ghost(app.echo, 'echo', `My best ${w.of}`, ECHO_COLOR);
+  const mine = ghost(app.echo, 'echo', 'My best', ECHO_COLOR);
   if (mine) out.push(mine);
   // online: the period's best run (everyone's), replayed by the server, when it beats mine (offline, or
   // mine on top: my echo alone). Golden, under the player's name.
   const pub = ctx.backend.publicEcho(app.run?.key);
-  const best = pub && ghost(pub, 'echo-public', `${pub.name} · best ${w.of}`, BEST_TINT, BEST_TINT);
+  const best = pub && ghost(pub, 'echo-public', `${pub.name} (best)`, BEST_TINT, BEST_TINT);
   if (best) out.push(best);
   return out;
 }

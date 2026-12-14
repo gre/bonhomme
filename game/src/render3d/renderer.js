@@ -97,6 +97,7 @@ const ECHO_GLOW = new THREE.Color(0x1c3d66);
 const echoLook = (tint) =>
   tint ? { color: new THREE.Color(tint), mix: 0.8, glow: new THREE.Color(tint).multiplyScalar(0.3) } : { color: ECHO_COLOR, mix: 0.55, glow: ECHO_GLOW };
 const ECHO_ALPHA = 0.3;
+const ECHO_LABEL_ALPHA = 0.55; // the names over the ghosts: the live players' style, only slightly visible
 const OTHER_DEATH_MS = 3200; // somebody else's death animation, then his remains sink into the snow
 const OTHER_TRAIL = 0.45; // the trails of the other live players: this much of the depth of ours
 const CAR_EXT = 1100; // cars are drawn this far beyond their simulated spawn/despawn points
@@ -6067,10 +6068,9 @@ export class Renderer3D {
       }
       v.root.visible = true;
       v.label.visible = true;
-      // the ghosts: a plate of their colour (my echo blue, the best run's golden); the live players: their name
-      setLabel(v.label, o.name, o.color, o.echo ? (o.tint ? 'rgba(130,78,0,0.78)' : 'rgba(40,80,140,0.55)') : OUTLINED, 40);
+      setLabel(v.label, o.name, o.color, OUTLINED, 40);
       v.label.position.set(o.x, R * 2.9 + 6 + (v.root.position.y || 0), o.y);
-      v.label.material.opacity = o.echo ? 1 : (o.alpha ?? 1); // his name fades with him
+      v.label.material.opacity = o.echo ? ECHO_LABEL_ALPHA : (o.alpha ?? 1); // his name fades with him; a ghost's, faint
       // Live players dig the snow too, but lighter than us (ours stays the most visible); echoes
       // (other moments of the world) leave none. Not in the air; one trail per run (o.trail.id).
       if (o.trail && !o.echo) {
