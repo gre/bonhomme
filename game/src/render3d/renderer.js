@@ -3719,6 +3719,9 @@ export class Renderer3D {
       if (!other) this.text(x, z, str, color, big);
     };
     for (const e of events) {
+      // a shot that ends on the snowman (eaten, burning him) leaves no splash on the ground (#updateBalls);
+      // the others' events are about their own copy of the world, not the balls drawn here
+      if ((e.k === 'snow' || e.k === 'fire') && !other) (this.ballsAway ||= []).push(e.x, e.y);
       if (e.k === 'snow') {
         this.burst(e.x, e.y, 9, { color: [1, 1, 1], speed: 0.09, size: 4 + 6 * e.s, life: 520, up: 0.12 });
         num(e.x, e.y, '+' + Math.max(1, Math.round(e.v)), '#2b7bd6');
@@ -5781,11 +5784,11 @@ export class Renderer3D {
       for (const [id, b] of prevSeen) {
         if (live.has(id) || b.y < zTop || b.y > zBot) continue;
         if (id[0] !== 'o' && !sim.active.has(parseInt(id, 10))) continue; // its piece of the map is no longer simulated
-        let gone = false; // deflected or rolled through (the event is at its last place)
+        let gone = false; // on the snowman, deflected or rolled through (the event is at its last place)
         for (let i = 0; i < away.length && !gone; i += 2) gone = Math.abs(away[i] - b.x) < 1 && Math.abs(away[i + 1] - b.y) < 1;
         if (gone) continue;
         const fire = b.kind === 1;
-        this.splashes.add(this.fx, b, ballHalf(b) * (fire ? 1.4 : 1.25), fire);
+        this.splashes.add(this.fx, b, ballHalf(b) * (fire ? 1.4 : 1.25), fire, !fire && this.#snowAt(sim, b.x, b.y));
         added++;
         // a fireball that just went out on the snow (not eaten, not on a car): steam and a wet print
         if (fire && sim.t >= b.die - 60 && b.x > -20 && b.x < W + 20) {
@@ -5856,6 +5859,19 @@ export class Renderer3D {
         } else l.intensity = 0;
       }
     }
+  }
+
+  /** The ground at (x, y) is snow: no road, no lake, river, rails, lava, workshop or crossing there
+   *  (a forest and a village are snowy). For the splash of a snowball (splashes.js). */
+  #snowAt(sim, x, y) {
+    for (const cw of sim.active.values()) {
+      const c = cw.chunk;
+      for (const r of c.roads) if (y > r.y - 4 && y < r.y + ROAD_H + 4) return false;
+      const z = c.zone;
+      if (z && y > z.y0 && y < z.y1 && z.kind !== 'forest' && z.kind !== 'village') return false;
+      for (const h of c.hazards || []) if (h.kind === 'salt' && Math.abs(y - h.y) < h.h / 2) return false;
+    }
+    return true;
   }
 
   #updateMarkers(view, zTop, zBot) {
