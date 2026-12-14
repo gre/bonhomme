@@ -28,7 +28,7 @@ export function setPlaying(on) {
   $('hud').hidden = !on;
   ctx.input.enabled = on;
   ctx.pockets.setEnabled(on);
-  if (!on) (ctx.input.reset(), hideCoach());
+  if (!on) (ctx.input.reset(), hideCoach(true));
   if (on) document.activeElement?.blur?.(); // while playing, Space / A is the jump, not a click on a button
   ctx.setPadUI?.(!on);
   $('btn-dash').hidden = !on || !touchUI();
@@ -206,7 +206,13 @@ let coachDone = null; // { jump, roll }: done once on this device
 let coachRun = {}; // shown in this run
 let coach = null; // the one shown: { kind, until, past }
 
-const done = () => (coachDone ??= readJSON(COACH_KEY, {}) || {});
+function done() {
+  if (!coachDone) {
+    const v = readJSON(COACH_KEY, null);
+    coachDone = v && typeof v === 'object' ? v : {};
+  }
+  return coachDone;
+}
 
 /** A new run: each coach may show once more (if not done yet). */
 export function coachStart() {
@@ -214,26 +220,28 @@ export function coachStart() {
   hideCoach();
 }
 
-export function hideCoach() {
+/** Off screen. again: a pause, not its end (it may show again in this run). */
+export function hideCoach(again = false) {
+  if (again && coach) coachRun[coach.kind] = false;
   coach = null;
   $('coach').hidden = true;
   $('btn-jump').classList.remove('coach-on');
   $('btn-dash').classList.remove('coach-on');
 }
 
-/** Each tick of our run, with what the player asked for (the action counts, done or not by the sim). */
+/** Each tick of our run (after the sim's step), with what the player asked for: done once the sim took it. */
 export function coachTick(jump, roll) {
   const d = done();
+  const sim = app.sim;
+  const p = sim.p;
   for (const [k, did] of [
-    ['jump', jump],
-    ['roll', roll],
+    ['jump', jump && p.air > 0],
+    ['roll', roll && p.dash > 0],
   ])
     if (did && !d[k]) {
       d[k] = true;
       writeJSON(COACH_KEY, d);
     }
-  const sim = app.sim;
-  const p = sim.p;
   if (coach) {
     if (d[coach.kind] || sim.tick >= coach.until || p.y < coach.past || p.dead) hideCoach();
     else if (sim.tick % 12 === 0) placeCoach(); // the buttons may move (rotation, settings)
@@ -257,7 +265,7 @@ export function coachTick(jump, roll) {
 function obstacleAhead(kind, sim) {
   const p = sim.p;
   if (kind === 'jump' && (sim.rules < 22 || p.life < FENCE_JUMP_LIFE || p.air > 0)) return null;
-  if (kind === 'roll' && (p.dash > 0 || p.dashCd > 0 || p.life <= dashMin(sim.rules))) return null;
+  if (kind === 'roll' && (p.dash > 0 || p.roll || p.air > 0 || p.dashCd > 0 || p.life <= dashMin(sim.rules))) return null;
   const i = Math.max(1, Math.ceil(-p.y / CHUNK)); // the chunk he is in (chunk i spans -i·CHUNK … -(i-1)·CHUNK)
   for (const c of [sim.chunk(i), sim.chunk(i + 1)]) {
     if (kind === 'jump') {

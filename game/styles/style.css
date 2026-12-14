@@ -1089,8 +1089,10 @@ body.playing .settings {
   padding: 10px 16px;
 }
 #coach kbd {
-  font: 750 14px/1 inherit;
   font-family: inherit;
+  font-weight: 750;
+  font-size: 14px;
+  line-height: 1;
   min-width: 28px;
   height: 28px;
   padding: 0 7px;
