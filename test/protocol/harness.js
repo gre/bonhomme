@@ -16,10 +16,11 @@ const SERVER_DIR = new URL('../../server/', import.meta.url).pathname;
 /** The server the tests talk to: the Worker (wrangler dev), or with PROTO_HOST=node the Node host (server/node). */
 const NODE_HOST = process.env.PROTO_HOST === 'node';
 
-/** The server on `port`, ready to answer; stop() kills it. `logFile`: its output also goes there. */
-export async function startWorker(port = 8791, { logFile } = {}) {
+/** The server on `port`, ready to answer; stop() kills it. `logFile`: its output also goes there; `node`: the
+ *  Node host whatever PROTO_HOST says. */
+export async function startWorker(port = 8791, { logFile, node = NODE_HOST } = {}) {
   const data = `/tmp/bonhomme-proto-${port}-${Date.now()}`;
-  const proc = NODE_HOST
+  const proc = node
     ? spawn(process.execPath, ['node/serve.js', '--port', String(port), '--dir', data, '--thread'], {
         cwd: SERVER_DIR,
         env: { ...process.env, TEST: '1' },

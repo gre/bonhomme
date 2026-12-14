@@ -32,8 +32,19 @@ export const ONLINE_HOST = 'bonhomme.gre-bonhomme.workers.dev';
 export function createBackend(
   search = typeof location === 'object' ? location.search : '',
   protocol = typeof location === 'object' ? location.protocol : 'http:',
+  site = {},
 ) {
   const q = new URLSearchParams(search);
+  // a page that hosts the game on a site of its own (app/host.js): its server, its player's name, its ways to play
+  if (site.server) {
+    const rooms = !site.modes || site.modes.includes('private');
+    return createOnlineBackend(site.server, {
+      code: (rooms && (q.get('room') || '').toUpperCase()) || null,
+      period: q.get('period'),
+      name: site.name,
+      always: Boolean(site.modes) && !site.modes.includes('offline'),
+    });
+  }
   // a plain http page (this machine, the local network, the tests): online only with ?online=, never the real
   // server by default; a real site (https): the real server, never another one
   const host = protocol === 'http:' ? q.get('online') : ONLINE_HOST;

@@ -10,6 +10,7 @@
 // The online parts of the screens: Local / Public scores in the home drawer (this device's runs, or the
 // ranking of the period, day or hour, shared by everyone), the room's status, my name (asked after my first
 // run in the ranking, changed from the menu), and on the end screen the server's verdict on the run.
+import { host } from './host.js';
 import { app, ctx } from './state.js';
 import { $, esc, fmt, clockText, toast } from './dom.js';
 import { periodWords, PERIOD_NAMES, previousKey, villageOf } from '../local/period.js';
@@ -50,6 +51,8 @@ export const PLAY_MODES = {
     go: (be) => (be.setEnabled(true), be.setRoom(be.room().code || true)),
   },
 };
+/** The ways to play offered here: all of them, or those the host page keeps (app/host.js `modes`). */
+const MODES = Object.keys(PLAY_MODES).filter((m) => !host.modes || host.modes.includes(m));
 const playMode = (be) => Object.keys(PLAY_MODES).find((m) => PLAY_MODES[m].is(be)) || 'offline';
 
 /** The podium of the period before `v` (`list`: its ranking or my runs, best first), under a heading with its
@@ -108,8 +111,8 @@ export function renderHomeScores(v) {
   const pub = publicShown();
   const w = periodWords(v.period);
   // the name and « Play »: only when there is a server (the local build has neither)
-  $('home-play').hidden = !be.available;
-  $('home-name-row').hidden = !be.available;
+  $('home-play').hidden = !be.available || MODES.length < 2; // one way to play: nothing to choose
+  $('home-name-row').hidden = !be.available || Boolean(be.fixedName); // a name given by the host page
   const mode = playMode(be);
   for (const b of $('play-mode').children) b.setAttribute('aria-checked', String(b.dataset.play === mode));
   $('home-scores-title').textContent = `${w.This} · ${t(pub ? 'scores.everyone' : 'scores.device')}`;
@@ -212,7 +215,8 @@ export function renderPeriod() {
 export function bindOnlineUI({ renderHome, renderDead, onPeriod }) {
   const be = ctx.backend;
   // how I play (Offline, Online, Room…): the room's link in the page's URL
-  for (const [m, P] of Object.entries(PLAY_MODES)) {
+  for (const m of MODES) {
+    const P = PLAY_MODES[m];
     const b = document.createElement('button');
     b.className = 'seg-btn';
     b.setAttribute('role', 'radio');
