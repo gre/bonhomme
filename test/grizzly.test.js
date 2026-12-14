@@ -2,20 +2,7 @@
 // roars (GRIZ_REAR), charges, and a swipe takes GRIZ_MAUL of snow (two at most). A roll gets away from him.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  Sim,
-  generateChunk,
-  DASH,
-  JUMP,
-  GRIZZLY_RULES,
-  GRIZ_SEE,
-  GRIZ_REAR,
-  GRIZ_CD,
-  GRIZ_MAUL,
-  GRIZ_MAULS,
-  GRIZ_KNOCK,
-  GRIZ_V,
-} from '../game/src/sim/sim.js';
+import { Sim, generateChunk, DASH, JUMP, GRIZZLY_RULES, GRIZ_SEE, GRIZ_REAR, GRIZ_CD, GRIZ_MAUL, GRIZ_MAULS, GRIZ_KNOCK, GRIZ_V } from '../game/src/sim/sim.js';
 
 const SEED = 'jour:2026121310'; // its first grizzly lives in a calm forest (no cannon fires there)
 const UP = 25; // direction: up the map
@@ -120,7 +107,7 @@ test('rolling away when he roars: no swipe', () => {
   const { sim } = nearBear(110);
   let rolled = false;
   const ev = play(sim, ticks(9000), (i) => {
-    if (!rolled && sim.bears.size && [...sim.bears.values()][0].mode === 'rear') return (rolled = true), DOWN + DASH;
+    if (!rolled && sim.bears.size && [...sim.bears.values()][0].mode === 'rear') return ((rolled = true), DOWN + DASH);
     return rolled ? DOWN : 0;
   });
   assert.ok(rolled);

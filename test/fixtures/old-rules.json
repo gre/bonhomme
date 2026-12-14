@@ -1899,5 +1899,235 @@
    "score": 110,
    "ticks": 469
   }
+ ],
+ "52": [
+  {
+   "seed": "jour:2026121300",
+   "hashes": [
+    "9adfa4a8",
+    "5ab9f7ae"
+   ],
+   "map": "30e6c9bb",
+   "score": 406,
+   "ticks": 1126
+  },
+  {
+   "seed": "jour:2026121301",
+   "hashes": [
+    "4b55c029",
+    "fde05afb",
+    "2774cdaf"
+   ],
+   "map": "151127e3",
+   "score": 360,
+   "ticks": 1418
+  },
+  {
+   "seed": "jour:2026121302",
+   "hashes": [
+    "2aa957f7",
+    "42f007de",
+    "d590af84",
+    "65e3bf97",
+    "139c7a86"
+   ],
+   "map": "62e52857",
+   "score": 637,
+   "ticks": 2731
+  },
+  {
+   "seed": "jour:2026121303",
+   "hashes": [
+    "41b92d4f",
+    "67e6cef8",
+    "118b06b3",
+    "d2b21fd3",
+    "662abdda",
+    "c2bc3dc3"
+   ],
+   "map": "5ebd93ec",
+   "score": 823,
+   "ticks": 3407
+  },
+  {
+   "seed": "jour:2026121304",
+   "hashes": [
+    "902284c2",
+    "79f0f6cd",
+    "74ad3319",
+    "3080e111",
+    "8e176f22",
+    "f8e5307e"
+   ],
+   "map": "660eb580",
+   "score": 491,
+   "ticks": 3600
+  },
+  {
+   "seed": "jour:2026121305",
+   "hashes": [
+    "7370c475",
+    "ad2b3063"
+   ],
+   "map": "68c9453a",
+   "score": 351,
+   "ticks": 1162
+  },
+  {
+   "seed": "jour:2026121306",
+   "hashes": [
+    "a8cf8935",
+    "ea763bdf",
+    "ff0e3d22",
+    "a467b98a",
+    "8416974f",
+    "8d43e426"
+   ],
+   "map": "1a33aadf",
+   "score": 910,
+   "ticks": 3022
+  },
+  {
+   "seed": "jour:2026121307",
+   "hashes": [
+    "31bdf396",
+    "a509d8f3",
+    "ccb65cc2",
+    "f47203ef",
+    "10dc3cc4",
+    "a2461079"
+   ],
+   "map": "6b423b56",
+   "score": 179,
+   "ticks": 3600
+  },
+  {
+   "seed": "jour:2026121308",
+   "hashes": [
+    "68ac639b",
+    "2034f319"
+   ],
+   "map": "e5121f6b",
+   "score": 318,
+   "ticks": 1049
+  },
+  {
+   "seed": "jour:2026121309",
+   "hashes": [
+    "b0c49ca3",
+    "cf9c1f6d",
+    "eb09eeae",
+    "d4c8bcac"
+   ],
+   "map": "3aa9ba47",
+   "score": 342,
+   "ticks": 2180
+  },
+  {
+   "seed": "jour:2026121310",
+   "hashes": [
+    "e9c9c90b",
+    "6455ec1d",
+    "38428ba0",
+    "99ada579",
+    "e98cb192",
+    "467f455f"
+   ],
+   "map": "459905a7",
+   "score": 832,
+   "ticks": 3513
+  },
+  {
+   "seed": "jour:2026121311",
+   "hashes": [
+    "9c9d58a1",
+    "b8203438",
+    "3e9a6f24"
+   ],
+   "map": "6faef1b1",
+   "score": 281,
+   "ticks": 1201
+  },
+  {
+   "seed": "jour:2026121312",
+   "hashes": [
+    "8cf64d4d",
+    "1738ebbb",
+    "9fd1ebf2"
+   ],
+   "map": "a57685be",
+   "score": 470,
+   "ticks": 1683
+  },
+  {
+   "seed": "jour:2026121313",
+   "hashes": [
+    "2e2aec64"
+   ],
+   "map": "08c42565",
+   "score": 155,
+   "ticks": 444
+  },
+  {
+   "seed": "jour:2026121314",
+   "hashes": [
+    "4341d5dc",
+    "8f6ed13e",
+    "20f28575"
+   ],
+   "map": "5dc25b90",
+   "score": 524,
+   "ticks": 1630
+  },
+  {
+   "seed": "jour:2026121315",
+   "hashes": [
+    "4430089a",
+    "33e114b9"
+   ],
+   "map": "43c06735",
+   "score": 107,
+   "ticks": 647
+  },
+  {
+   "seed": "jour:2026121316",
+   "hashes": [
+    "8b424b26",
+    "2a73b8da"
+   ],
+   "map": "bc18155d",
+   "score": 190,
+   "ticks": 641
+  },
+  {
+   "seed": "jour:2026121317",
+   "hashes": [
+    "7a921b56",
+    "bc0e7672"
+   ],
+   "map": "32deee26",
+   "score": 230,
+   "ticks": 632
+  },
+  {
+   "seed": "jour:2026121318",
+   "hashes": [
+    "7fa586b6",
+    "ef57e730",
+    "b532b397"
+   ],
+   "map": "98864c9b",
+   "score": 533,
+   "ticks": 1681
+  },
+  {
+   "seed": "jour:2026121319",
+   "hashes": [
+    "817b7578"
+   ],
+   "map": "b72368fa",
+   "score": 110,
+   "ticks": 469
+  }
  ]
 }
