@@ -69,6 +69,7 @@ pnpm test:sim        # the simulation: old rules still replay as recorded
 pnpm test:server     # the Worker's Durable Objects, in workerd (Vitest)
 pnpm test:protocol   # scripted players against a local wrangler dev
 pnpm test:e2e        # the browsers: same simulation in Chromium, Firefox, WebKit; the online game
+pnpm test:fuzz       # random villages: same hashes in Node and the browsers, replayed by the server to the same score (nightly)
 pnpm bench           # what replaying a run costs the server
 ```
 

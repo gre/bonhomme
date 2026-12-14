@@ -19,7 +19,7 @@ Read `README.md` for the layout.
 
 ## Rules
 
-- The sim is deterministic and its runs are recorded (`RULES` in `game/src/sim/sim.js`, `test/fixtures/old-rules.json`). Prefer render-only changes; a sim change takes the next rules number and the PR says why. Record the new rules in `old-rules.json` (an entry from `allRuns({ rules })`, `test/lib/determinism.js`, as `test/sim-rules.test.js` reads it); if replays change, `node server/test/make-fixtures.js` too.
+- The sim is deterministic and its runs are recorded (`RULES` in `game/src/sim/sim.js`, `test/fixtures/old-rules.json`). Prefer render-only changes; a sim change takes the next rules number and the PR says why. Record the new rules in `old-rules.json` (an entry from `allRuns({ rules })`, `test/lib/determinism.js`, as `test/sim-rules.test.js` reads it); if replays change, `node server/test/make-fixtures.js` too. If `test/coverage.test.js` then misses a rare event, `node test/coverage-search.js` finds new `COVERAGE_RUNS`.
 - The server stays compatible with the deployed game: additive changes only. The PR says what to deploy first.
 - Format only the files changed: `pnpm exec oxfmt <files>` (`pnpm fmt` on everything rewrites the JSON fixtures).
 - Commits and PRs: short, plain English, no attribution lines or trailers. Credit: @greweb only.
