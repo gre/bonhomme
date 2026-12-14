@@ -10,8 +10,10 @@
 // 3D of the merchant and his objects (rules ≥ 31, client/items.js). Render only: reads the simulation.
 //
 // - The merchant's stall beside the track (striped awning, counter with his objects, a lantern, a sign)
-//   and the merchant himself behind the counter (he waves when the snowman is near); the zone where one
-//   buys is drawn on the snow (a golden light).
+//   and the merchant himself behind the counter: he waves as soon as the snowman comes into view, follows
+//   him with his head, nods after each sale, and hangs a « sold out » board when his
+//   stock is gone (all from the sim's state: same for everyone); the zone where one buys is drawn on the
+//   snow (a golden light).
 // - The stone: a shell of rough grey rock over the snowman (ours and the live players' with the flag).
 // - A car broken on a stone: hidden from the traffic (render3d.js), replaced here by a crumpled copy that
 //   skids, spins and stops, smoking; a train derailed by a stone: the crossing's train is hidden for this
@@ -143,6 +145,33 @@ export class ShopLayer {
       c.textBaseline = 'middle';
       c.fillText(t('sign.merchant'), w / 2, h / 2 + 3);
     });
+    // « sold out »: a small board hung on a nail by two strings, when his stock is gone (drawn like his sign)
+    this.soldTex = canvasTex(256, 120, (c, w, h) => {
+      const top = 44;
+      c.strokeStyle = '#3b2412';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(40, top + 8);
+      c.lineTo(w / 2, 8);
+      c.lineTo(w - 40, top + 8);
+      c.stroke();
+      c.fillStyle = '#3b2412';
+      c.beginPath();
+      c.arc(w / 2, 8, 5, 0, TAU);
+      c.fill();
+      c.fillStyle = '#b81f2f';
+      c.beginPath();
+      c.roundRect(6, top, w - 12, h - top - 4, 14);
+      c.fill();
+      c.strokeStyle = '#f2c14e';
+      c.lineWidth = 5;
+      c.stroke();
+      c.fillStyle = '#fff3cf';
+      c.font = '800 38px "Luckiest Guy", "Nunito", system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(t('sign.soldOut'), w / 2, top + (h - top - 4) / 2 + 3, w - 32);
+    });
     // a golden light on the snow, soft edges, no border (only its blurred shadow is drawn: one shape off the
     // canvas, its shadow on it)
     this.carpetTex = canvasTex(256, 256, (c, w, h) => {
@@ -189,22 +218,63 @@ export class ShopLayer {
         this.stalls.set(shop.n, v);
       }
       v.root.visible = true;
-      // sold out objects leave the counter
-      v.goods.forEach((g, j) => (g.visible = stockLeft(sim, shop, j) > 0));
-      // he waves when the snowman comes near, and turns his head towards him
+      // sold out objects leave the counter; all gone: the « sold out » board
+      let left = 0;
+      v.goods.forEach((g, j) => {
+        g.visible = stockLeft(sim, shop, j) > 0;
+        if (g.visible) left++;
+      });
+      const sales = shop.offer.reduce((a, c, j) => a + (sim.bought?.get(`${shop.n}:${j}`) || 0), 0);
+      if (sales > v.sales && v.sales >= 0) v.nodAt = time; // a sale: he nods
+      if (v.sold.visible !== !left) ((v.sold.visible = !left), (v.soldAt = v.sales < 0 ? -1e9 : time)); // already empty when built: no fresh swing
+      v.sales = sales;
+      if (!left) v.sold.material.rotation = Math.sin(time * 0.004 + shop.n) * (0.05 + 0.3 * Math.exp(-Math.max(0, time - v.soldAt) / 700));
+      // he waves as soon as the snowman comes into view below his stall (big, then calmer as he comes
+      // near), follows him with his head while in range, and stops once he has gone by
       const p = sim.p;
-      const near = !p.dead && Math.abs(p.y - shop.y) < shop.half + 140;
-      v.wave += ((near ? 1 : 0) - v.wave) * 0.08;
-      v.arm.rotation.z = -0.4 - v.wave * (1.6 + 0.45 * Math.sin(time * 0.012));
-      v.head.rotation.y = near ? clamp(Math.atan2(p.y - shop.y, Math.abs(p.x - shop.x)) * 0.6, -0.8, 0.8) * -shop.side : 0;
-      v.carpet.material.opacity = 0.65 + 0.35 * v.wave + 0.12 * Math.sin(time * 0.004);
-      v.sign.visible = sim.shops.at(p.x, p.y) !== shop; // the panel (poches.js) already says « Marchand »
+      const dy = p.y - shop.y; // > 0: still coming
+      const seen = !p.dead && dy > -shop.half - 140 && dy < 1400 && shop.y > (r.viewTop ?? -Infinity) + 20; // on screen
+      const far = clamp((dy - shop.half - 60) / 320, 0, 1);
+      // all on the world clock (time): rates given per 60 fps frame; nothing moves while it stands still
+      const dt = clamp(time - (v.lastT ?? time), 0, 100);
+      v.lastT = time;
+      const k = dt / 16.7;
+      const ease1 = (rate) => 1 - Math.pow(1 - rate, k);
+      v.wave += ((seen ? 1 : 0) - v.wave) * ease1(0.08);
+      // under the awning the camera can't see him: he steps out beside his stall to greet (and back in)
+      const go = seen ? 1 : 0;
+      v.out += clamp(go - v.out, -0.025 * k, 0.025 * k);
+      const walking = v.out > 0 && v.out < 1;
+      const front = Math.min(50, shop.half - 10); // a stall squeezed between two roads: not onto the road
+      v.man.position.set(2 + 6 * ease(v.out), walking ? Math.abs(Math.sin(time * 0.018)) * 1.6 : 0, front * ease(v.out));
+      v.big += ((seen ? far : 0) - v.big) * ease1(0.05);
+      // a nod: the head only, a little down and back up (0.4 s, eased)
+      const nk = (time - v.nodAt) / 400;
+      const nod = nk >= 0 && nk < 1 ? Math.sin(Math.PI * nk * nk * (3 - 2 * nk)) : 0;
+      const w = v.wave;
+      const b = v.big;
+      v.phase += dt * (0.012 + 0.008 * b); // wags faster from afar (a phase: no jump when the speed changes)
+      const sw = Math.sin(v.phase);
+      // the arm up and out on the camera's side, wagging (seen from above): wide from afar, small up close
+      v.arm.rotation.z = -0.4 - w * (0.35 + 0.15 * sw);
+      v.arm.rotation.x = w * (1.05 + (0.3 + 0.4 * b) * sw);
+      v.man.rotation.x = w * b * 0.08 * sw; // the whole body in it, from afar
+      // facing the track (+x), a negative yaw turns him towards +z (down the map) on both sides (the stall is
+      // mirrored in x only)
+      const look = seen ? -clamp(Math.atan2(dy - front * ease(v.out), Math.abs(p.x - shop.x)) * 0.6, -0.8, 0.8) : 0;
+      v.look += (look - v.look) * ease1(0.15);
+      v.head.rotation.y = v.look;
+      v.head.rotation.z = -0.2 * nod;
+      v.glow += ((!p.dead && Math.abs(dy) < shop.half + 140 ? 1 : 0) - v.glow) * ease1(0.08);
+      v.carpet.material.opacity = 0.65 + 0.35 * v.glow + 0.12 * Math.sin(time * 0.004);
+      v.sign.visible = !left || sim.shops.at(p.x, p.y) !== shop; // the panel (pockets.js) already says « Marchand » (sold out: the board hangs from it)
       v.lampLight.material.emissiveIntensity = 1.8 + 0.4 * Math.sin(time * 0.007 + shop.n);
     }
     for (const [n, v] of this.stalls) {
       if (used.has(n)) continue;
       r.scene.remove(v.root);
       v.root.traverse((o) => o.geometry && o.userData.own && o.geometry.dispose());
+      for (const mat of [v.sold.material, v.sign.material, v.lampLight.material, v.carpet.material]) mat.dispose();
       this.stalls.delete(n);
     }
   }
@@ -276,11 +346,11 @@ export class ShopLayer {
     add(head, g.cyl, m.snow, 0, 4.2, 0, 8, 2.4, 8);
     add(head, g.sph, m.snow, -1.5, 14, 0, 2.6);
     const armR = new THREE.Group();
-    armR.position.set(1, 33, -9.5);
+    armR.position.set(1, 33, 9.5); // the waving arm, on the camera's side
     man.add(armR);
     add(armR, g.cyl, m.coat, 0, 7, 0, 2.6, 14, 2.6);
     add(armR, g.sph, m.skin, 0, 14.5, 0, 2.8);
-    const armL = add(man, g.cyl, m.coat, 6, 26, 9.5, 2.6, 13, 2.6);
+    const armL = add(man, g.cyl, m.coat, 6, 26, -9.5, 2.6, 13, 2.6);
     armL.rotation.z = -1.1;
     // his objects on the counter, one per offer
     const goods = shop.offer.map((code, j) => {
@@ -291,7 +361,34 @@ export class ShopLayer {
       this.#good(gr, it.id);
       return gr;
     });
-    return { root, goods, arm: armR, head, wave: 0, carpet, lampLight, sign };
+    // « sold out », hung under his sign (swings from its nail)
+    const sold = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.soldTex, depthWrite: false, depthTest: false })); // over the awning's snow
+    sold.renderOrder = 3;
+    sold.center.set(0.5, 1);
+    sold.scale.set(40, 19, 1);
+    sold.position.set(0, 71, -10);
+    sold.visible = false;
+    root.add(sold);
+    return {
+      root,
+      man,
+      goods,
+      arm: armR,
+      head,
+      wave: 0,
+      glow: 0,
+      out: 0,
+      big: 0,
+      look: 0,
+      sold,
+      soldAt: 0,
+      sales: -1,
+      nodAt: -1e9,
+      phase: 0,
+      carpet,
+      lampLight,
+      sign,
+    };
   }
 
   /** Small models of the objects (on the counter). */

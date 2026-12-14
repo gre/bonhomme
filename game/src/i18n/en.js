@@ -336,6 +336,7 @@ export default {
   'fx.crack': 'CRACK!',
   'fx.bam': 'BAM!',
   'sign.merchant': 'MERCHANT',
+  'sign.soldOut': 'SOLD OUT',
   'sign.stop': 'STOP',
   'sign.workshop': 'Santa’s workshop',
   'sign.welcome': 'Welcome to',
