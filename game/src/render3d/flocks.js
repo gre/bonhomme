@@ -1,0 +1,455 @@
+/*
+ * Bonhomme: a snowman runner. https://github.com/gre/bonhomme
+ * Copyright (C) 2014-2026 @greweb
+ *
+ * This program is free software: you can redistribute it and/or modify it under the terms of the
+ * GNU General Public License as published by the Free Software Foundation, either version 3 of the
+ * License, or (at your option) any later version. See LICENSE.
+ */
+
+// Flocks of birds on the snow (render-only, medium+ quality): sparrows, robins or crows hop about,
+// peck at the snow and leave little three-toed prints; when a snowman comes near (the player, the
+// others, the echoes) they take off in a burst and fly away, not to come back for the run.
+// All the birds are one instanced mesh (wings and head posed in the vertex shader), all the prints
+// another (they fade in the shader): two draw calls, none when no flock is in view.
+import * as THREE from '../../vendor/three/three.module.min.js';
+import { CHUNK, rngInt } from '../sim/sim.js';
+import { flockOf, FLOCK_R } from '../sim/flocks.js';
+import { shopBox } from '../sim/items.js';
+import { audio } from '../audio/audio.js';
+
+const MAX_BIRDS = 128;
+const MAX_PRINTS = 512;
+const PER_FLOCK = { medium: 18, high: 25, ultra: 25 }; // low: none
+const SCARE_R = FLOCK_R + 90; // a snowman this close to the flock's centre: they all fly away
+const PRINT_LIFE = 40000; // ms a print takes to fade away
+const SIZE = 1.25; // world units per model unit (a sparrow ≈ 7.5 long)
+const FOLD = -1.3; // wing angle at rest (along the flank)
+const PECK_MS = 230;
+// part of the model (vertex colour r = part / 8): back, belly, head, beak, left wing, right wing, tail
+const PALETTE = [
+  // sparrow
+  ['#8a6440', '#d9c9a9', '#7b6a5a', '#3b3430', '#6e4a2c', '#6e4a2c', '#5f4430', '#000000'],
+  // robin
+  ['#7a6a52', '#e8692e', '#d9662f', '#2c2824', '#6c5c46', '#6c5c46', '#65563f', '#000000'],
+  // crow
+  ['#23262d', '#2b2e36', '#1d2026', '#33363e', '#1f222a', '#1f222a', '#1d2027', '#000000'],
+];
+const SCALE = [1, 1.05, 1.7];
+
+// the pose of a vertex: wings rotate about the shoulders (aBird.y), the head about the neck (aBird.z)
+const POSE_GLSL = `
+attribute vec4 aBird;
+#ifndef USE_COLOR
+attribute vec3 color;
+#endif
+vec3 bRotZ(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x - s * p.y, s * p.x + c * p.y, p.z); }
+vec3 bRotX(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x, c * p.y - s * p.z, s * p.y + c * p.z); }
+vec3 bPose(vec3 p, float pv) {
+  float part = floor(color.r * 8.0 + 0.5);
+  if (part > 3.5 && part < 5.5) {
+    float s = part < 4.5 ? -1.0 : 1.0;
+    vec3 o = vec3(s * 1.05, 3.05, 0.0) * pv;
+    p = bRotZ(p - o, aBird.y * s) + o;
+  } else if (part > 1.5 && part < 3.5) {
+    vec3 o = vec3(0.0, 2.9, 1.2) * pv;
+    p = bRotX(p - o, aBird.z) + o;
+  }
+  return p;
+}
+`;
+
+function posed(mat, palette) {
+  mat.onBeforeCompile = (shader) => {
+    if (palette) shader.uniforms.uPal = { value: palette };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${POSE_GLSL}${palette ? 'uniform vec3 uPal[24];\n' : ''}`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = bPose(transformed, 1.0);');
+    if (palette)
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = bPose(objectNormal, 0.0);')
+        .replace('#include <color_vertex>', 'vColor = vec4(uPal[int(aBird.x + 0.5) * 8 + int(floor(color.r * 8.0 + 0.5))], 1.0);');
+  };
+  mat.customProgramCacheKey = () => 'bonhomme-birds-' + (palette ? 'c' : 'd');
+  return mat;
+}
+
+/** One low-poly bird (facing +z, feet at y 0), its parts in the vertex colour. */
+function birdGeometry() {
+  const parts = [];
+  const add = (geo, part, [x, y, z], [sx, sy, sz] = [1, 1, 1], rx = 0) => {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    g.scale(sx, sy, sz);
+    if (rx) g.rotateX(rx);
+    g.translate(x, y, z);
+    const n = g.attributes.position.count;
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(part / 8), 3));
+    parts.push(g);
+  };
+  add(new THREE.SphereGeometry(1, 7, 5), 0, [0, 2.35, -0.1], [1.55, 1.35, 2.3]);
+  add(new THREE.SphereGeometry(1, 7, 5), 1, [0, 1.95, 0.45], [1.35, 1.2, 1.85]);
+  add(new THREE.SphereGeometry(1.2, 7, 5), 2, [0, 3.65, 1.75]);
+  add(new THREE.ConeGeometry(0.36, 1.1, 4).rotateX(Math.PI / 2), 3, [0, 3.55, 3.2]);
+  add(new THREE.BoxGeometry(2.5, 0.22, 2.1), 4, [-1.05 - 1.25, 3.05, -0.3]);
+  add(new THREE.BoxGeometry(2.5, 0.22, 2.1), 5, [1.05 + 1.25, 3.05, -0.3]);
+  add(new THREE.BoxGeometry(1.1, 0.22, 2.2), 6, [0, 2.75, -2.6], [1, 1, 1], -0.35);
+  const geo = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'color']) {
+    const arrs = parts.map((g) => g.attributes[name].array);
+    const out = new Float32Array(arrs.reduce((s, a) => s + a.length, 0));
+    let o = 0;
+    for (const a of arrs) out.set(a, (o += a.length) - a.length);
+    geo.setAttribute(name, new THREE.BufferAttribute(out, 3));
+  }
+  for (const g of parts) g.dispose();
+  return geo;
+}
+
+/** A bird's foot: three toes forward, one back (white on transparent, tinted by the material). */
+function printTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d');
+  g.strokeStyle = '#fff';
+  g.lineCap = 'round';
+  g.lineWidth = 7;
+  const toe = (x, y) => {
+    g.beginPath();
+    g.moveTo(32, 40);
+    g.lineTo(x, y);
+    g.stroke();
+  };
+  toe(32, 6);
+  toe(12, 16);
+  toe(52, 16);
+  toe(32, 58);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const M = new THREE.Matrix4();
+const Q = new THREE.Quaternion();
+const E = new THREE.Euler(0, 0, 0, 'YXZ');
+const P = new THREE.Vector3();
+const S = new THREE.Vector3();
+
+export class Flocks {
+  constructor(scene) {
+    this.scene = scene;
+    this.specs = new Map(); // chunk key -> flock spec or null
+    this.live = new Map(); // flock id -> { spec, birds, fled }
+    this.flown = new Set(); // flocks gone for this run
+    this.seed = null;
+    this.now = 0; // ms, the clock of the prints' fade (stops with the game)
+    this.nPrint = 0;
+    this.lastPrint = 0;
+
+    const pal = PALETTE.flat().map((c) => new THREE.Color(c));
+    const geo = birdGeometry();
+    this.aBird = new THREE.InstancedBufferAttribute(new Float32Array(MAX_BIRDS * 4), 4).setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('aBird', this.aBird);
+    const mat = posed(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, flatShading: true }), pal);
+    this.birds = new THREE.InstancedMesh(geo, mat, MAX_BIRDS);
+    this.birds.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.birds.customDepthMaterial = posed(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), null);
+    this.birds.frustumCulled = false; // (their bounds change every frame: hidden instead when no flock is near)
+    this.birds.count = 0;
+    this.birds.visible = false;
+    scene.add(this.birds);
+
+    const pgeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    this.aBorn = new THREE.InstancedBufferAttribute(new Float32Array(MAX_PRINTS).fill(-1e9), 1);
+    pgeo.setAttribute('aBorn', this.aBorn);
+    const pmat = new THREE.MeshBasicMaterial({
+      map: printTexture(),
+      color: 0x7088aa,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    this.printNow = { value: 0 };
+    pmat.onBeforeCompile = (shader) => {
+      shader.uniforms.uNow = this.printNow;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aBorn;\nuniform float uNow;\nvarying float vFade;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\nvFade = 1.0 - smoothstep(${PRINT_LIFE * 0.35}.0, ${PRINT_LIFE}.0, uNow - aBorn);`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vFade;')
+        .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.a *= vFade;');
+    };
+    pmat.customProgramCacheKey = () => 'bonhomme-bird-prints';
+    this.prints = new THREE.InstancedMesh(pgeo, pmat, MAX_PRINTS);
+    this.prints.frustumCulled = false;
+    this.prints.count = 0;
+    this.prints.visible = false;
+    this.prints.renderOrder = -1;
+    scene.add(this.prints);
+  }
+
+  #reset() {
+    this.live.clear();
+    this.flown.clear();
+    this.nPrint = 0;
+    this.prints.count = 0;
+    this.prints.visible = false;
+  }
+
+  #print(x, z, h, s) {
+    const i = this.nPrint++ % MAX_PRINTS;
+    E.set(0, h + Math.PI, 0);
+    Q.setFromEuler(E);
+    M.compose(P.set(x, 0.3, z), Q, S.set(s, 1, s));
+    this.prints.setMatrixAt(i, M);
+    this.aBorn.array[i] = this.now;
+    this.prints.instanceMatrix.needsUpdate = true;
+    this.aBorn.needsUpdate = true;
+    this.prints.count = Math.min(this.nPrint, MAX_PRINTS);
+    this.prints.visible = true;
+  }
+
+  #spawn(spec, cap) {
+    const r = rngInt(spec.seed);
+    const birds = [];
+    for (let k = 0; k < Math.min(spec.n, cap); k++) {
+      // sparrows with a few robins among them, robins with sparrows, crows alone
+      const sp = spec.species === 2 ? 2 : r() < (spec.species === 1 ? 0.6 : 0.15) ? 1 : 0;
+      const a = r() * Math.PI * 2;
+      const d = Math.sqrt(r()) * FLOCK_R * 0.85;
+      birds.push({
+        sp,
+        s: SIZE * SCALE[sp] * (0.9 + r() * 0.2),
+        x: spec.x + Math.cos(a) * d,
+        z: spec.z + Math.sin(a) * d,
+        y: 0,
+        h: r() * Math.PI * 2,
+        mode: 'idle',
+        t: r() * 900,
+        n: 0,
+        peck: 0,
+        wing: FOLD,
+        pitch: 0,
+        side: 1,
+        r,
+      });
+    }
+    return { spec, birds, fled: false, t: 0 };
+  }
+
+  update(renderer, sim, chunks, view, zTop, zBot, dt) {
+    const cap = PER_FLOCK[renderer.quality] || 0;
+    if (sim.seed !== this.seed || (sim.tick <= 2 && (this.flown.size || this.nPrint))) {
+      if (sim.seed !== this.seed) this.specs.clear();
+      this.seed = sim.seed;
+      this.#reset();
+    }
+    if (!cap) {
+      this.birds.visible = false;
+      this.prints.visible = false;
+      this.live.clear();
+      return;
+    }
+    const step = Math.min(50, dt || 16);
+    this.now += step;
+    this.printNow.value = this.now;
+
+    // the flocks of the chunks in view (a flock that flew away stays gone)
+    const want = new Set();
+    for (const c of chunks) {
+      const y0 = -c.i * CHUNK;
+      if (c.i < 3 || y0 > zBot + 100 || y0 + CHUNK < zTop - 100) continue;
+      const key = `${sim.seed}|${c.i}`;
+      if (!this.specs.has(key)) {
+        const boxes = sim.shops
+          ? sim.shops
+              .upTo(y0)
+              .filter((sh) => Math.abs(sh.y - (y0 + CHUNK / 2)) < CHUNK + 400)
+              .map((sh) => shopBox(sh))
+          : [];
+        this.specs.set(
+          key,
+          flockOf(sim.seed, c, (k) => sim.chunk(k), boxes),
+        );
+        if (this.specs.size > 96) this.specs.delete(this.specs.keys().next().value);
+      }
+      const spec = this.specs.get(key);
+      if (!spec || this.flown.has(spec.id)) continue;
+      want.add(spec.id);
+      if (!this.live.has(spec.id)) this.live.set(spec.id, this.#spawn(spec, cap));
+    }
+    for (const [id, f] of this.live) if (!want.has(id) && !f.fled) this.live.delete(id);
+
+    const actors = [];
+    const p = sim.p;
+    if (p && !p.dead) actors.push({ x: p.x, y: p.y, local: true });
+    for (const o of view.others || []) if (!o.dead) actors.push({ x: o.x, y: o.y, local: false });
+
+    let n = 0;
+    const A = this.aBird.array;
+    for (const [id, f] of this.live) {
+      const sp = f.spec;
+      if (!f.fled) {
+        let near = null;
+        let best = SCARE_R * SCARE_R;
+        for (const a of actors) {
+          const d2 = (a.x - sp.x) ** 2 + (a.y - sp.z) ** 2;
+          if (d2 < best) ((best = d2), (near = a));
+        }
+        if (near) this.#scare(f, near, p);
+      }
+      let alive = 0;
+      for (const b of f.birds) {
+        if (b.mode === 'gone') continue;
+        alive++;
+        if (b.mode === 'fly') this.#fly(b, step);
+        else this.#ground(b, f, step);
+        if (n >= MAX_BIRDS) continue;
+        E.set(b.pitch, b.h, 0);
+        Q.setFromEuler(E);
+        M.compose(P.set(b.x, b.y, b.z), Q, S.setScalar(b.s));
+        this.birds.setMatrixAt(n, M);
+        A[n * 4] = b.sp;
+        A[n * 4 + 1] = b.wing;
+        A[n * 4 + 2] = b.peck;
+        n++;
+      }
+      if (!alive) this.live.delete(id);
+    }
+    this.birds.count = n;
+    this.birds.visible = n > 0;
+    if (n) {
+      this.birds.instanceMatrix.needsUpdate = true;
+      this.aBird.needsUpdate = true;
+      this.birds.castShadow = Boolean(renderer.q.shadows);
+    }
+    if (this.prints.visible && this.now - this.lastPrint > PRINT_LIFE) this.prints.visible = false;
+  }
+
+  #scare(f, a, p) {
+    f.fled = true;
+    this.flown.add(f.spec.id);
+    let dmin = Infinity;
+    for (const b of f.birds) dmin = Math.min(dmin, Math.hypot(b.x - a.x, b.z - a.y));
+    for (const b of f.birds) {
+      const r = b.r;
+      const dx = b.x - a.x;
+      const dz = b.z - a.y;
+      const d = Math.hypot(dx, dz) || 1;
+      // away from him (and a little up the screen or down, at random), the nearest first
+      const ang = Math.atan2(dx, dz) + (r() - 0.5) * 1.3;
+      b.fly = {
+        delay: (d - dmin) * 4 + r() * 280,
+        dx: Math.sin(ang),
+        dz: Math.cos(ang),
+        v: 0.02,
+        vmax: 0.13 + r() * 0.06,
+        vy: 0.035 + r() * 0.03,
+        ph: r() * 6.28,
+        t: 0,
+      };
+    }
+    // a soft flutter: loud for him, softer for one scared by somebody else near him
+    const dp = p && !p.dead ? Math.hypot(f.spec.x - p.x, f.spec.z - p.y) : Infinity;
+    if (a.local) audio.play?.('flock', Math.min(1, f.birds.length / 14));
+    else if (dp < 450) audio.play?.('flock', 0.35);
+  }
+
+  #ground(b, f, step) {
+    const r = b.r;
+    if (b.fly) {
+      b.fly.delay -= step;
+      if (b.fly.delay <= 0) {
+        b.mode = 'fly';
+        b.y = Math.max(b.y, 0.5);
+        b.peck = 0;
+        return;
+      }
+      if (b.mode === 'peck') b.mode = 'idle'; // heads up
+    }
+    b.t -= step;
+    if (b.mode === 'idle') {
+      b.peck *= 0.8;
+      b.wing = FOLD;
+      if (b.t > 0) return;
+      const u = r();
+      if (b.fly) b.t = 100;
+      else if (u < 0.5) ((b.mode = 'peck'), (b.n = 1 + Math.floor(r() * 4)), (b.t = PECK_MS));
+      else if (u < 0.88) this.#hop(b, f, b.sp === 2 ? 2 + Math.floor(r() * 4) : 1 + Math.floor(r() * 3));
+      else ((b.mode = 'turn'), (b.h0 = b.h), (b.h1 = b.h + (r() - 0.5) * 2.6), (b.t = 220));
+    } else if (b.mode === 'peck') {
+      b.peck = Math.sin(Math.PI * (1 - Math.max(0, b.t) / PECK_MS)) * 1.05;
+      b.pitch = b.peck * 0.22;
+      if (b.t > 0) return;
+      b.peck = 0;
+      b.pitch = 0;
+      if (--b.n > 0) b.t = PECK_MS + r() * 60;
+      else ((b.mode = 'idle'), (b.t = 250 + r() * 900));
+    } else if (b.mode === 'turn') {
+      const u = 1 - Math.max(0, b.t) / 220;
+      b.h = b.h0 + (b.h1 - b.h0) * u;
+      b.y = Math.sin(Math.PI * u) * 0.5 * b.s;
+      if (b.t <= 0) ((b.y = 0), (b.mode = 'idle'), (b.t = 200 + r() * 700));
+    } else if (b.mode === 'hop') {
+      const H = b.hop;
+      const u = Math.min(1, 1 - b.t / H.ms);
+      b.x = H.x0 + (H.x1 - H.x0) * u;
+      b.z = H.z0 + (H.z1 - H.z0) * u;
+      b.y = Math.sin(Math.PI * u) * H.lift;
+      b.wing = FOLD + Math.sin(Math.PI * u) * (b.sp === 2 ? 0.1 : 0.35);
+      if (b.t > 0) return;
+      b.y = 0;
+      this.#feet(b);
+      if (--b.n > 0) this.#hop(b, f, b.n, true);
+      else ((b.mode = 'idle'), (b.t = 300 + r() * 1100));
+    }
+  }
+
+  /** The next hop (a step, for a crow), toward somewhere in the flock. */
+  #hop(b, f, n, chain = false) {
+    const r = b.r;
+    const sp = f.spec;
+    let h = (chain ? b.h : b.h + (r() - 0.5) * 1.6) + (r() - 0.5) * 0.4;
+    const walk = b.sp === 2;
+    const len = (walk ? 1.6 : 2.4 + r() * 1.8) * b.s;
+    if (Math.hypot(b.x + Math.sin(h) * len - sp.x, b.z + Math.cos(h) * len - sp.z) > FLOCK_R) h = Math.atan2(sp.x - b.x, sp.z - b.z) + (r() - 0.5) * 0.9;
+    b.h = h;
+    b.n = n;
+    b.mode = 'hop';
+    const ms = walk ? 230 : 150 + r() * 40;
+    b.t = ms;
+    b.hop = { x0: b.x, z0: b.z, x1: b.x + Math.sin(h) * len, z1: b.z + Math.cos(h) * len, ms, lift: (walk ? 0.25 : 0.9) * b.s };
+  }
+
+  /** Prints where it landed: both feet side by side (a hop), one foot (a crow's step). */
+  #feet(b) {
+    const cx = Math.cos(b.h);
+    const sx = -Math.sin(b.h);
+    const w = 0.55 * b.s;
+    const ps = 1.6 * b.s;
+    if (b.sp === 2) {
+      b.side = -b.side;
+      this.#print(b.x + cx * w * b.side, b.z + sx * w * b.side, b.h + b.side * 0.15, ps);
+    } else {
+      for (const sd of [-1, 1]) this.#print(b.x + cx * w * sd, b.z + sx * w * sd, b.h + sd * 0.2, ps);
+    }
+    this.lastPrint = this.now;
+  }
+
+  #fly(b, step) {
+    const F = b.fly;
+    F.t += step;
+    F.v = Math.min(F.vmax, F.v + step * 0.0004);
+    F.vy = Math.min(0.16, F.vy + step * 0.00004);
+    b.x += F.dx * F.v * step;
+    b.z += F.dz * F.v * step;
+    b.y += F.vy * step;
+    b.h = Math.atan2(F.dx, F.dz);
+    b.pitch = -0.45;
+    b.peck = -0.15;
+    b.wing = 0.15 + Math.sin(F.ph + F.t * 0.055) * 1.0;
+    if (F.t > 4000 || b.y > 320) b.mode = 'gone';
+  }
+}
