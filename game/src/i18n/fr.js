@@ -133,7 +133,6 @@ export default {
 
   // ── Accueil, scores, en ligne ──
   'home.allTime': 'Record absolu sur cet appareil',
-  'home.gettingReady': 'Préparation…',
   'scores.everyone': 'tout le monde',
   'scores.device': 'cet appareil',
   'scores.row': '{dist} m',

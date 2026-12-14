@@ -33,18 +33,18 @@ export function startRun() {
 }
 
 let readyWait = null;
+/** The button pressed stays pushed in (aria-busy, style.css) until the 3D view is ready; presses meanwhile do nothing. */
 function whenReady(go) {
   if (readyWait) return;
-  const label = $('btn-play').lastElementChild;
-  const was = label.textContent;
+  const btn = $(app.screen === 'dead' ? 'btn-again' : 'btn-play');
   const mode = app.mode;
   const t0 = performance.now();
-  label.textContent = t('home.gettingReady');
+  btn.setAttribute('aria-busy', 'true');
   readyWait = setInterval(() => {
     if (ctx.renderer.ready === false && performance.now() - t0 < 8000) return;
     clearInterval(readyWait);
     readyWait = null;
-    label.textContent = was;
+    btn.removeAttribute('aria-busy');
     if (app.mode === mode) go();
   }, 50);
 }
