@@ -55,7 +55,12 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps
+      # Browsers (~10 s) and their system deps (apt, ~30 s). Caching the browsers saves nothing (the
+      # restore takes as long as the download) and the Playwright image is a 1 GB pull (seen at 6 min).
+      # The runner's Microsoft apt repo isn't needed here, and once failed the job with a 403.
+      - run: |
+          (grep -rl packages.microsoft.com /etc/apt/sources.list.d || true) | xargs -r sudo rm -f
+          pnpm exec playwright install --with-deps
       - run: pnpm test:e2e
       - uses: actions/upload-artifact@v4
         if: failure()
