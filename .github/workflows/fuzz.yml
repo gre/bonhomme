@@ -1,0 +1,39 @@
+name: fuzz
+
+# Every night: random villages and runs, the same hashes in Node, Chromium, Firefox and WebKit, and the
+# server's replay to the same score (test/fuzz.js). The log prints the seed and the command to reproduce.
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'Fuzz seed (empty: random)'
+        required: false
+      runs:
+        description: 'Runs'
+        required: false
+        default: '300'
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # as in test.yml: the runner's Microsoft apt repo isn't needed, and once failed the job with a 403
+      - run: |
+          (grep -rl packages.microsoft.com /etc/apt/sources.list.d || true) | xargs -r sudo rm -f
+          pnpm exec playwright install --with-deps
+      - run: pnpm test:fuzz --runs="${RUNS:-300}" ${SEED:+--seed="$SEED"}
+        env:
+          SEED: ${{ inputs.seed }}
+          RUNS: ${{ inputs.runs }}

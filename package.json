@@ -3,6 +3,7 @@
   "private": true,
   "description": "Bonhomme: a snowman runner. Dev tooling only: the game itself (game/) needs no build.",
   "license": "GPL-3.0-or-later",
+  "type": "module",
   "scripts": {
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
@@ -10,6 +11,7 @@
     "test:sim": "node --test \"test/*.test.js\"",
     "test:server": "pnpm -C server test",
     "test:e2e": "playwright test",
+    "test:fuzz": "node test/fuzz.js",
     "dev:server": "pnpm -C server dev",
     "dev:game": "serve -l 4173 --no-clipboard .",
     "test:protocol": "node --test --test-concurrency=1 \"test/protocol/*.test.js\"",
@@ -17,11 +19,10 @@
     "fixtures": "node server/test/make-fixtures.js"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.0",
     "oxfmt": "0.82.0",
     "playwright": "1.66.0",
-    "@playwright/test": "1.66.0",
-    "ws": "^8.18.0",
-    "serve": "^14.2.4"
-  },
-  "type": "module"
+    "serve": "^14.2.4",
+    "ws": "^8.18.0"
+  }
 }
