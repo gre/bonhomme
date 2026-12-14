@@ -9,13 +9,21 @@ test.use({ viewport: { width: 480, height: 360 }, launchOptions: { args: ['--use
 test.describe.configure({ mode: 'serial', timeout: 300_000 }); // WebGL in software: a slow page
 
 let w;
-test.beforeAll(async () => {
-  w = await startWorker(8797);
+test.beforeAll(async ({}, info) => {
+  w = await startWorker(8797, { logFile: `test-results/wrangler-${info.project.name}.log` }); // kept by CI on a failure
 });
 test.afterAll(() => w?.stop());
 
 /** The page's online backend, read from inside the page. */
 const be = (page, f) => page.evaluate(`import('/game/src/app/state.js').then(({ ctx }) => (${f})(ctx.backend))`);
+
+/** The verdict on the run just ended, as the page got it, and what explains it: the run's facts, the page's
+ *  clock, the sockets opened, the last refusals ('x'). */
+const verdictOf = (page) =>
+  page.evaluate(`import('/game/src/app/state.js').then(({ app, ctx }) => {
+    const runId = app.run?.result?.runId;
+    return { runId, v: runId ? ctx.backend.verdict(runId) : null, trace: ctx.backend.trace(), mode: app.mode };
+  })`);
 
 const progress = (page) => page.evaluate(`import('/game/src/app/state.js').then(({ app }) => app.mode === 'playing' ? app.sim.p.maxProgress : 0)`);
 
@@ -35,7 +43,29 @@ test('a run comes back verified, and the end screen says so', async ({ page }) =
   await expect.poll(goneOrDead, { timeout: 120_000 }).toBe(true);
   await page.keyboard.up('ArrowUp');
   await expect(page.locator('#screen-dead')).toBeVisible({ timeout: 150_000 });
-  await expect(page.locator('#dead-verdict')).toHaveText(/Verified/, { timeout: 60_000 });
+  // not verified: say why (the server's reason, the run's timing, the socket) rather than only the end screen's
+  // words. No runId: the server never heard of this run (not online at its start, or its end not sent)
+  const sent = await verdictOf(page);
+  if (!sent.runId) throw new Error(`the run was not sent to the server: ${JSON.stringify(sent.trace)}`);
+  // 'lost' after 20 s without an answer, but a late verdict still replaces it: wait for one up to 60 s
+  await expect
+    .poll(async () => (await verdictOf(page)).v?.status ?? '', { timeout: 60_000 })
+    .not.toMatch(/^(lost)?$/)
+    .catch(() => {});
+  const got = await verdictOf(page);
+  if (got.v?.status !== 'verified') {
+    const end = got.trace.ends.find((e) => e.runId === got.runId);
+    throw new Error(
+      [
+        `verdict ${got.v?.status} (why: ${got.v?.why ?? '?'}${got.v?.lag != null ? `, ${got.v.lag} ms after the expected end, server side` : ''})`,
+        `run ${got.runId}: ${end ? `startTick ${end.startTick}, ${end.ticks} ticks, sent ${end.late} ms after its expected end on the page's clock, socket ${end.open ? 'open' : 'closed'}` : 'no end sent'}`,
+        `page clock − Date.now(): ${got.trace.clockOffset} ms (synced: ${got.trace.synced}); sockets opened: ${got.trace.opens}`,
+        `server refusals ('x'): ${JSON.stringify(got.trace.errors)}`,
+        `verdict: ${JSON.stringify(got.v)}`,
+      ].join('\n'),
+    );
+  }
+  await expect(page.locator('#dead-verdict')).toHaveText(/Verified/, { timeout: 10_000 });
   // the first run in the ranking asks for a name; given, it is in the ranking
   await expect(page.locator('#dead-name-form')).toBeVisible();
   await page.fill('#dead-name-input', 'PLAYWRIGHT');

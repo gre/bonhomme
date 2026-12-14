@@ -51,6 +51,7 @@ describe('runs', () => {
     const v = await c.next('v', (m) => m[1] === run.runId, 15_000);
     assert.equal(v[2], false);
     assert.equal(v[6], 'mismatch');
+    assert.equal(v[7], 'replay');
     c.close();
   });
 
@@ -61,6 +62,7 @@ describe('runs', () => {
     c.send(['e', 'no-ticket', 50, 100, -500, 300, [25, 300]]);
     const v = await c.next('v', (m) => m[1] === 'no-ticket');
     assert.equal(v[6], 'rejected');
+    assert.equal(v[7], 'norun'); // no 's' on this connection: the Room answers
     c.close();
   });
 });
