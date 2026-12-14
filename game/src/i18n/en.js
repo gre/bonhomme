@@ -145,7 +145,6 @@ export default {
 
   // ── Home, scores, online ──
   'home.allTime': 'All-time best on this device',
-  'home.gettingReady': 'Getting ready…',
   'scores.everyone': 'everyone',
   'scores.device': 'this device',
   'scores.row': '{dist} m',
