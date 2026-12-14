@@ -97,6 +97,8 @@ test('the keys made from names exist: periods, items, objects, scarves, quality 
     need.push(`sign.${k}.top`, `sign.${k}.name`);
   for (const k of ['choc', 'pole', 'luge', 'atelier', 'patin']) need.push(`sign.arrow.${k}`);
   for (const l of ['en', 'fr']) need.push(`lang.${l}`, `lang.${l}.title`);
+  for (const h of ['left', 'right']) need.push(`touch.hand.${h}`);
+  for (const z of ['s', 'm', 'l']) need.push(`touch.size.${z}`, `touch.size.${z}.title`);
   assert.deepEqual(
     need.filter((k) => !(k in en)),
     [],

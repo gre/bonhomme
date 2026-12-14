@@ -28,6 +28,12 @@ export function writeText(key, value) {
   }
 }
 
+/** One of a few allowed values (a saved choice), else the fallback. */
+export function readChoice(key, allowed, fallback) {
+  const v = readText(key);
+  return allowed.includes(v) ? v : fallback;
+}
+
 export function readJSON(key, fallback = null) {
   try {
     const raw = localStorage.getItem(key);
