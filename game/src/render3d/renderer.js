@@ -2701,6 +2701,13 @@ const JOB_AHEAD = 1800;
 /** A piece this close to the top edge of the view (or in it) must be complete: its job is finished at once. */
 const DEADLINE = 60;
 
+// Impact frames: our snowman hit by a vehicle. The drawn picture holds (the sim and the world clock go on
+// underneath) and the camera punches in along the hit, then catches up with the live view.
+// s: the strength, 0.6 a survived car, 0.8 a plough / train, 1 a hit that kills.
+const IMPACT_HOLD = (s) => 40 + 50 * s; // ms the picture holds: 70 (car), 80, 90 (killed)
+const IMPACT_PUNCH_MS = 220; // the camera eases back from the punch
+const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+
 // ── the renderer ─────────────────────────────────────────────────────────
 
 export class Renderer3D {
@@ -3445,6 +3452,7 @@ export class Renderer3D {
   }
 
   resize() {
+    if (this.impact?.drawn) ((this.impact.holding = false), (this.impact.age = Math.max(this.impact.age, IMPACT_HOLD(this.impact.s)))); // a new size clears the canvas: no held picture to keep
     const cw = this.canvas.clientWidth || innerWidth;
     const ch = this.canvas.clientHeight || innerHeight;
     this.cw = cw;
@@ -3580,6 +3588,7 @@ export class Renderer3D {
 
   // ── camera ──
   follow(p, dt, snap = false, dying = false) {
+    if (!snap && this.impact?.holding) return; // the held frame: the camera waits too
     // Keep comfortable room below the snowman (extra on portrait/mobile so it sits cleanly above the action buttons).
     const portrait = this.cw && this.ch && this.cw < this.ch;
     // portrait: the pad (room above the action buttons) keeps its size on screen when the camera breathes out
@@ -3633,6 +3642,7 @@ export class Renderer3D {
     this.lead = this.leadV = 0;
     this.zoom = this.zoomAll = undefined;
     this.camAlt = 0;
+    this.impact = this.heldPath = this.heldDash = null;
     for (const id of [...this.deathAnims.keys()]) this.#clearDeathAnim(id);
     this.trails.reset();
     for (const t of this.texts) t.sprite.visible = false;
@@ -3875,6 +3885,7 @@ export class Renderer3D {
       // a shot that ends on the snowman (eaten, burning him) leaves no splash on the ground (#updateBalls);
       // the others' events are about their own copy of the world, not the balls drawn here
       if ((e.k === 'snow' || e.k === 'fire') && !other) (this.ballsAway ||= []).push(e.x, e.y);
+      if (!other && (e.k === 'car' || e.k === 'truck' || e.k === 'plow' || e.k === 'train')) this.#impact(e, sim);
       if (e.k === 'snow') {
         this.burst(e.x, e.y, 9, { color: [1, 1, 1], speed: 0.09, size: 4 + 6 * e.s, life: 520, up: 0.12 });
         num(e.x, e.y, '+' + Math.max(1, Math.round(e.v)), '#2b7bd6');
@@ -4051,6 +4062,37 @@ export class Renderer3D {
     }
   }
 
+  /** Our snowman hit by a vehicle (e: its sim event): the impact frame (see IMPACT_HOLD). */
+  #impact(e, sim) {
+    const s = e.life > 0 ? (e.k === 'car' || e.k === 'truck' ? 0.6 : 0.8) : 1;
+    if (this.impact && this.impact.s > s) return; // a weaker hit right after a stronger one: the stronger one goes on
+    const c = e.k === 'car' ? e : sim.lastCause || {};
+    const v = Math.hypot(c.vx || 0, c.vy || 0);
+    const calm = !!reducedMotion?.matches; // no punch
+    this.impact = { s, age: 0, drawn: false, dx: v ? c.vx / v : 0, dz: v ? (c.vy || 0) / v : 0, punch: calm ? 0 : s };
+  }
+
+  /** Time of the impact frame, once its picture is drawn. True while the picture holds. */
+  #stepImpact(dt) {
+    const im = this.impact;
+    if (!im?.drawn) return false;
+    im.age += dt;
+    const after = im.age - IMPACT_HOLD(im.s);
+    // it holds until the frame nearest the end (the held picture shows from the frame before the first step)
+    im.holding = after + dt / 2 < 0;
+    if (im.holding) return true;
+    if (after > IMPACT_PUNCH_MS) this.impact = null;
+    return false;
+  }
+
+  /** The camera punch of the impact frame, 1 → 0 (eased back after the hold). */
+  #punch() {
+    const im = this.impact;
+    if (!im?.punch) return 0;
+    const u = Math.max(0, im.age - IMPACT_HOLD(im.s)) / IMPACT_PUNCH_MS;
+    return u >= 1 ? 0 : im.punch * (1 - u) ** 3;
+  }
+
   burst(x, z, n, o) {
     if (this.fx.length > 1400) return;
     for (let i = 0; i < n; i++) {
@@ -4112,6 +4154,7 @@ export class Renderer3D {
   foot() {} // the trails texture records every move (see trails.js)
 
   update(dt) {
+    if (this.#stepImpact(dt)) return; // the held frame: nothing of the picture moves
     this.time += dt;
     for (const [id, a] of this.deathAnims) this.#updateDeathAnim(id, a, dt);
     if (this.wrecks?.length || this.debris?.live) this.#stepWrecks(dt);
@@ -4279,6 +4322,19 @@ export class Renderer3D {
 
   // ── frame ──
   draw(view) {
+    // the impact frame: the picture of the hit stays on the canvas while it holds (the world goes on)
+    if (this.impact && !this.impact.drawn) this.impact.drawn = true;
+    else if (this.impact?.holding) {
+      // the grooves of the held ticks are drawn with the next picture
+      if (view.me?.path?.length) ((this.heldPath ||= []).push(...view.me.path), (this.heldDash ||= []).push(...(view.me.dashPath || [])));
+      this.lastTime = view.time; // the camera's eases (breath, dive, height) wait too: no catch-up step after the hold
+      return;
+    }
+    if (this.heldPath && view.me) {
+      view.me.path = this.heldPath.concat(view.me.path || []);
+      view.me.dashPath = this.heldDash.concat(view.me.dashPath || []);
+    }
+    this.heldPath = this.heldDash = null;
     this.drawN = (this.drawN || 0) + 1;
     const sim = view.sim;
     this.#warmStep(sim);
@@ -4306,15 +4362,18 @@ export class Renderer3D {
     this.zoom = this.speedZoom * Math.min(this.breath, Math.max(1, BREATH_CAP / this.speedZoom));
     // with a high bounce on top, no further than before (×1.46, what #visHalfX counts on), unless the speed / death zoom is
     this.zoomAll = Math.min(this.zoom * altZoom, Math.max(1.46, this.speedZoom * altZoom));
-    const dist = this.dist * this.zoomAll;
+    const punch = this.#punch();
+    const dist = this.dist * this.zoomAll * (1 - 0.07 * punch); // the punch: in closer (inside the ×1.46 bound)…
     const tanH = Math.tan(((this.fov / 2) * Math.PI) / 180);
     const hf = ((this.fov / 2) * Math.PI) / 180;
     // the bottom edge of the screen sees exactly camBottom (lowest point the snowman can go back to)
     const focusZ = this.camBottom - dist * (Math.cos(PITCH) - Math.sin(PITCH) / Math.tan(PITCH + hf));
     const shx = this.shake ? (Math.random() - 0.5) * this.shake : 0;
     const shy = this.shake ? (Math.random() - 0.5) * this.shake : 0;
-    this.camera.position.set(W / 2 + shx, dist * Math.sin(PITCH) + this.camAlt + shy, focusZ + dist * Math.cos(PITCH));
-    this.camera.lookAt(W / 2 + shx * 0.5, this.camAlt * 0.55, focusZ);
+    const pux = punch && this.impact.dx * 9 * punch; // …and shoved along the hit
+    const puz = punch && this.impact.dz * 9 * punch;
+    this.camera.position.set(W / 2 + shx + pux, dist * Math.sin(PITCH) + this.camAlt + shy, focusZ + dist * Math.cos(PITCH) + puz);
+    this.camera.lookAt(W / 2 + shx * 0.5 + pux, this.camAlt * 0.55, focusZ + puz);
     this.viewTop = focusZ + dist * (Math.cos(PITCH) - Math.sin(PITCH) / Math.tan(PITCH - hf)); // ground at the top edge
     this.viewBottom = this.camBottom;
     if (this.q.farClip) {
