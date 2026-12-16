@@ -22,10 +22,13 @@ Read `README.md` for the layout.
 Every feature keeps or improves rendering performance. The reference is the slowest device of the family, a
 Mali-T830 tablet (Android 10, Chrome 138): at low it draws only 0.1 Mpx, yet before the December 2026 perf work
 it spent ~14 ms a frame in three's `render()` for ~95 draw calls, ~150 µs of JS per draw call (10.4–11.3 ms
-since its first lot, docs/PERF.md). It is CPU-bound: every draw call and every program switch counts.
+since its first lot, docs/PERF.md). It is CPU-bound, and program switches weigh most: the first lot cut them and
+`render()` by a quarter, while later merges that removed 10–13 draw calls without fewer switches showed no gain
+there, and a culling pass walking every piece each frame cost more than it saved. Keep a perf change only if the
+tablet shows it.
 
 - Inside each rigid part, one mesh per material: `mergePivot` (`render3d/models.js`). Repeated things: one `InstancedMesh` (`render3d/instanced.js`). Never the same material on a `Mesh` and an `InstancedMesh` (`withTwin`): three re-selects the program every frame.
-- `castShadow` only where the shadow shows. Hide a mesh while it is empty (instance count 0, empty draw range). Keep what is off screen out of both passes.
+- `castShadow` only where the shadow shows. Hide a mesh while it is empty (instance count 0, empty draw range). Per-frame JS that decides what to draw (culling, sorting) costs too: keep it only if the tablet shows a net gain.
 - Upload only what changed (`addUpdateRange`). No allocation per frame: reuse arrays, vectors, matrices.
 - Build heavy things in steps (`render3d/jobs.js`), ahead of the view. Dispose what you build (geometries, materials, textures) when it goes.
 - A quality key must exist in `Q` (`render3d/renderer.js`): never read a key no level defines (`this.q.low` never existed, so its code never ran).

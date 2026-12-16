@@ -129,3 +129,9 @@ The test counts; the cost of a count comes from real devices (lab runner, `?prof
   materials shared between a `Mesh` and an `InstancedMesh` (a program re-selected every frame), roads in 3 to 5
   meshes each, pieces built ahead off screen still drawn, and a quality key no level defines (`this.q.low`; listed
   in the test as a known bug until its fix lands).
+- Then, measured against that first lot on the Mali (3 interleaved passes each): merging the grizzly, start
+  fence, merchant stall, echoes' depth copies, cannons, roads, scoreboard, barriers and fauna removes 10–13 draw
+  calls a frame at low (about 30 at medium/high, shadows included) but leaves program switches at ~40 and
+  `render()` unchanged within noise (frozen frame 10.9–11.4 vs 11.0–12.6 ms with a culling pass, 10.6–10.9 without
+  it). A culling pass that tested every piece built ahead against the frustum each frame cost 0.5–1 ms more than
+  it saved, and was dropped. On this device the lever is program switches, then draw calls.

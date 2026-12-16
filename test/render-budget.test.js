@@ -30,7 +30,7 @@ const KNOWN_MISSING = {
 const ADVICE = [
   'What to do (AGENTS.md « Performance »): merge the meshes of each rigid part, one per material (mergePivot, render3d/models.js);',
   'draw repeated things with one InstancedMesh (render3d/instanced.js); never give one material to both a Mesh and an InstancedMesh',
-  '(withTwin); hide a mesh while it is empty; keep what is off screen out of the passes (culling, jobs built ahead); castShadow only',
+  '(withTwin); hide a mesh while it is empty; castShadow only',
   'where the shadow shows. If the cost is worth it: raise the budget in the same PR (node test/render-budget.test.js --write) and justify',
   'it in the PR body.',
 ].join('\n');

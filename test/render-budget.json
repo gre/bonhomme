@@ -9,7 +9,7 @@
   "tiers": {
     "low": {
       "main": {
-        "cannons": [53, 59],
+        "cannons": [45, 50],
         "merchant": [25, 28],
         "grizzly": [23, 26],
         "zones": [23, 26],
@@ -32,7 +32,6 @@
         "falls": [2, 3],
         "gold": [2, 3],
         "hazards": [2, 3],
-        "uploads": [2, 3],
         "ground": [1, 2],
         "other": [1, 2],
         "splashes": [1, 2],
@@ -41,20 +40,20 @@
       "shadow": {},
       "frames": {
         "menu": {
-          "draws": [41, 46],
-          "switches": [25, 28]
+          "draws": [45, 50],
+          "switches": [28, 31]
         },
         "start": {
-          "draws": [68, 75],
-          "switches": [37, 41]
+          "draws": [70, 77],
+          "switches": [39, 43]
         },
         "grizzly": {
-          "draws": [170, 187],
-          "switches": [66, 73]
+          "draws": [174, 192],
+          "switches": [67, 74]
         },
         "merchant": {
-          "draws": [104, 115],
-          "switches": [46, 51]
+          "draws": [109, 120],
+          "switches": [48, 53]
         }
       }
     },
@@ -70,8 +69,8 @@
         "items": [16, 18],
         "reactives": [16, 18],
         "snowman": [13, 15],
-        "roads": [9, 10],
-        "decor": [7, 8],
+        "roads": [11, 13],
+        "decor": [8, 9],
         "pines": [7, 8],
         "board": [5, 6],
         "crowd": [5, 6],
@@ -82,19 +81,18 @@
         "fence": [3, 4],
         "fences": [3, 4],
         "lines": [3, 4],
-        "other": [3, 4],
-        "uploads": [3, 4],
         "falls": [2, 3],
         "flocks": [2, 3],
         "gold": [2, 3],
+        "hazards": [2, 3],
         "fog": [1, 2],
         "ground": [1, 2],
-        "hazards": [1, 2],
+        "other": [1, 2],
         "splashes": [1, 2],
         "wildfire": [1, 2]
       },
       "shadow": {
-        "zones": [26, 29],
+        "zones": [34, 38],
         "grizzly": [23, 26],
         "merchant": [20, 22],
         "cannons": [12, 14],
@@ -102,6 +100,7 @@
         "placards": [8, 9],
         "snowman": [8, 9],
         "pines": [7, 8],
+        "hazards": [6, 7],
         "crowd": [5, 6],
         "decor": [5, 6],
         "barriers": [4, 5],
@@ -110,27 +109,26 @@
         "crossroads": [2, 3],
         "falls": [2, 3],
         "fences": [2, 3],
-        "other": [2, 3],
         "balls": [1, 2],
         "fence": [1, 2],
         "flocks": [1, 2]
       },
       "frames": {
         "menu": {
-          "draws": [133, 147],
-          "switches": [49, 54]
+          "draws": [144, 159],
+          "switches": [54, 60]
         },
         "start": {
-          "draws": [163, 180],
-          "switches": [59, 65]
+          "draws": [172, 190],
+          "switches": [61, 68]
         },
         "grizzly": {
-          "draws": [277, 305],
-          "switches": [72, 80]
+          "draws": [296, 326],
+          "switches": [75, 83]
         },
         "merchant": {
-          "draws": [203, 224],
-          "switches": [67, 74]
+          "draws": [226, 249],
+          "switches": [70, 77]
         }
       }
     },
@@ -146,8 +144,8 @@
         "items": [16, 18],
         "reactives": [16, 18],
         "snowman": [13, 15],
-        "roads": [9, 10],
-        "decor": [7, 8],
+        "roads": [11, 13],
+        "decor": [8, 9],
         "pines": [7, 8],
         "board": [5, 6],
         "crowd": [5, 6],
@@ -158,19 +156,18 @@
         "fence": [3, 4],
         "fences": [3, 4],
         "lines": [3, 4],
-        "other": [3, 4],
-        "uploads": [3, 4],
         "falls": [2, 3],
         "flocks": [2, 3],
         "gold": [2, 3],
+        "hazards": [2, 3],
         "fog": [1, 2],
         "ground": [1, 2],
-        "hazards": [1, 2],
+        "other": [1, 2],
         "splashes": [1, 2],
         "wildfire": [1, 2]
       },
       "shadow": {
-        "zones": [26, 29],
+        "zones": [34, 38],
         "grizzly": [23, 26],
         "merchant": [20, 22],
         "cannons": [12, 14],
@@ -178,6 +175,7 @@
         "placards": [8, 9],
         "snowman": [8, 9],
         "pines": [7, 8],
+        "hazards": [6, 7],
         "crowd": [5, 6],
         "decor": [5, 6],
         "barriers": [4, 5],
@@ -186,27 +184,26 @@
         "crossroads": [2, 3],
         "falls": [2, 3],
         "fences": [2, 3],
-        "other": [2, 3],
         "balls": [1, 2],
         "fence": [1, 2],
         "flocks": [1, 2]
       },
       "frames": {
         "menu": {
-          "draws": [150, 165],
-          "switches": [62, 69]
+          "draws": [161, 178],
+          "switches": [67, 74]
         },
         "start": {
-          "draws": [183, 202],
-          "switches": [74, 82]
+          "draws": [192, 212],
+          "switches": [76, 84]
         },
         "grizzly": {
-          "draws": [297, 327],
-          "switches": [87, 96]
+          "draws": [316, 348],
+          "switches": [90, 99]
         },
         "merchant": {
-          "draws": [224, 247],
-          "switches": [82, 91]
+          "draws": [246, 271],
+          "switches": [85, 94]
         }
       }
     }
