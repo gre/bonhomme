@@ -4584,37 +4584,19 @@ export class Renderer3D {
   #updateRoads(chunks, zTop, zBot) {
     const { kit } = this;
     const want = new Set();
+    let changed = false;
     for (const c of chunks) {
       const ys = new Set(c.roads.map((r) => r.y));
       for (const r of c.roads) {
         if (r.y > zBot + 100 || r.y + ROAD_H < zTop - 100) continue;
         want.add(r.id);
         if (this.roads.has(r.id)) continue;
+        changed = true;
         const g = new THREE.Group();
         const LEN = 2600;
-        const top = new THREE.Mesh(kit.geo.box, kit.roadAsphalt);
-        top.scale.set(LEN, 1, ROAD_H);
-        top.position.set(W / 2, -0.45, r.y + ROAD_H / 2);
-        top.receiveShadow = true;
-        g.add(top);
-        if (ys.has(r.y - ROAD_H)) {
-          const dashes = new InstancedMesh(kit.geo.box, kit.paint, 66);
-          const m = new THREE.Matrix4();
-          for (let i = 0; i < 66; i++)
-            dashes.setMatrixAt(i, m.compose(new THREE.Vector3(-1000 + i * 40, 0.2, r.y), new THREE.Quaternion(), new THREE.Vector3(22, 0.3, 2.4)));
-          dashes.receiveShadow = true;
-          g.add(dashes);
-        }
-        // the snowmen's trails stay visible on the asphalt, a little melted (trails.js, roadTrailMaterial)
-        if (this.trails) {
-          (kit.roadTrailMat ||= roadTrailMaterial(this.trails)).visible = (this.q?.roadTrail ?? 1) !== 0;
-          const tl = new THREE.Mesh(kit.geo.plane, kit.roadTrailMat);
-          tl.scale.set(W + 400, 1, ROAD_H);
-          tl.position.set(W / 2, 0.4, r.y + ROAD_H / 2);
-          tl.receiveShadow = true;
-          tl.renderOrder = 1;
-          g.add(tl);
-        }
+        // its asphalt top, lane dashes (a road right above it) and trail overlay: merged with those of the
+        // other roads in range (#mergeRoads); its shoulders stay here
+        g.userData.road = { y: r.y, dashes: ys.has(r.y - ROAD_H) };
         for (const [edge, side] of [
           [r.y, -1],
           [r.y + ROAD_H, 1],
@@ -4646,6 +4628,7 @@ export class Renderer3D {
     }
     for (const [id, g] of this.roads) {
       if (want.has(id)) continue;
+      changed = true;
       this.scene.remove(g);
       g.traverse((o) => {
         if (o.isInstancedMesh) o.dispose();
@@ -4667,6 +4650,50 @@ export class Renderer3D {
         }
       });
       this.roads.delete(id);
+    }
+    if (changed) this.#mergeRoads();
+  }
+
+  /** The asphalt tops, the lane dashes and the trail overlays of all the roads in range: one draw call
+   *  each instead of one per road (roads never move, and share these materials), built again when the set
+   *  of roads changes (a few times per km: a few boxes and planes). The tops and the overlays are merged in
+   *  world space, from the matrices the separate meshes had; the dashes stay instances, with the same
+   *  instance matrices. The tops nearest the camera first: the order three drew the separate tops in (same
+   *  material: sorted near to far). The overlays never overlap one another. The shoulders stay one mesh
+   *  each (see-through: three sorts them one by one against the other see-through things). */
+  #mergeRoads() {
+    const { kit } = this;
+    const all = (this.roadsAll ||= new THREE.Group());
+    if (!all.parent) this.scene.add(all);
+    for (const o of [...all.children]) {
+      all.remove(o);
+      if (o.isInstancedMesh) o.dispose();
+      else o.geometry.dispose();
+    }
+    const list = [...this.roads.values()].map((g) => g.userData.road).sort((a, b) => b.y - a.y);
+    if (!list.length) return;
+    const q0 = new THREE.Quaternion();
+    const at = (x, y, z, sx, sy, sz) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q0, new THREE.Vector3(sx, sy, sz));
+    const top = new THREE.Mesh(G2.mergeGeos(list.map((r) => [kit.geo.box, at(W / 2, -0.45, r.y + ROAD_H / 2, 2600, 1, ROAD_H)])), kit.roadAsphalt);
+    top.receiveShadow = true;
+    all.add(top);
+    const dashed = list.filter((r) => r.dashes);
+    if (dashed.length) {
+      const dashes = new InstancedMesh(kit.geo.box, kit.paint, 66 * dashed.length);
+      const m = new THREE.Matrix4();
+      let k = 0;
+      for (const r of dashed)
+        for (let i = 0; i < 66; i++) dashes.setMatrixAt(k++, m.compose(new THREE.Vector3(-1000 + i * 40, 0.2, r.y), q0, new THREE.Vector3(22, 0.3, 2.4)));
+      dashes.receiveShadow = true;
+      all.add(dashes);
+    }
+    // the snowmen's trails stay visible on the asphalt, a little melted (trails.js, roadTrailMaterial)
+    if (this.trails) {
+      (kit.roadTrailMat ||= roadTrailMaterial(this.trails)).visible = (this.q?.roadTrail ?? 1) !== 0;
+      const tl = new THREE.Mesh(G2.mergeGeos(list.map((r) => [kit.geo.plane, at(W / 2, 0.4, r.y + ROAD_H / 2, W + 400, 1, ROAD_H)])), kit.roadTrailMat);
+      tl.receiveShadow = true;
+      tl.renderOrder = 1;
+      all.add(tl);
     }
   }
 
