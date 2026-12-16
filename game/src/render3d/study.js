@@ -15,6 +15,11 @@
 //   ?qx=k:v,k:v      fields of the quality preset replaced, on every level (re-applied at each change)
 //   ?fige=N          the run stops stepping after N ticks of the run (render goes on): stable A/B pictures
 //   ?q=<level>       start on this level as if picked by hand (auto|low|medium|high|ultra), not saved
+// Study branch only (never merged as is, docs/PERF.md « Study branch only »):
+//   &cat=1           (with profil) the profiler's category walk and its `[perf-cat]` lines (off without it)
+//   qx=ab:<name>     (with profil) the runtime toggle <name> flipped at each profiler window (study-ab.js),
+//                    the window's state in `[perf]` as "v"; a cycle: the toggle's own values, `|` between them
+//                    (qx=ab:cut,cut:nodraw|nowalk|nomw). The toggles: study-tools.js
 
 /** `qx` value → { key: value }: numbers, true/false, anything else a string; `key:` is '' and a bare `key`
  *  is true. Null when empty. */
@@ -33,6 +38,28 @@ export function parseQx(s) {
   return n ? out : null;
 }
 
+const qxValue = (v) => (v === 'true' ? true : v === 'false' ? false : v !== '' && Number.isFinite(Number(v)) ? Number(v) : v);
+
+/** The alternation asked by `qx` (ab:<name>): { name, values } (the states after "0": the toggle's own qx
+ *  value, split at `|`; a bare toggle: [true]), or null. Takes `ab` and the toggle's key out of `qx`: what
+ *  is left goes on the quality preset, the alternation drives its toggle alone. */
+export function takeAb(qx) {
+  if (!qx || typeof qx.ab !== 'string' || !qx.ab || qx.ab in Object.prototype) return (qx && delete qx.ab, null);
+  const name = qx.ab;
+  const raw = name in qx ? qx[name] : true;
+  delete qx.ab;
+  delete qx[name];
+  const values =
+    typeof raw === 'string'
+      ? raw
+          .replace(/ /g, '+') // (a `+` of the address reads as a space: hide:particles+balls is one state, named with its `+`)
+          .split('|')
+          .filter((x) => x !== '')
+          .map(qxValue)
+      : [raw];
+  return { name, values: values.length ? values : [true] };
+}
+
 /** The study flags of an address' query string (`location.search`). */
 export function parseStudy(search = '') {
   let p;
@@ -44,18 +71,24 @@ export function parseStudy(search = '') {
   const profil = p.get('profil') === '1';
   const banc = p.has('banc') ? Math.min(16, Math.max(1, Math.floor(Number(p.get('banc'))) || 1)) : 1;
   const fige = p.has('fige') && /^\d+$/.test(p.get('fige')) ? Number(p.get('fige')) : Infinity;
+  const qx = parseQx(p.get('qx'));
+  const ab = takeAb(qx); // (with an alternation `qx` stays an object, even empty: the preset is then a copy)
   return {
     profil,
     glcount: profil && p.get('glcount') === '1',
     banc,
-    hold: p.has('banc'), // ?banc= (even banc=1): the level and the resolution stay put, no adaptation
-    qx: parseQx(p.get('qx')),
+    // ?banc= (even banc=1): the level and the resolution stay put, no adaptation; an alternation holds them too
+    // (the adaptation would answer each state's frame times)
+    hold: p.has('banc') || Boolean(ab),
+    qx: ab || (qx && Object.keys(qx).length) ? qx : null,
     fige,
     q: p.get('q') || null,
+    cat: profil && p.get('cat') === '1',
+    ab,
   };
 }
 
 /** The address' keys of the study flags: left out of the links a player shares (a private room's). */
-export const STUDY_KEYS = ['profil', 'glcount', 'banc', 'qx', 'fige', 'q'];
+export const STUDY_KEYS = ['profil', 'glcount', 'banc', 'qx', 'fige', 'q', 'cat'];
 
 export const STUDY = Object.freeze(parseStudy(typeof location === 'object' && location ? location.search : ''));

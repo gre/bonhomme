@@ -8,7 +8,7 @@ game is hosted on another site (`/bonhomme/?profil=1&qx=shadows:0`): the page's 
 
 | Flag              | Effect                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `?profil=1`       | the profiler (`render3d/profiler.js`): every 2.5 s of frames, console lines `[perf]` and `[perf-cat]` (below), and a panel top left (`<pre id="perf">`); `[perf-q]` at each change of level or resolution                                                                                                                                                                                                 |
+| `?profil=1`       | the profiler (`render3d/profiler.js`): every 2.5 s of frames, console lines `[perf]` and, with `&cat=1` (« Study branch only »), `[perf-cat]` (below), and a panel top left (`<pre id="perf">`); `[perf-q]` at each change of level or resolution                                                                                                                                                         |
 | `&glcount=1`      | with `profil=1`: every WebGL call counted by name, `[perf-gl] {"n": calls per frame, "<call>": per frame, …}` (biggest first)                                                                                                                                                                                                                                                                             |
 | `?banc=N`         | the scene, its whole pipeline (shadows, composer, post), drawn N times per frame (1 to 16), the last one shown: a GPU held back by the screen's refresh rate shows the cost of a change in the frame time (frame time / N ≈ GPU per picture). Any `banc`, even `banc=1`, holds the quality adaptation: the level and the resolution measured stay                                                         |
 | `?qx=key:value,…` | fields of the quality preset (`Q` in `render3d/renderer.js`) replaced, on every level, at each quality change: numbers, `true`/`false`, else a string; `key:` is `''`, a bare `key` is `true`; unknown keys are kept (for A/B toggles to come). E.g. `qx=shadows:0`, `qx=pixel:1,glints:0`, `qx=light:`, `qx=msaa:8`, `qx=contrast:0`                                                                     |
@@ -63,6 +63,75 @@ game, or `/game/?profil=1&fige=600` here. Read the `[perf…]` lines from the co
 
 A/B rules: two passes at least per variant, the reference again at the end; GPU costs from `banc` runs on a
 real GPU, never from a software renderer.
+
+## Study branch only
+
+Measuring tools of the perf study (branch `perf-lab`, never merged as is). All off unless their flag is in the
+address; with none of them the game draws exactly as master (`test/render-budget.test.js`, budget unchanged).
+The runtime toggles live in `render3d/study-tools.js`, `study-nullgl.js`, `study-flat.js`, registered in
+`study-ab.js` (`registerToggle({ name, set(value | false), refresh?() })`: a later toggle registers the same
+way and can be alternated at once). `qx=<toggle>:<value>` turns one on for the whole page;
+`qx=ab:<toggle>` alternates it inside the page.
+
+| Flag                                | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `&cat=1`                            | with `profil=1`: the category walk and its `[perf-cat]` lines. Without it there is no walk at all (it costs 14–47 ms once a window on the tablet) and no `[perf-cat]` line                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `qx=ab:<toggle>`                    | with `profil=1`: the toggle is flipped at each profiler window: off (`"v":"0"`), on (`"v":"1"`), off… The key itself need not be given (`qx=ab:finish`). With the toggle's own values, `\|` between them, a cycle: `qx=ab:cut,cut:nodraw\|nowalk\|nomw` gives `"0"`, `"nodraw"`, `"nowalk"`, `"nomw"`, `"0"`… After each flip the profiler leaves 15 frames out, then measures a full window (2.5 s) of that state: `n` is the frames it holds. A `[perf-ab] {"ab","states","kind"}` line at the first flip. A name no toggle has is a field of the quality preset (below)             |
+| `qx=ab:null`                        | the toggle that does nothing: the A/A noise floor of the method                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `qx=ab:cat`                         | the category walk on and off (what the profiler's walk costs: it runs inside the measured window)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `qx=cut:<state>`                    | `nodraw`: the camera on a layer no object is on, the lights kept in: three updates the matrices, walks the graph, sets the lights up, draws nothing (trails and post passes still draw). `nowalk`: `scene.visible = false`: matrices updated, no walk, no light. `nomw`: `scene.matrixWorldAutoUpdate = false`, everything drawn without the matrix update (only right on a frozen frame, `fige`). `fixed`: `nowalk` + `nomw`, a render call with nothing in it. Each is put back exactly                                                                                              |
+| `qx=nullgl:<set>`                   | WebGL calls replaced by no-ops, put back exactly (never with `glcount`). `draw`: drawArrays, drawElements, drawArraysInstanced, drawElementsInstanced, drawRangeElements. `uniform`: every `uniform*` upload. `buffer`: bufferSubData. `state`: enable, disable, blend*, depth*, stencil*, cullFace, frontFace, colorMask, polygonOffset, lineWidth, sampleCoverage, viewport, scissor, clear*, blitFramebuffer, invalidate(Sub)Framebuffer. `all`: those four plus the binds (useProgram, bindVertexArray, bindBuffer, bindTexture, activeTexture, bindFramebuffer, bindRenderbuffer) |
+| `qx=finish`                         | `gl.finish()` right after the frame's render (once a frame, after the N pictures of `banc`), timed apart: `fin` in `[perf]`                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `qx=flat`                           | every mesh of the scene drawn with one shared `MeshBasicMaterial` per kind (mesh / instanced / instanced with instance colours, each opaque or see-through), swapped per object and put back: the same draw calls, 5 programs or so, almost no material uniform. Points, lines and sprites keep theirs. `[perf-flat] {"on","n","lost"}` at each change                                                                                                                                                                                                                                 |
+| `qx=hide:<cat>+<cat>`               | the objects of profiler categories out of the frame (`hide:cars`, `hide:particles+balls+splashes`: one state), by their layers mask, put back exactly. Also `tp` (every see-through mesh or sprite), `inst` (every instanced mesh), `points`. `[perf-hide] {"v","n"}` at each change (`n` objects hidden: 0 means no such category in view). Cycle: `qx=ab:hide,hide:cars\|snowman\|tp`                                                                                                                                                                                                |
+| `qx=ab:<preset field>,<field>:a\|b` | a field of the quality preset alternated: written on the renderer's preset, then `resize()`. For fields read at each frame or by `resize()` (`pixel`, `trailEvery`…), not those `setQuality` applies (`shadows`, `glints`), and while the level does not change (`q=low`)                                                                                                                                                                                                                                                                                                              |
+
+`[perf]` gains: `v` (the alternated toggle's state over the window; absent without `ab`), `n` (frames of the
+window), `gap` (mean frame interval minus the mean JS of the frame callback: what a frame spends outside it),
+`tk` (sim ticks stepped per frame), `fin` (with `finish`: mean ms of `gl.finish()` per frame; counted in
+`js[3]`, not in `js[1]` nor `js[2]`). A line with `v` has no `mpx`, `tex`, `geo` (room within 300 characters);
+any line that would still pass 300 drops fields rather than be cut (`perfLine` in `profiler.js`).
+
+`[perf-caps] {"plat","chrome","cores","mem","gpu","samples","buf","ext":{"md","psc","tq","cbf"},"prec","cal","cal1"}`
+once, when the profiler starts: `navigator.platform` (`armv8l`: a 32-bit Chrome), Chrome's major version, cores,
+device memory, the unmasked renderer, `MAX_SAMPLES`, the drawing buffer, whether `WEBGL_multi_draw`,
+`KHR_parallel_shader_compile`, `EXT_disjoint_timer_query_webgl2`, `EXT_color_buffer_float` exist, the shader
+precision three chose, and a fixed JS workload in ms: `cal` = [100 000 `Matrix4.multiplyMatrices`, a
+200 000-entry `Map` filled then read], best of 3 rounds, `cal1` the first round. The same in node:
+`node test/study/calib.mjs` (Raspberry Pi 4, node 24: `cal` [8.8, 141], `cal1` [19.7, 144]): device / Pi = the factor of a node timing.
+
+What to know before reading a job:
+
+- `ab` needs `profil=1` (the profiler's windows drive it). The first window is always state `"0"`. An
+  alternation holds the quality adaptation as `banc` does (the level and the resolution stay).
+- `nullgl`: while a set with `useProgram` is nulled (`all`), `sw` reads 0 (the no-op sits above the profiler's
+  counter); draw calls and passes are three's own counts and do not move. The binds are only in `all`: alone
+  they would send live uniforms and draws to the wrong program. In `all` the calls that define a GL object
+  (a new buffer's data, a vertex array's layout, a texture's pixels, a render target) still run, under the
+  binds three asked for. When a set ends, three's state cache and the context are reset together, every
+  uniform is sent again, and the buffers whose attribute changed meanwhile are sent again whole: that is paid
+  in the 15 frames left out. Meant for a frozen frame: in a run, the trails drawn during a nulled window are
+  lost (their texture keeps what it had). Once the calls are no-ops the main thread may idle and the CPU clock
+  drop: run it with `banc=3` as well.
+- `cut`: what only the cut frames would have drawn is not built (shader warm-up samples): start cuts on a
+  frozen frame after the load, or read the first cycle with care.
+- `flat` and `hide` take in the objects that appear later at each profiler window (every 2.5 s without the
+  profiler), not at each frame: exact on a frozen frame, approximate in a run. With shadows (medium, high),
+  after `flat` three may keep another variant of its shared depth program for a shadow draw than it would have
+  (which variant a shared material gets depends on what was drawn before it): same draws, same picture.
+- `hide` uses layers, not `visible` (the game writes `visible` at each frame): three still walks the hidden
+  objects, it does not cull, sort or draw them.
+
+Checked in Node, no browser (`test/study/ab-check.mjs`): each case runs the page as given and « dry » (same
+modules and warm-up, the toggles' `set` doing nothing), on a fake context that reflects the programs' real
+uniforms and attributes and keeps the GL state (`test/study/track-gl.js`), and compares frame by frame.
+
+```
+node test/study/ab-check.mjs            # every case, one process at a time (~6 min on the Raspberry Pi 4)
+node test/study/ab-check.mjs nullgl     # the cases whose name contains…
+node test/study/ab-check.mjs --list
+node test/study/calib.mjs               # the JS calibration workload of [perf-caps], in node
+```
 
 ## Budget
 

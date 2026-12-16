@@ -2844,6 +2844,10 @@ export class Renderer3D {
     this.setQuality(quality, true);
     // ?profil=1 (perf study): draw calls, programs and times of every frame, reported every 2.5 s (profiler.js)
     if (STUDY.profil) import('./profiler.js').then((m) => m.attachProfiler(this, STUDY)).catch((e) => console.warn('profiler', e));
+    // ── perf study hooks (study branch only) ──
+    // ?qx= : the runtime toggles (study-tools.js: cut, nullgl, finish, flat, hide; alternated by qx=ab:<name>)
+    this.studyPost = null; // called right after the frame's render (qx=finish)
+    if (STUDY.qx) import('./study-tools.js').then((m) => m.installStudyTools(this, STUDY)).catch((e) => console.warn('study', e));
   }
 
   // ── setup ──
@@ -4580,6 +4584,7 @@ export class Renderer3D {
       if (this.composer) this.composer.render();
       else this.gl.render(this.scene, this.camera);
     }
+    if (this.studyPost !== null) this.studyPost(); // perf study hook (qx=finish): one test when off
     if (touched) for (const o of touched) o.frustumCulled = true;
     // build jobs: a little every frame (more in the menus, less after a slow frame), the rest in the
     // idle time between frames (jobs.js)

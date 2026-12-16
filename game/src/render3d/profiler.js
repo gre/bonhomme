@@ -13,14 +13,20 @@
 // requestAnimationFrame, to time and count each frame; it never changes what is drawn.
 // Every 2.5 s of frames (the window of adapt.js), console lines of at most 300 characters (what the jeux
 // test lab keeps of a line), a JSON object each, means per frame over the window:
-//   [perf] {t, m, tick, q, auto, px, scale, buf, mpx, banc, fps, ft, js, calls, ktri, pass, progs, sw, tex, geo}
-//   [perf-cat] {pass: 'main' | 'shadow', <category>: draw calls, …}  (the main pass, then the shadow pass; the
-//              first main line starts with `tag`: ms of the window's category walks, not a category)
+//   [perf] {t, v, m, tick, q, auto, px, scale, buf, mpx, banc, n, fps, ft, js, gap, tk, fin, calls, ktri, pass,
+//           progs, sw, tex, geo}
+//   [perf-cat] {pass: 'main' | 'shadow', <category>: draw calls, …}  (&cat=1: the main pass, then the shadow
+//              pass; the first main line starts with `tag`: ms of the window's category walks, not a category)
 //   [perf-gl] {n, <WebGL call>: count, …}  (&glcount=1)
 // and the same in a small panel, top left (<pre id="perf">).
+// Study branch only (docs/PERF.md « Study branch only »): the category walk only with &cat=1; `gap`, `tk`, `n`;
+// one [perf-caps] line at the start (study-calib.js); qx=ab:<toggle> flips a runtime toggle at each window
+// (study-ab.js), `v` its state, the frames after a flip left out of the window; `fin` (qx=finish).
+import { makeAb, refreshToggles, registerToggle } from './study-ab.js';
 
 const WINDOW_MS = 2500;
 const LINE_MAX = 300;
+const SKIP_FRAMES = 15; // frames left out of the next window after a toggle changed (a flip may cost: re-sort, uploads)
 
 // What each field of the renderer draws (field name → category); a field not listed is its own category.
 const FIELD_CAT = {
@@ -101,6 +107,7 @@ const SKIP = new Set([
   'canvas',
   'wildfire',
   'prof',
+  'studyPost',
 ]);
 const MAX_VISITS = 50000; // a bound on one tagging walk
 
@@ -150,9 +157,20 @@ export function perFrame(counts, frames) {
   return out;
 }
 
-/** The [perf] line of a window (see the top of this file for the fields). */
-export function perfLine(s) {
-  return `[perf] ${JSON.stringify(s)}`;
+/** The [perf] line of a window (see the top of this file for the fields). Never over `max` characters: a
+ *  line that would be (a long state name, big numbers everywhere) loses fields until it fits, those that can
+ *  be found again first: mpx (from buf), auto when unknown, scale when 1, then tex, geo, ktri, progs, q, m. */
+export function perfLine(s, max = LINE_MAX) {
+  let line = `[perf] ${JSON.stringify(s)}`;
+  if (line.length <= max) return line;
+  const o = { ...s };
+  for (const k of ['mpx', 'auto', 'scale', 'tex', 'geo', 'ktri', 'progs', 'q', 'm']) {
+    if ((k === 'auto' && o.auto != null) || (k === 'scale' && o.scale !== 1)) continue;
+    delete o[k];
+    line = `[perf] ${JSON.stringify(o)}`;
+    if (line.length <= max) break;
+  }
+  return line;
 }
 
 /** The panel's text for a window's report. */
@@ -165,7 +183,7 @@ export function panelText(s, main, shadow) {
   return [
     `${s.q}${s.auto == null ? '' : s.auto ? ' auto' : ' manual'} px ${s.px} ×${s.scale} ${s.buf} ${s.mpx} Mpx${s.banc > 1 ? ` banc ${s.banc}` : ''}`,
     `${s.fps} fps · frame p50/p95/max ${s.ft.join(' / ')} ms`,
-    `js pre ${s.js[0]} scene ${s.js[1]} render ${s.js[2]} total ${s.js[3]} ms`,
+    `js pre ${s.js[0]} scene ${s.js[1]} render ${s.js[2]} total ${s.js[3]} ms${s.gap == null ? '' : ` · gap ${s.gap}`}${s.fin == null ? '' : ` · finish ${s.fin}`}${s.v == null ? '' : ` · v ${s.v}`}`,
     `calls ${s.calls} (main ${s.pass[0]} shadow ${s.pass[1]} trails ${s.pass[2]} post ${s.pass[3]}) · ${s.ktri}k tris`,
     `programs ${s.progs} · switches ${s.sw} · tex ${s.tex} · geo ${s.geo}`,
     `main: ${top(main, 9)}`,
@@ -173,65 +191,77 @@ export function panelText(s, main, shadow) {
   ].join('\n');
 }
 
-const idleCall = (f) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 500 }) : setTimeout(f, 0));
-
-/** Puts the profiler on a renderer (Renderer3D). Rendering only: reads the scene, never changes it.
- *  (`now`, `idle`: the clock and the between-frames scheduler, for the tests) */
-export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => console.log(s), now = () => performance.now(), idle = idleCall } = {}) {
-  const gl = r.gl;
-  const info = gl.info;
-  const ctx = gl.getContext();
-  info.autoReset = false; // reset at the start of each frame: the info of the whole frame (trails, shadows, post)
-
-  // ── what each draw call draws: the renderer's fields, walked every window ──
-  let tags = new Map(); // Object3D → category
-  let cache = new WeakMap(); // drawn object → category
-  const missed = new WeakSet(); // drawn objects no field held (the start line…): they ask for one walk, not one each 250 ms
-  let stale = true;
-  let tagAt = -Infinity;
-  let tagMs = 0;
+/** The categories of what the renderer holds: Object3D → category, for the roots its fields hold (a part
+ *  of a tagged object has its category, unless tagged itself). One walk of the renderer's fields. */
+export function tagRenderer(r) {
+  const tags = new Map();
   const tag = (o, cat) => o?.isObject3D && !tags.has(o) && tags.set(o, cat);
   const tagView = (v, cat) => {
     if (!v || typeof v !== 'object') return;
     if (v.isObject3D) return void tag(v, cat);
     for (const x of Object.values(v)) tag(x, cat); // a view: its root, label, sled, bubble…
   };
+  // the finer categories first (the first tag of an object wins)
+  for (const [id, v] of r.men || []) tagView(v, manCategory(id, v));
+  for (const [, v] of r.hazards || []) tagView(v, hazardCategory(v));
+  for (const [, v] of r.zones || []) tagView(v, zoneCategory(v));
+  const d = r.decor;
+  if (d) {
+    for (const s of d.crowd?.signs || []) tag(s, 'placards');
+    tag(d.fans?.root, 'placards');
+    for (const v of d.built?.values() || []) for (const s of v.signs || []) tag(s?.root || s, 'signs');
+  }
+  // then everything the renderer holds, by field (a part of something already tagged keeps that tag)
+  const seen = new Set([r, r.scene, r.kit, r.gl]); // (some parts hold the renderer itself)
+  let visits = 0;
+  const inTagged = (o) => {
+    for (let a = o; a && a !== r.scene; a = a.parent) if (tags.has(a)) return true;
+    return false;
+  };
+  const walk = (v, cat, depth) => {
+    if (!v || typeof v !== 'object' || seen.has(v) || ++visits > MAX_VISITS) return;
+    seen.add(v);
+    if (v.isObject3D) return void (inTagged(v) || tags.set(v, cat));
+    if (typeof v.step === 'function' && typeof v.chunk === 'function') return; // a simulation (sim.js)
+    if (depth > 4 || v.isMaterial || v.isTexture || v.isBufferGeometry || v.isBufferAttribute || ArrayBuffer.isView(v) || v instanceof WeakMap) return;
+    if (v instanceof Map || v instanceof Set) for (const x of v.values()) walk(x, cat, depth + 1);
+    else if (Array.isArray(v)) {
+      if (typeof v[0] === 'object') for (const x of v) walk(x, cat, depth + 1); // (not a list of numbers)
+    } else for (const x of Object.values(v)) walk(x, cat, depth + 1);
+  };
+  for (const [k, v] of Object.entries(r)) if (!SKIP.has(k)) walk(v, fieldCategory(k), 0);
+  return tags;
+}
+
+const idleCall = (f) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 500 }) : setTimeout(f, 0));
+
+/** Puts the profiler on a renderer (Renderer3D). Rendering only: reads the scene, never changes it.
+ *  (`now`, `idle`: the clock and the between-frames scheduler, for the tests) */
+export function attachProfiler(
+  r,
+  { glcount = false, banc = 1, cat = false, ab: abSpec = null, caps = true, log = (s) => console.log(s), now = () => performance.now(), idle = idleCall } = {},
+) {
+  const gl = r.gl;
+  const info = gl.info;
+  const ctx = gl.getContext();
+  info.autoReset = false; // reset at the start of each frame: the info of the whole frame (trails, shadows, post)
+
+  // ── what each draw call draws: the renderer's fields, walked every window (&cat=1, or the `cat` toggle) ──
+  let catOn = Boolean(cat);
+  let tags = new Map(); // Object3D → category
+  let cache = new WeakMap(); // drawn object → category
+  const missed = new WeakSet(); // drawn objects no field held (the start line…): they ask for one walk, not one each 250 ms
+  let stale = catOn;
+  let tagAt = -Infinity;
+  let tagMs = 0;
   function retag() {
     const t0 = now();
-    tags = new Map();
+    tags = tagRenderer(r);
     cache = new WeakMap();
     stale = false;
     tagAt = t0;
-    // the finer categories first (the first tag of an object wins)
-    for (const [id, v] of r.men || []) tagView(v, manCategory(id, v));
-    for (const [, v] of r.hazards || []) tagView(v, hazardCategory(v));
-    for (const [, v] of r.zones || []) tagView(v, zoneCategory(v));
-    const d = r.decor;
-    if (d) {
-      for (const s of d.crowd?.signs || []) tag(s, 'placards');
-      tag(d.fans?.root, 'placards');
-      for (const v of d.built?.values() || []) for (const s of v.signs || []) tag(s?.root || s, 'signs');
-    }
-    // then everything the renderer holds, by field (a part of something already tagged keeps that tag)
-    const seen = new Set([r, r.scene, r.kit, r.gl]); // (some parts hold the renderer itself)
-    let visits = 0;
-    const inTagged = (o) => {
-      for (let a = o; a && a !== r.scene; a = a.parent) if (tags.has(a)) return true;
-      return false;
-    };
-    const walk = (v, cat, depth) => {
-      if (!v || typeof v !== 'object' || seen.has(v) || ++visits > MAX_VISITS) return;
-      seen.add(v);
-      if (v.isObject3D) return void (inTagged(v) || tags.set(v, cat));
-      if (typeof v.step === 'function' && typeof v.chunk === 'function') return; // a simulation (sim.js)
-      if (depth > 4 || v.isMaterial || v.isTexture || v.isBufferGeometry || v.isBufferAttribute || ArrayBuffer.isView(v) || v instanceof WeakMap) return;
-      if (v instanceof Map || v instanceof Set) for (const x of v.values()) walk(x, cat, depth + 1);
-      else if (Array.isArray(v)) {
-        if (typeof v[0] === 'object') for (const x of v) walk(x, cat, depth + 1); // (not a list of numbers)
-      } else for (const x of Object.values(v)) walk(x, cat, depth + 1);
-    };
-    for (const [k, v] of Object.entries(r)) if (!SKIP.has(k)) walk(v, fieldCategory(k), 0);
     tagMs += now() - t0;
+    return tags;
   }
   function catOf(o) {
     let c = cache.get(o);
@@ -272,6 +302,15 @@ export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => cons
   let drawT1 = 0;
   let drew = false;
   let lastView = null;
+  let ticks = 0; // sim ticks stepped over the window's frames
+  let lastSim = null;
+  let lastTick = 0;
+  let finMs = 0; // gl.finish() after the render (qx=finish, study-tools.js), timed there into r.studyFin
+  let finSeen = false;
+  // qx=ab:<toggle>: one runtime toggle flipped at each window; the frames after a flip are left out
+  const ab = makeAb(abSpec, r, log);
+  let skip = 0; // frames still to leave out before the next window starts
+  let skipped = false; // the frame being drawn is left out
 
   // every WebGL call, by name (&glcount=1); then useProgram: a program switch (three skips same-program calls)
   if (gls) {
@@ -305,12 +344,16 @@ export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => cons
     const n = info.render.calls - c0;
     if (n) {
       if (scene === r.scene) {
-        const c = catOf(object);
-        main.set(c, (main.get(c) || 0) + n);
+        if (catOn) {
+          const c = catOf(object);
+          main.set(c, (main.get(c) || 0) + n);
+        }
         pass[0] += n;
       } else if (scene === null) {
-        const c = catOf(object);
-        shadow.set(c, (shadow.get(c) || 0) + n);
+        if (catOn) {
+          const c = catOf(object);
+          shadow.set(c, (shadow.get(c) || 0) + n);
+        }
         pass[1] += n;
       } else if (scene === r.trails?.scene || scene === r.trails?.clearScene) pass[2] += n;
       else pass[3] += n;
@@ -352,7 +395,7 @@ export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => cons
         frameT0 = now();
         drew = false;
         cb(t);
-        if (!drew) return;
+        if (!drew || skipped) return;
         const t1 = now();
         jsPre += drawT0 - frameT0;
         jsTotal += t1 - frameT0;
@@ -396,14 +439,43 @@ export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => cons
     draw.call(this, view);
     drawT1 = now();
     drew = true;
+    const sim = view?.sim;
+    if (sim) {
+      if (sim === lastSim && sim.tick > lastTick) ticks += sim.tick - lastTick;
+      lastSim = sim;
+      lastTick = sim.tick;
+    }
+    if (r.studyFin) ((finMs += r.studyFin), (r.studyFin = 0), (finSeen = true));
+    skipped = skip > 0;
+    if (skipped) {
+      if (--skip === 0) startWindow(drawT1); // the next frame is the window's first
+      return;
+    }
     jsDraw += drawT1 - t0;
     jsRender += renderMs;
     calls += info.render.calls;
     tris += info.render.triangles;
     frames++;
-    if (stale && drawT1 - tagAt > 250) ((tagAt = drawT1), idle(retag)); // between two frames
+    if (catOn && stale && drawT1 - tagAt > 250) ((tagAt = drawT1), idle(retag)); // between two frames
     if (drawT1 - winStart >= WINDOW_MS) report(drawT1);
   };
+
+  /** A new window starts at `t`: every sum back to zero. */
+  function startWindow(t) {
+    main.clear();
+    shadow.clear();
+    pass.fill(0);
+    gls?.clear();
+    times = [];
+    frames = jsFrames = 0;
+    jsPre = jsDraw = jsRender = jsTotal = 0;
+    calls = tris = switches = 0;
+    ticks = 0;
+    finMs = 0;
+    tagMs = 0;
+    winStart = t;
+    stale = catOn;
+  }
 
   function report(t) {
     const n = frames || 1;
@@ -414,8 +486,13 @@ export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => cons
     const bh = ctxGl.drawingBufferHeight;
     const jn = jsFrames || 1;
     const v = lastView;
+    let interval = 0;
+    for (const x of times) interval += x;
+    interval /= times.length || 1;
+    const total = jsFrames ? jsTotal / jn : jsDraw / n;
     const s = {
       t: r1(t / 1000),
+      v: ab ? ab.state : undefined, // the alternated toggle's state over this window ("0": off)
       m: !v ? '?' : v.moment || (v.playing ? 'run' : 'menu'),
       tick: v?.sim?.tick ?? 0,
       q: r.quality,
@@ -425,12 +502,16 @@ export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => cons
       buf: `${bw}x${bh}`,
       mpx: r2((bw * bh) / 1e6),
       banc,
+      n: frames, // frames of the window (after a flip: without the frames left out)
       fps: r1(frames / (sec || 1)),
       ft: [r1(quantile(sorted, 0.5)), r1(quantile(sorted, 0.95)), r1(sorted[sorted.length - 1] || 0)],
       // JS ms per frame: before the draw (sim steps, sounds, camera, loot and pockets), the draw without the render
       // call (scene update, trails, build jobs), the render call alone (whole pipeline, × banc), the whole frame
       // callback (with what comes after the draw: the HUD, the joystick)
-      js: [r2(jsPre / jn), r2((jsDraw - jsRender) / n), r2(jsRender / n), r2(jsFrames ? jsTotal / jn : jsDraw / n)],
+      js: [r2(jsPre / jn), r2((jsDraw - jsRender - finMs) / n), r2(jsRender / n), r2(total)],
+      gap: r2(interval - total), // mean frame interval minus the frame callback: what a frame spends outside it
+      tk: r2(ticks / n), // sim ticks stepped per frame
+      fin: finSeen ? r2(finMs / n) : undefined, // gl.finish() after the render (qx=finish): in js[3], not in js[1] nor js[2]
       calls: Math.round(calls / n),
       ktri: r1(tris / n / 1000),
       pass: pass.map((x) => Math.round(x / n)),
@@ -442,32 +523,40 @@ export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => cons
     if (banc === 1) delete s.banc;
     const m = perFrame(main, n);
     const sh = perFrame(shadow, n);
-    log(perfLine(s));
-    // tag: ms of this window's tagging walks (idle time between frames, or in a frame on a device with none)
-    for (const l of fitLines('[perf-cat]', { pass: 'main' }, tagMs >= 0.05 ? { tag: r1(tagMs), ...m } : m)) log(l);
-    for (const l of fitLines('[perf-cat]', { pass: 'shadow' }, sh)) log(l);
+    // an alternated window's line (with v) leaves out what its other fields give or what does not move with
+    // a toggle (mpx: from buf; textures and geometries alive): room for v, n, gap, tk, fin within 300 characters
+    log(perfLine(ab ? { ...s, mpx: undefined, tex: undefined, geo: undefined } : s));
+    if (catOn) {
+      // tag: ms of this window's tagging walks (idle time between frames, or in a frame on a device with none)
+      for (const l of fitLines('[perf-cat]', { pass: 'main' }, tagMs >= 0.05 ? { tag: r1(tagMs), ...m } : m)) log(l);
+      for (const l of fitLines('[perf-cat]', { pass: 'shadow' }, sh)) log(l);
+    }
     if (gls) {
       let tot = 0;
       for (const x of gls.values()) tot += x;
       const top = perFrame(gls, n);
       const one = fitLines('[perf-gl]', { n: r1(tot / n) }, top)[0];
       log(one);
-      gls.clear();
     }
     if (panel) panel.textContent = panelText(s, m, sh) + (tagMs > 1 ? `\n(tagging ${r1(tagMs)} ms over the window)` : '');
-    main.clear();
-    shadow.clear();
-    pass.fill(0);
-    times = [];
-    frames = jsFrames = 0;
-    jsPre = jsDraw = jsRender = jsTotal = 0;
-    calls = tris = switches = 0;
-    tagMs = 0;
-    winStart = t;
-    stale = true;
+    startWindow(t);
+    // the alternation: the next state now, then the toggles that are on take in what appeared since; the
+    // frames that pay for it are left out of the next window
+    if (ab) ab.flip();
+    if (refreshToggles(ab?.name) || ab) skip = SKIP_FRAMES;
   }
 
-  r.prof = { retag, report: () => report(now()), catOf };
-  retag();
+  // the category walk as a runtime toggle (qx=ab:cat: what the walk itself costs)
+  registerToggle({
+    name: 'cat',
+    set(v) {
+      catOn = Boolean(v) || Boolean(cat);
+      stale = catOn;
+    },
+  });
+  if (caps) import('./study-calib.js').then((m) => m.capsLines(r).forEach(log)).catch((e) => console.warn('perf-caps', e));
+
+  r.prof = { retag, report: () => report(now()), catOf, ab };
+  if (catOn) retag();
   return r.prof;
 }

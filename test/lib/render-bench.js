@@ -98,7 +98,7 @@ export async function measureTier(tier) {
   await settle(r);
 
   // the profiler, for its categories (never on its own clock: no window lines, no walks between frames)
-  const prof = attachProfiler(r, { log: () => {}, idle: () => {} });
+  const prof = attachProfiler(r, { cat: true, caps: false, log: () => {}, idle: () => {} });
   let walking = false;
   const retag = () => {
     walking = true;
