@@ -17,6 +17,25 @@ Read `README.md` for the layout.
 - Look at the images before using them. Shrink them (`sips -s format jpeg -s formatOptions 82 -Z 1000 in.png --out out.jpg`).
 - Upload them to the `pr-assets` branch (PR images only, never merged), under `<branch>/`, with `gh api -X PUT repos/gre/bonhomme/contents/<branch>/<file> --input body.json`, where body.json is `{"message":"PR images","branch":"pr-assets","content":"<base64>"}` (without `branch`, it lands on master). Retry on 409; a new name to replace one. Link `https://raw.githubusercontent.com/gre/bonhomme/pr-assets/<branch>/<file>` in a Before | After table.
 
+## Performance
+
+Every feature keeps or improves rendering performance. The reference is the slowest device of the family, a
+Mali-T830 tablet (Android 10, Chrome 138): at low it draws only 0.1 Mpx, yet before the December 2026 perf work
+it spent ~14 ms a frame in three's `render()` for ~95 draw calls, ~150 µs of JS per draw call (10.4–11.3 ms
+since its first lot, docs/PERF.md). It is CPU-bound, and program switches weigh most: the first lot cut them and
+`render()` by a quarter, while later merges that removed 10–13 draw calls without fewer switches showed no gain
+there, and a culling pass walking every piece each frame cost more than it saved. Keep a perf change only if the
+tablet shows it.
+
+- Inside each rigid part, one mesh per material: `mergePivot` (`render3d/models.js`). Repeated things: one `InstancedMesh` (`render3d/instanced.js`). Never the same material on a `Mesh` and an `InstancedMesh` (`withTwin`): three re-selects the program every frame.
+- `castShadow` only where the shadow shows. Hide a mesh while it is empty (instance count 0, empty draw range). Per-frame JS that decides what to draw (culling, sorting) costs too: keep it only if the tablet shows a net gain.
+- Upload only what changed (`addUpdateRange`). No allocation per frame: reuse arrays, vectors, matrices.
+- Build heavy things in steps (`render3d/jobs.js`), ahead of the view. Dispose what you build (geometries, materials, textures) when it goes.
+- A quality key must exist in `Q` (`render3d/renderer.js`): never read a key no level defines (`this.q.low` never existed, so its code never ran).
+- `test/render-budget.test.js` stays green: draw calls per part of the scene (main and shadow passes), per frame, program switches and re-selections, empty draws, at low, medium and high. A PR that adds or changes something drawn gives its draw calls (main / shadow, per level) from `node test/render-budget.test.js --print` or `?profil=1`. Raise a budget (`--write`) only in the same PR, with the reason in its body.
+- Measure render work on a real device, before and after: the jeux lab's runner on the tablet, `?profil=1` ([docs/PERF.md](docs/PERF.md)). Never conclude on speed from a software renderer.
+- A perf-only change draws the same picture: compare a hash of the draw log (every draw call's object, geometry, material values, program key, instance data, on a seeded fake-GL run as `test/lib/render-bench.js` does) and the merged vertices, bit for bit, before and after. Never trade the sim's determinism for speed.
+
 ## Rules
 
 - The sim is deterministic and its runs are recorded (`RULES` in `game/src/sim/sim.js`, `test/fixtures/old-rules.json`). Prefer render-only changes; a sim change takes the next rules number and the PR says why. Record the new rules in `old-rules.json` (an entry from `allRuns({ rules })`, `test/lib/determinism.js`, as `test/sim-rules.test.js` reads it); if replays change, `node server/test/make-fixtures.js` too. If `test/coverage.test.js` then misses a rare event, `node test/coverage-search.js` finds new `COVERAGE_RUNS`.

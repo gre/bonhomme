@@ -63,3 +63,75 @@ game, or `/game/?profil=1&fige=600` here. Read the `[perf…]` lines from the co
 
 A/B rules: two passes at least per variant, the reference again at the end; GPU costs from `banc` runs on a
 real GPU, never from a software renderer.
+
+## Budget
+
+`test/render-budget.test.js` (run by `pnpm test:sim`, so on every PR) holds the renderer to the draw calls it
+makes today. It runs the real renderer (`render3d/renderer.js`, three.js and all) in Node, on a fake WebGL 2
+context that draws nothing and counts everything (`test/lib/fake-webgl.js`, `fake-dom.js`, `render-bench.js`):
+Math.random seeded, the clocks fake, the runs replayed from the recorded inputs of the determinism and coverage
+bots. Counts only, never times: the same code gives the same numbers on every run. Each level (low, medium,
+high) runs in its own process, side by side (~30 s on the Raspberry Pi 4, less on CI), over four situations:
+
+| Situation  | What is drawn                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| `menu`     | the menu: the camera still at the start line, the world going on                           |
+| `start`    | a run's first ticks (30 to 150): start line, start fence, crowd, board, first map pieces   |
+| `grizzly`  | a village, the forest and its grizzly (run `jour:2026121303`, ticks 2240 to 2380)          |
+| `merchant` | the merchant's stall and the lava field's edge (run `jour:2026121215`, ticks 1840 to 1960) |
+
+2 sim ticks a frame (30 fps: the slow devices), a window of 600×900 at pixel ratio 1, fall markers of 60
+players on the way. It checks, per level:
+
+- each category of the scene (the profiler's, `[perf-cat]` above), main pass and shadow pass: the most draw
+  calls it made in one frame, in any situation, at or under its budget. A category not in the budget fails;
+- per situation, the median GL draw calls and program switches (`useProgram`) per frame;
+- three never looks a program up again for a material it already drew (a material on both a `Mesh` and an
+  `InstancedMesh`, or one whose `needsUpdate` is set every frame): 0 over the measured frames;
+- no draw of an empty mesh (instance count 0, empty draw range), no GL draw call of nothing;
+- and every quality key the renderer reads is defined by a level of `Q` (study toggles that only `qx` sets
+  are listed in the test, with known bugs and their fixes).
+
+The budget is `test/render-budget.json`: `[measured, budget]` pairs, budget = measured + 10 % (at least 1).
+
+A failure says what grew, where, and by how much, then what to do:
+
+```
+low main: "fence" makes 32 draw calls in a frame (situation menu): +29 over the 3 measured before, budget 4
+```
+
+Merge per material inside each rigid part (`mergePivot`), instance repeats, never one material on a `Mesh`
+and an `InstancedMesh` (`withTwin`), hide what is empty, keep what is off screen out of the passes, cast
+shadows only where they show (AGENTS.md « Performance »). If the cost is worth it, raise the budget in the
+same PR and say why in its body:
+
+```
+node test/render-budget.test.js --print   # the numbers now, measured/budget, per level
+node test/render-budget.test.js --write   # rewrite test/render-budget.json from them (then oxfmt it)
+```
+
+`--write` lowers the budget too: after a change that saves draw calls, write it, so the saving is kept. A
+situation or a run can be added in `test/lib/render-bench.js` (`SITUATIONS`), then `--write`.
+
+### Measured on devices (Dec 16, 2026)
+
+The test counts; the cost of a count comes from real devices (lab runner, `?profil=1`, 2 passes):
+
+- Mali-T830 tablet (Android 10, Chrome 138), the slowest of the family, the reference: at low it draws only
+  0.1 Mpx, yet before the first lot below it spent ~14 ms a frame in `render()` for ~95 draw calls, ~150 µs of
+  JS per draw call. CPU-bound: every draw call and every program switch counts.
+- Adreno 619 phone: medium / high at ~14 fps (more pixels, the composer, shadows).
+- The first lot of this work (material twins so that three stops re-selecting programs, empty instanced
+  meshes hidden, partial buffer uploads, less garbage) took `render()` on the Mali from 14.2–15.2 ms to
+  10.4–11.3 ms on a frozen frame (`fige`, +20 % fps), and from 16.8 to 12 ms in a run (median frame 34 → 22 ms).
+- What had grown since the previous perf pass (each of them would fail this test now): features built one mesh
+  per part (grizzly 41 draw calls, start fence 32, merchant stall 43, cannons 16 each, scoreboard 12, elves 27),
+  materials shared between a `Mesh` and an `InstancedMesh` (a program re-selected every frame), roads in 3 to 5
+  meshes each, pieces built ahead off screen still drawn, and a quality key no level defines (`this.q.low`; listed
+  in the test as a known bug until its fix lands).
+- Then, measured against that first lot on the Mali (3 interleaved passes each): merging the grizzly, start
+  fence, merchant stall, echoes' depth copies, cannons, roads, scoreboard, barriers and fauna removes 10–13 draw
+  calls a frame at low (about 30 at medium/high, shadows included) but leaves program switches at ~40 and
+  `render()` unchanged within noise (frozen frame 10.9–11.4 vs 11.0–12.6 ms with a culling pass, 10.6–10.9 without
+  it). A culling pass that tested every piece built ahead against the frustum each frame cost 0.5–1 ms more than
+  it saved, and was dropped. On this device the lever is program switches, then draw calls.
