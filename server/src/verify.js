@@ -10,21 +10,44 @@
 // The replay of a run: the game's own simulation (game/src/sim, imported as it is, never copied) fed with
 // the inputs the player sent, tick by tick, from the world tick the run started at. What it gives is the
 // truth: the score that goes in the ranking, and the trace of the echo.
-import { Sim, MAX_TICKS, decodeRle } from '../../game/src/sim/sim.js';
+import { Sim, MAX_TICKS, RULES, decodeRle, chunkStore } from '../../game/src/sim/sim.js';
+
+// The chunks of the villages replayed lately, shared by their runs (a period's runs are all on its village):
+// a run need not make them again (chunkStore). Rules as the Sim takes them.
+const STORES = new Map();
+const STORES_KEPT = 3;
+function storeOf(seed, rules) {
+  const r = Math.max(1, Math.min(RULES, Math.floor(rules) || RULES));
+  const k = String(seed) + '|' + r;
+  let s = STORES.get(k);
+  if (s) STORES.delete(k);
+  else s = chunkStore(String(seed), r);
+  STORES.set(k, s);
+  if (STORES.size > STORES_KEPT) STORES.delete(STORES.keys().next().value);
+  return s;
+}
+
+// The last replay's Sim, kept alive (nothing reads it). Replays are rare: once the last Sim of a thread is
+// garbage, the next major GCs (V8 runs a few when the thread goes idle) drop what only the objects of a run
+// held (hidden classes of the Sim, of its snowman…, its closures) and, with them, the optimized code and the
+// type feedback built on them; the next replay then starts nearly cold again (measured after 3 major GCs:
+// 75 functions compiled again instead of 20, and 2 to 3 times slower).
+let lastSim = null;
 
 /**
  * @param {string} seed the village's seed ('jour:' + hour key)
  * @param {number} startTick world tick of the run's first step
  * @param {number} rules the rules of the hour
  * @param {number[]} rle encodeRle(inputs), one input per tick (PAUSE included)
- * @param {{ track?: boolean }} [opt] track: also keep the trace (one sample every TRACK_EVERY ticks)
+ * @param {{ track?: boolean, shared?: boolean }} [opt] track: also keep the trace (one sample every TRACK_EVERY
+ *   ticks); shared (default): the chunks of the village are those the runs replayed lately made (false: anew)
  * @returns {{ score: number, ticks: number, inputs: number, dead: boolean, early: boolean, x: number, y: number, track: number[] | null }}
  *   ticks: ticks played; inputs: ticks the rle holds; early: he melted before the last input (the inputs go on
  *   after his death: not a run the game sends)
  */
-export function replay(seed, startTick, rules, rle, { track = false } = {}) {
+export function replay(seed, startTick, rules, rle, { track = false, shared = true } = {}) {
   const inputs = decodeRle(rle, [], MAX_TICKS + 1);
-  const sim = new Sim(seed, { startTick, rules, track });
+  const sim = new Sim(seed, { startTick, rules, track, chunks: shared ? storeOf(seed, rules) : null });
   const n = Math.min(inputs.length, MAX_TICKS);
   let early = false;
   for (let i = 0; i < n; i++) {
@@ -34,6 +57,7 @@ export function replay(seed, startTick, rules, rle, { track = false } = {}) {
     }
     sim.step(inputs[i]);
   }
+  lastSim = sim;
   return {
     score: sim.score,
     ticks: sim.tick,

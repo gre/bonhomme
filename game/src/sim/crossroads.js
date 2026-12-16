@@ -249,26 +249,71 @@ export function carS(car, t) {
 }
 
 /** Timetable entry → car of cycle n. e = { route, arrive (ms in the cycle: free arrival at its waiting
- *  spot, or at the reference line for a car that drives through), queue, release (ms, may be > T) or null }. */
-function carOf(z, e, n) {
-  const r = z.routes[e.route];
+ *  spot, or at the reference line for a car that drives through), queue, release (ms, may be > T) or null }; r: its
+ *  route, z.routes[e.route]. */
+function carOf(z, e, r, n, o = {}) {
   const spot = r.stop - CAR_HALF - (e.queue || 0) * z.queueGap;
   const arrive = e.arrive + n * z.T - z.off;
-  if (e.release == null) return { t0: arrive - r.ref / z.v, v: z.v, stop: null, release: -Infinity, r, e, n };
-  return { t0: arrive - spot / z.v, v: z.v, stop: spot, release: e.release + n * z.T - z.off, r, e, n };
+  o.r = r;
+  o.e = e;
+  o.n = n;
+  o.v = z.v;
+  if (e.release == null) ((o.t0 = arrive - r.ref / z.v), (o.stop = null), (o.release = -Infinity));
+  else ((o.t0 = arrive - spot / z.v), (o.stop = spot), (o.release = e.release + n * z.T - z.off));
+  return o;
+}
+
+/** The key of car n of timetable entry e, made once while it drives (as for the cars of a road). The entries
+ *  of a timetable all have a queue (undefined: none, as `e.queue || 0` and JSON take it) and their KEYS and PRE
+ *  slots from the start (finish): one hidden class for those of a kind of crossing, read by crossCars every tick. */
+const KEYS = Symbol('keys');
+function crossKey(z, e, n) {
+  let m = e[KEYS];
+  if (!m || n < m.lo || n >= m.lo + 256) Object.defineProperty(e, KEYS, { value: (m = { lo: n, key: [] }), writable: true, configurable: true });
+  return (m.key[n - m.lo] ??= z.id + ':' + e.id + ':' + n);
+}
+
+/** What crossCars needs of timetable entry e that never changes, worked out once: [lead, D, v T] (below) and its
+ *  route z.routes[e.route] (looked up once: route names are keys of objects of many shapes). The entries of a
+ *  timetable are its own (made with the crossing), as are its routes. */
+const PRE = Symbol('pre');
+function entryPre(z, e) {
+  let p = e[PRE];
+  if (!p) {
+    const r = z.routes[e.route];
+    const v = z.v;
+    const lead = e.release == null ? r.ref / v : (r.stop - CAR_HALF - (e.queue || 0) * z.queueGap) / v; // t0 = arrive - lead
+    const D = e.release == null ? 0 : Math.max(v * (e.release - e.arrive), BRAKE) + (v * ACCEL_MS) / 2;
+    Object.defineProperty(e, PRE, { value: (p = [lead, D, v * z.T, r]), writable: true, configurable: true }); // (not enumerable; as finish made it)
+  }
+  return p;
 }
 
 const tmp = {};
+const cur = {}; // (carOf, reused)
 /** Cars of a crossing at world time t (ms): { key, x, y, ca, sa (heading), v, vx, vy (velocity now),
  *  moving, look }. field: only those that can touch the field (the simulation); else all (drawing). */
 export function crossCars(z, t, out = [], field = true) {
   const { T } = z;
   for (const e of z.table) {
-    const r = z.routes[e.route];
     // cycles whose car may be on its route now (a route takes at most ~3 cycles to drive)
     const nHi = Math.floor((t + z.off - e.arrive) / T) + z.ahead;
-    for (let n = nHi - z.span; n <= nHi; n++) {
-      const car = carOf(z, e, n);
+    // The cycles worth looking at: carS is at most the free run v (t - t0), and at least the free run minus
+    // what waiting cost it (D, bound below). The others are not on the stretch asked (beyond its ends by a
+    // margin far above rounding): only the tests below decide, on fewer cycles.
+    // (lead: t0 = arrive - lead; D: what waiting may cost; vT = v T: entryPre, the same numbers each time; r: the route)
+    // Exactly, free - D ≤ carS ≤ free: approach(f, S) is f, S < f (and f - S < v (release - arrive) while it
+    // waits) or within BRAKE under f; after the release the start is under the free run by at most v ACCEL_MS / 2.
+    // So a car on [lo, hi] has free - D ≤ hi and free ≥ lo; the ± 2 units are far more than the rounding of f,
+    // of n v T and of carS (some 1e-8 here: t ~ 1e8 ms, v < 1), so no cycle further needs looking at.
+    const [lead, D, vT, r] = entryPre(z, e);
+    const lo = field ? r.f0 : 0;
+    const hi = field ? r.f1 : r.path.length;
+    const f = z.v * (t - e.arrive + z.off + lead); // the free run of cycle 0 (cycle n: f - n v T)
+    const nFrom = Math.max(nHi - z.span, Math.ceil((f - hi - D - 2) / vT));
+    const nTo = Math.min(nHi, Math.floor((f - lo + 2) / vT));
+    for (let n = nFrom; n <= nTo; n++) {
+      const car = carOf(z, e, r, n, cur);
       const s = carS(car, t);
       if (s < 0 || s > r.path.length) continue;
       if (field && (s < r.f0 || s > r.f1)) continue;
@@ -276,7 +321,7 @@ export function crossCars(z, t, out = [], field = true) {
       r.path.at(s, tmp);
       const moving = sp > 0.02 * TICK;
       out.push({
-        key: z.id + ':' + e.id + ':' + n,
+        key: crossKey(z, e, n),
         x: tmp.x,
         y: tmp.y,
         ca: tmp.ux,
@@ -292,6 +337,37 @@ export function crossCars(z, t, out = [], field = true) {
     }
   }
   return out;
+}
+
+/** Where the cars crossCars(z, t, …, true) gives are, as the shots look at them (carOverlaps): their x, y,
+ *  ca, sa written into pool[n], pool[n + 1]… (objects reused from tick to tick, made when missing), in the same
+ *  order, by the same steps (the same numbers); the new count returned. */
+export function crossShotCars(z, t, pool, n) {
+  const { T } = z;
+  for (const e of z.table) {
+    // (crossCars, field: the same cycles, the same tests; not what the shots do not read)
+    const nHi = Math.floor((t + z.off - e.arrive) / T) + z.ahead;
+    const [lead, D, vT, r] = entryPre(z, e);
+    const lo = r.f0;
+    const hi = r.f1;
+    const f = z.v * (t - e.arrive + z.off + lead);
+    const nFrom = Math.max(nHi - z.span, Math.ceil((f - hi - D - 2) / vT));
+    const nTo = Math.min(nHi, Math.floor((f - lo + 2) / vT));
+    for (let k = nFrom; k <= nTo; k++) {
+      const car = carOf(z, e, r, k, cur);
+      const s = carS(car, t);
+      if (s < 0 || s > r.path.length) continue;
+      if (s < r.f0 || s > r.f1) continue;
+      r.path.at(s, tmp);
+      const o = pool[n] || (pool[n] = { x: 0, y: 0, ca: 0, sa: 0 });
+      o.x = tmp.x;
+      o.y = tmp.y;
+      o.ca = tmp.ux;
+      o.sa = tmp.uy;
+      n++;
+    }
+  }
+  return n;
 }
 
 // ── lights (feux): a 20 s cycle ─────────────────────────────────────────────────────────────────
@@ -507,6 +583,10 @@ function nearest(path, x, y) {
 }
 
 function finish(z, routes) {
+  for (const e of z.table) {
+    Object.defineProperty(e, KEYS, { value: undefined, writable: true, configurable: true }); // (crossKey)
+    Object.defineProperty(e, PRE, { value: undefined, writable: true, configurable: true }); // (entryPre)
+  }
   for (const r of Object.values(routes)) [r.f0, r.f1] = fieldSpan(r.path);
   z.routes = routes;
   let longest = 0;
@@ -556,7 +636,7 @@ function feux(z) {
     { route: 'N', arrive: 500, queue: 0, release: 10500 },
     { route: 'N', arrive: 4500, queue: 1, release: 11250 },
     { route: 'N', arrive: 15000, release: null },
-  ].map((e, i) => ({ ...e, id: 'f' + i, look: 11 + i * 7 }));
+  ].map((e, i) => ({ route: e.route, arrive: e.arrive, queue: e.queue, release: e.release, id: 'f' + i, look: 11 + i * 7 }));
   z.routes = routes;
   sameAsFlat(z);
   return finish(z, routes);
@@ -603,7 +683,7 @@ function stops(z) {
     { route: 'N', arrive: 1100, queue: 0, release: 2600 },
     { route: 'S', arrive: 6600, queue: 0, release: 8200 },
     { route: 'N', arrive: 7000, queue: 0, release: 8700 },
-  ].map((e, i) => ({ ...e, id: 's' + i, look: 5 + i * 13 }));
+  ].map((e, i) => ({ route: e.route, arrive: e.arrive, queue: e.queue, release: e.release, id: 's' + i, look: 5 + i * 13 }));
   z.routes = routes;
   sameAsFlat(z);
   return finish(z, routes);
@@ -681,7 +761,8 @@ function rond(z) {
   const exits = [2, 1, 3, 2, 1, 2, 3, 1];
   for (let j = 0; j < 4; j++) {
     table.push({ id: `r${j}`, route: `${j}>${exits[j]}`, arrive: j * step - 1300, queue: 0, release: j * step, look: 3 + j * 17 });
-    if (j % 2 === 0) table.push({ id: `w${j}`, route: `${j}>${exits[j + 4]}`, arrive: j * step + z.T / 2 + 600, release: null, look: 40 + j * 11 });
+    if (j % 2 === 0)
+      table.push({ id: `w${j}`, route: `${j}>${exits[j + 4]}`, arrive: j * step + z.T / 2 + 600, queue: undefined, release: null, look: 40 + j * 11 });
   }
   z.table = table;
   finish(z, routes);
@@ -760,7 +841,7 @@ function feux23(z) {
     { route: 'N', arrive: 500, queue: 0, release: 10500 },
     { route: 'N', arrive: 4500, queue: 1, release: 11250 },
     { route: 'N', arrive: 15000, release: null },
-  ].map((e, i) => ({ ...e, id: 'f' + i, look: 11 + i * 7 }));
+  ].map((e, i) => ({ route: e.route, arrive: e.arrive, queue: e.queue, release: e.release, id: 'f' + i, look: 11 + i * 7 }));
   return finish(z, routes);
 }
 
@@ -799,7 +880,7 @@ function stops23(z) {
     { route: 'N', arrive: 1100, queue: 0, release: 2600 },
     { route: 'S', arrive: 6600, queue: 0, release: 8200 },
     { route: 'N', arrive: 7000, queue: 0, release: 8700 },
-  ].map((e, i) => ({ ...e, id: 's' + i, look: 5 + i * 13 }));
+  ].map((e, i) => ({ route: e.route, arrive: e.arrive, queue: e.queue, release: e.release, id: 's' + i, look: 5 + i * 13 }));
   return finish(z, routes);
 }
 
@@ -864,7 +945,8 @@ function rond23(z) {
   const exits = [2, 1, 3, 2, 1, 2, 3, 1];
   for (let j = 0; j < 4; j++) {
     table.push({ id: `r${j}`, route: `${j}>${exits[j]}`, arrive: j * step - 1300, queue: 0, release: j * step, look: 3 + j * 17 });
-    if (j % 2 === 0) table.push({ id: `w${j}`, route: `${j}>${exits[j + 4]}`, arrive: j * step + z.T / 2 + 600, release: null, look: 40 + j * 11 });
+    if (j % 2 === 0)
+      table.push({ id: `w${j}`, route: `${j}>${exits[j + 4]}`, arrive: j * step + z.T / 2 + 600, queue: undefined, release: null, look: 40 + j * 11 });
   }
   z.table = table;
   finish(z, routes);
@@ -968,6 +1050,19 @@ export function centreAt(z, x, y) {
 
 /** Overlap of a box (half sizes hx, hy, axis aligned) at (x, y) with a car (half length hl along its
  *  heading, half width hw): [ox, oy, lu, lv] in the car's frame (ox, oy > 0: they overlap). */
+/** carOverlap(…)[0] > 0 && [1] > 0, the same arithmetic without an array (the shots ask it every tick). */
+export function carOverlaps(c, x, y, hx, hy, hl, hw) {
+  const ca = c.ca;
+  const sa = c.sa;
+  const dx = x - c.x;
+  const dy = y - c.y;
+  const lu = dx * ca + dy * sa;
+  const lv = -dx * sa + dy * ca;
+  const aca = ca < 0 ? -ca : ca;
+  const asa = sa < 0 ? -sa : sa;
+  return hx * aca + hy * asa + hl - (lu < 0 ? -lu : lu) > 0 && hx * asa + hy * aca + hw - (lv < 0 ? -lv : lv) > 0;
+}
+
 export function carOverlap(c, x, y, hx, hy, hl, hw) {
   const ca = c.ca;
   const sa = c.sa;

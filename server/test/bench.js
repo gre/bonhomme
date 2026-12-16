@@ -44,7 +44,7 @@ async function measure(label, one) {
 console.log(`${runs.length} runs, the longest ${runs.at(-1).ticks} ticks\n`);
 await measure('node', async (f) => {
   const t0 = performance.now();
-  const r = verifyRun(f, { track: true });
+  const r = verifyRun(f, { track: true, shared: false }); // (each replay makes its chunks: a run alone)
   if (!r.ok) throw new Error(`${f.name}: ${r.why}`);
   return performance.now() - t0;
 });
