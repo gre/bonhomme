@@ -17,7 +17,7 @@
 //
 // Ported and adapted from the 2014 Ludum Dare 31 game (github.com/gre/bonhomme, GPL v3).
 
-import { crossingSpec, makeCrossing, crossingPickups, crossCars, carOverlap, onCrossRoad, centreAt, MOUND } from './crossroads.js';
+import { crossingSpec, makeCrossing, crossingPickups, crossCars, crossShotCars, carOverlap, carOverlaps, onCrossRoad, centreAt, MOUND } from './crossroads.js';
 import { trackRocks, trackDensity, ROCK_CORE, TRACK_ROCK_RULES, ROCK_CRUSH_LIFE, ROCK_CRUSH_COST, ROCK_HOP_R } from './rock-track.js';
 import {
   ITEM_RULES,
@@ -740,9 +740,32 @@ function expandPattern(p) {
   return Uint8Array.from(out);
 }
 
-/** Chunk i covers world y ∈ [-i*CHUNK, -i*CHUNK + CHUNK]. Chunk 0 is the start area (empty). */
+/** A chunk. Every chunk has the same fields in the same order, those it lacks undefined (JSON and every
+ *  reader, `c.zone?.kind`, `c.hazards || []`, `if (c.rocks)`, take them as absent): the rocks and their path
+ *  (rules ≥ 45, set by withRocks), the cannons calmChunk took away (items.js). So do its spawners (road, cannon,
+ *  chimney, vent: the fields of the others undefined) with their IDS slot (carIds): one hidden class each for
+ *  the loops of every tick over the chunks alive and their spawners, which nothing adds a property to later. */
+function chunkOf(i, type, difficulty, roads, spawners, barriers, pickups, zone, hazards) {
+  return { i, type, difficulty, roads, spawners, barriers, pickups, zone, hazards, rocks: undefined, rockPath: undefined, calmed: undefined };
+}
+
+/** Chunk i covers world y ∈ [-i*CHUNK, -i*CHUNK + CHUNK]. Chunk 0 is the start area (empty). noRocks: without
+ *  its rocks (rules ≥ TRACK_ROCK_RULES), as the chunks next to it look at it. Pure: a new object each call. */
 export function generateChunk(seed, i, rules = RULES, noRocks = false) {
-  if (i < 1) return { i, type: 'home', difficulty: 0, roads: [], spawners: [], barriers: [], pickups: [] };
+  // (the chunks without rocks it looks at, made once for this call: chunk i - 1 is asked up to three times)
+  const memo = new Map();
+  const bareOf = (k) => {
+    let c = memo.get(k);
+    if (!c) memo.set(k, (c = bareChunk(seed, k, rules, bareOf)));
+    return c;
+  };
+  return noRocks ? bareOf(i) : withRocks(seed, i, rules, bareOf(i), bareOf);
+}
+
+/** generateChunk(seed, i, rules, true), the chunks it looks at below it from bareOf(k) (generateChunk(seed, k,
+ *  rules, true) or the same object again: a pure function nobody writes into, any of its copies will do). */
+function bareChunk(seed, i, rules, bareOf) {
+  if (i < 1) return chunkOf(i, 'home', 0, [], [], [], [], undefined, undefined);
   if (rules >= CROSS_RULES) {
     // rules ≥ 23: a road crossing fills the whole chunk (own random stream per block of chunks; never
     // on a chunk with a golden carrot)
@@ -750,7 +773,7 @@ export function generateChunk(seed, i, rules = RULES, noRocks = false) {
     if (spec && !goldChunks(seed).includes(i)) {
       const zone = makeCrossing(spec, i);
       const difficulty = 0.2 * ((i / 16) % 1) + 0.5 * ((i / 32) % 1) + 0.3 * (i / 64);
-      return { i, type: 'carrefour', difficulty, roads: [], spawners: [], barriers: [], pickups: crossingPickups(zone, spec, i), zone, hazards: [] };
+      return chunkOf(i, 'carrefour', difficulty, [], [], [], crossingPickups(zone, spec, i), zone, []);
     }
   }
   const random = rng(seed + '-' + i);
@@ -774,6 +797,8 @@ export function generateChunk(seed, i, rules = RULES, noRocks = false) {
     const seq = roomy ? r.seq.map((v) => (v < 0 ? Math.min(-1, Math.round(v / CAR_SPREAD)) : v)) : r.seq;
     spawners.push({
       kind: 'car',
+      chimney: undefined,
+      vent: undefined,
       x: r.leftToRight ? -100 : W + 100,
       y: y0 + r.y + ROAD_H / 2,
       ang: r.leftToRight ? 0 : PI,
@@ -789,6 +814,7 @@ export function generateChunk(seed, i, rules = RULES, noRocks = false) {
       scale: null,
       seed: (base + 7919 * ++k) >>> 0,
       road: roads[j],
+      edge: undefined,
     });
   });
   const add = (kind, s) => {
@@ -797,6 +823,8 @@ export function generateChunk(seed, i, rules = RULES, noRocks = false) {
     if (rules >= 21 && (s.count || 1) > 8) s = { ...s, rot: (s.rot * s.count) / 8, count: 8 };
     spawners.push({
       kind,
+      chimney: undefined,
+      vent: undefined,
       x: s.pos[0],
       y: y0 + s.pos[1],
       ang: s.ang || 0,
@@ -811,6 +839,7 @@ export function generateChunk(seed, i, rules = RULES, noRocks = false) {
       front: kind === 'snow' ? 40 : 20,
       scale: s.scale,
       seed: (base + 7919 * ++k) >>> 0,
+      road: undefined,
       edge: Boolean(s.edge),
     });
   };
@@ -821,7 +850,7 @@ export function generateChunk(seed, i, rules = RULES, noRocks = false) {
   let zone = null;
   let bars = barriers;
   if (rules >= 4) {
-    zone = genZone(seed, i, y0, difficulty, roads, spawners, pickups, rules);
+    zone = genZone(seed, i, y0, difficulty, roads, spawners, pickups, rules, bareOf);
     if (!zone && rules >= 9) zone = genBiome(seed, i, y0, difficulty, roads, spawners, pickups, barriers, rules);
     if (zone) {
       // what lies in the river / on the rails / inside a house goes away
@@ -834,7 +863,7 @@ export function generateChunk(seed, i, rules = RULES, noRocks = false) {
       );
       pickups = pickups.filter((it) => !blocked(it.x, it.y, PICKUP_R[it.kind]));
       // rules ≥ 44 (Kanban #179): no cannon in a village street (genZone already laid the houses without them)
-      if (villageClearsCannons(seed, i, y0, zone, rules)) {
+      if (villageClearsCannons(seed, i, y0, zone, rules, bareOf)) {
         for (let j = spawners.length - 1; j >= 0; j--) if (cannonInVillage(spawners[j], zone)) spawners.splice(j, 1);
       }
       for (const c of zone.chimneys || []) spawners.push(c);
@@ -857,7 +886,7 @@ export function generateChunk(seed, i, rules = RULES, noRocks = false) {
   if (rules >= 36 && i > 3 && drawnKind(seed, i - 1) === 'sled') {
     const prevBob = bobsleighSpec(seed, i - 1);
     if (prevBob.len > CHUNK - 24) {
-      const prev = generateChunk(seed, i - 1, rules, true); // (its zone only: never its rocks)
+      const prev = bareOf(i - 1); // (its zone only: never its rocks)
       if (prev.zone?.kind === 'sled' && prev.zone.y0 < y0 + CHUNK) {
         const top = prev.zone.y0 - 30;
         const hitRoadIds = new Set(outRoads.filter((rd) => rd.y + ROAD_H > top).map((rd) => rd.id));
@@ -878,24 +907,37 @@ export function generateChunk(seed, i, rules = RULES, noRocks = false) {
   // rules ≥ GRIZZLY_RULES: the grizzly of a pine forest (its own stream, drawn last: nothing else moves)
   const den = rules >= GRIZZLY_RULES ? grizzlyDen(seed, i, outZone) : null;
   if (den) hazards = hazards.concat(den);
-  const out = { i, type: g, difficulty, roads: outRoads, spawners: outSpawners, barriers: bars, pickups, zone: outZone, hazards };
-  if (rules >= TRACK_ROCK_RULES && i >= 2 && !noRocks) {
-    // rules ≥ 45 (Kanban #183): rocks on the field in some rocky stretches (rochers-piste.js); in the heart
-    // of the stretch (a scree of mountain), no road crosses it any more (nor a snowplough's lane), and no fence
-    // nor hay bale stands there
-    if (trackDensity(seed, y0 + CHUNK / 2) >= ROCK_CORE && (out.roads.length || hazards.some((h) => h.h) || bars.length)) {
-      out.roads = [];
-      out.spawners = out.spawners.filter((sp) => sp.kind !== 'car');
-      out.hazards = hazards.filter((h) => !h.h);
-      out.barriers = [];
-    }
-    const tr = trackRocks(seed, out, {
-      rules,
-      bobTop: () => bobTopOver(seed, i, y0, rules),
-      // the barriers of the chunks next to it (a fence just past the edge: the rocks leave room to go around it)
-      near: () => [i - 1, i + 1].flatMap((k) => generateChunk(seed, k, rules, true).barriers),
-    });
-    if (tr) ((out.rocks = tr.rocks), (out.rockPath = tr.path));
+  for (const sp of outSpawners) if (!(IDS in sp)) Object.defineProperty(sp, IDS, { value: undefined, writable: true, configurable: true });
+  return chunkOf(i, g, difficulty, outRoads, outSpawners, bars, pickups, outZone, hazards);
+}
+
+/** The chunk bare = bareChunk(seed, i, …) with its rocks: bare itself when it gets none, else a copy (the
+ *  rocks only replace fields of the chunk, never write into what they hold: bare stays as it was). A copy
+ *  ({ ...bare }) has bare's fields in bare's order, so it keeps the one hidden class of the chunks (chunkOf). */
+function withRocks(seed, i, rules, bare, bareOf) {
+  // (a crossing or the start area: no rocks, generateChunk returned before them)
+  if (!(rules >= TRACK_ROCK_RULES && i >= 2) || bare.type === 'carrefour') return bare;
+  const y0 = -i * CHUNK;
+  let out = bare;
+  // rules ≥ 45 (Kanban #183): rocks on the field in some rocky stretches (rochers-piste.js); in the heart
+  // of the stretch (a scree of mountain), no road crosses it any more (nor a snowplough's lane), and no fence
+  // nor hay bale stands there
+  if (trackDensity(seed, y0 + CHUNK / 2) >= ROCK_CORE && (out.roads.length || out.hazards.some((h) => h.h) || out.barriers.length)) {
+    out = { ...bare };
+    out.roads = [];
+    out.spawners = out.spawners.filter((sp) => sp.kind !== 'car');
+    out.hazards = bare.hazards.filter((h) => !h.h);
+    out.barriers = [];
+  }
+  const tr = trackRocks(seed, out, {
+    rules,
+    bobTop: () => bobTopOver(seed, i, y0, rules, bareOf),
+    // the barriers of the chunks next to it (a fence just past the edge: the rocks leave room to go around it)
+    near: () => [i - 1, i + 1].flatMap((k) => bareOf(k).barriers),
+  });
+  if (tr) {
+    if (out === bare) out = { ...bare };
+    ((out.rocks = tr.rocks), (out.rockPath = tr.path));
   }
   return out;
 }
@@ -903,15 +945,15 @@ export function generateChunk(seed, i, rules = RULES, noRocks = false) {
 /** Rules ≥ VILLAGE_CANNON_RULES: this village street has no cannon (genZone lays its houses without them,
  *  generateChunk removes them), unless the tall bobsleigh of the chunk below takes the street away: then
  *  everything stays as before. */
-function villageClearsCannons(seed, i, y0, z, rules) {
-  return z.kind === 'village' && rules >= VILLAGE_CANNON_RULES && !(z.y1 > (bobTopOver(seed, i, y0, rules) ?? Infinity));
+function villageClearsCannons(seed, i, y0, z, rules, bareOf) {
+  return z.kind === 'village' && rules >= VILLAGE_CANNON_RULES && !(z.y1 > (bobTopOver(seed, i, y0, rules, bareOf) ?? Infinity));
 }
 
 /** Rules ≥ 36: the top (minus its margin) of the tall bobsleigh of chunk i - 1 when it reaches into chunk i
  *  (what is above it in chunk i stays, the rest is cleared, see generateChunk), else null. */
-function bobTopOver(seed, i, y0, rules) {
+function bobTopOver(seed, i, y0, rules, bareOf) {
   if (!(rules >= 36 && i > 3 && drawnKind(seed, i - 1) === 'sled') || !(bobsleighSpec(seed, i - 1).len > CHUNK - 24)) return null;
-  const prev = generateChunk(seed, i - 1, rules, true); // (its zone only: never its rocks)
+  const prev = bareOf(i - 1); // (its zone only: never its rocks)
   return prev.zone?.kind === 'sled' && prev.zone.y0 < y0 + CHUNK ? prev.zone.y0 - 30 : null;
 }
 
@@ -1192,7 +1234,7 @@ function drawnKind(seed, i) {
 
 /** A map piece for some chunks (rules ≥ 4), from its own random stream. Never on a road, never
  *  over a golden carrot; there is always a way through (alleys, gaps between trees, bridges). */
-function genZone(seed, i, y0, difficulty, roads, spawners, pickups, rules = RULES) {
+function genZone(seed, i, y0, difficulty, roads, spawners, pickups, rules, bareOf) {
   if (i < 3) return null;
   const r = rng(seed + '-zone-' + i);
   if (r() > 0.42) return null;
@@ -1225,7 +1267,7 @@ function genZone(seed, i, y0, difficulty, roads, spawners, pickups, rules = RULE
   if (shape) ((z.shape = shape), (shape.mid = a + h / 2), (z.flow = r() < 0.5 ? 1 : -1));
   if (shape && rules >= RULES_DTRIG) shape.dt = 1;
   // rules ≥ 44: the cannons of a village street go away (generateChunk), its houses no longer leave room for them
-  const clear = villageClearsCannons(seed, i, y0, z, rules);
+  const clear = villageClearsCannons(seed, i, y0, z, rules, bareOf);
   const cannons = spawners.filter((sp) => sp.kind !== 'car' && !(clear && cannonInVillage(sp, z)));
   const nearCannon = (x, y, d) => cannons.some((sp) => Math.abs(sp.x - x) < d && Math.abs(sp.y - y) < d);
   if (kind === 'sled') {
@@ -1321,6 +1363,7 @@ function genZone(seed, i, y0, difficulty, roads, spawners, pickups, rules = RULE
           z.chimneys.push({
             kind: 'fire',
             chimney: true,
+            vent: undefined,
             x: cx + w * 0.22,
             y: ry - 8,
             ang: r() * TWO_PI,
@@ -1335,6 +1378,7 @@ function genZone(seed, i, y0, difficulty, roads, spawners, pickups, rules = RULE
             front: 6,
             scale: (q) => 0.3 + 0.3 * q(),
             seed: (base + 7919 * (z.chimneys.length + 1)) >>> 0,
+            road: undefined,
             edge: false,
           });
         }
@@ -1459,6 +1503,7 @@ function genBiome(seed, i, y0, difficulty, roads, spawners, pickups, barriers, r
         front: 4,
         scale: (q) => 0.28 + 0.25 * q(),
         seed: (base + 7919 * (z.chimneys.length + 1)) >>> 0,
+        road: undefined,
         edge: false,
       });
     }
@@ -2106,7 +2151,10 @@ export function barExt(b) {
 export function spawnerFires(s, k) {
   if (!s.pat) return true;
   const L = s.pat.length;
-  return s.pat[((k % L) + L) % L] === 1;
+  // = ((k % L) + L) % L without the slow modulo of doubles: k and L are integers, |k| < 2^31 and L ≤ 20000
+  // (expandPattern), so k / L is never rounded across an integer (it is at least 1 / L from the next one,
+  // far more than its rounding): the floor is exact, and so are the product and the difference
+  return s.pat[k - Math.floor(k / L) * L] === 1;
 }
 
 // ── the shared world ─────────────────────────────────────────────────────────
@@ -2141,29 +2189,256 @@ export function ballHalf(b) {
   return (b.kind === 0 ? 19.2 : 9.6) * b.scale;
 }
 
+/** The keys and looks of the cars of road spawner s from beat lo on, made once while they drive (a car lives
+ *  many ticks, and the same string is looked up quicker in the sets of keys), the key null for a beat that does
+ *  not fire (spawnerFires); a window of 256 beats, then anew (all of it pure: any window gives the same). */
+const IDS = Symbol('ids');
+function carIds(s, k) {
+  let m = s[IDS];
+  if (!m || k < m.lo || k >= m.lo + 256) Object.defineProperty(s, IDS, { value: (m = { lo: k, key: [], look: [] }), writable: true, configurable: true }); // (not enumerable: a copy of s has its own)
+  return m;
+}
+
 /** Cars of the road spawners of a chunk alive at world time t (ms). Pure. */
 export function carsAt(chunk, t, out = []) {
-  for (const s of chunk.spawners) {
-    if (s.kind !== 'car') continue;
+  return carsOf(carInfo(chunk), t, out);
+}
+
+/** carsAt from the chunk's carInfo (its road spawners in their order, its crossing): the same cars. */
+function carsOf(ci, t, out = []) {
+  const sp = ci.sp;
+  for (let si = 0; si < sp.length; si++) {
+    const s = sp[si];
     const vx = s.ang === 0 ? s.vel : -s.vel;
     const k1 = Math.floor(t / s.speed);
     for (let k = Math.floor((t - s.life) / s.speed); k <= k1; k++) {
       const born = k * s.speed;
-      if (born > t || t >= born + s.life || !spawnerFires(s, k)) continue;
+      if (born > t || t >= born + s.life) continue;
+      const ids = carIds(s, k);
+      const i = k - ids.lo;
+      let key = ids.key[i];
+      if (key === undefined) {
+        // (whether beat k fires is kept with its key: null when it does not)
+        if (!spawnerFires(s, k)) {
+          ids.key[i] = null;
+          continue;
+        }
+        ((key = ids.key[i] = s.seed + ':' + k), (ids.look[i] = (rngInt(s.seed ^ Math.imul(k, 0x9e3779b1))() * 1e9) >>> 0));
+      } else if (key === null) continue;
       out.push({
-        key: s.seed + ':' + k,
+        key,
         k,
         x: s.x + vx * (t - born),
         y: s.y,
         vx,
-        look: (rngInt(s.seed ^ Math.imul(k, 0x9e3779b1))() * 1e9) >>> 0,
+        look: ids.look[i],
         road: s.road.id,
       });
     }
   }
   // rules ≥ 23: the cars of a road crossing (any heading, carrefour.js)
-  if (chunk.zone?.kind === 'carrefour') crossCars(chunk.zone, t, out, true);
+  if (ci.cross) crossCars(ci.cross, t, out, true);
   return out;
+}
+
+/** Where the cars of a chunk come from, found once (a chunk never changes): `sp` its road spawners in their
+ *  order, `cross` its crossing (rules ≥ 23) or null, `band` where its cars can be: [lo, hi] in y (the roads,
+ *  the whole routes of a crossing), or null when it has none; rlo, rhi: that of the roads alone (lo > hi: none),
+ *  cband: that of the crossing's routes (null: none). */
+const carInfoMemo = new WeakMap();
+function carInfo(chunk) {
+  let ci = carInfoMemo.get(chunk);
+  if (ci) return ci;
+  const sp = chunk.spawners.filter((s) => s.kind === 'car');
+  const cross = chunk.zone?.kind === 'carrefour' ? chunk.zone : null;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const s of sp) ((lo = Math.min(lo, s.y)), (hi = Math.max(hi, s.y)));
+  const rlo = lo;
+  const rhi = hi;
+  let clo = Infinity;
+  let chi = -Infinity;
+  if (cross) for (const r of Object.values(cross.routes)) for (const y of r.path.ys) ((clo = Math.min(clo, y)), (chi = Math.max(chi, y)));
+  ((lo = Math.min(lo, clo)), (hi = Math.max(hi, chi)));
+  ci = { sp, cross, band: lo <= hi ? [lo, hi] : null, rlo, rhi, cband: cross ? [clo, chi] : null };
+  carInfoMemo.set(chunk, ci);
+  return ci;
+}
+
+/** The memo of a chunk's cars (memoCars: carsAt(chunk, t) of the sim's current tick, computed once: the chunk's
+ *  shots and the run both ask; the cars are shared, nobody writes them nor the list, a chunk without cars keeps
+ *  its empty one): { t, cars, ci, wn, wAny, … what the shots see (roadXs, crossShots) }, one object for the sim's life (a
+ *  ChunkWorld keeps those of its chunks rather than looking them up each tick); ci: its carInfo, null when it has
+ *  no cars; wn, wAny: wreckable (Sim.#refreshCars). */
+function carMemoOf(sim, chunk) {
+  let m = sim.carMemo.get(chunk);
+  if (!m) {
+    const ci = carInfo(chunk);
+    const nsp = ci.sp.length;
+    // rt…chi: its cars as the shots see them, worked out when a shot comes near (roadXs, crossShots): the x of
+    // the cars of road spawner si, rn[si] of them, in rx[si] (at time rt[si]); those of its crossing (at time st):
+    // nc of them in cc[0..nc), between y clo and chi. Arrays kept from tick to tick
+    m = {
+      t: NaN,
+      cars: [],
+      ci: nsp || ci.cross ? ci : null,
+      wn: -1,
+      wAny: true,
+      rt: new Array(nsp).fill(NaN),
+      rn: new Array(nsp).fill(0),
+      rx: Array.from({ length: nsp }, () => []),
+      st: NaN,
+      nc: 0,
+      cc: [],
+      clo: Infinity,
+      chi: -Infinity,
+    };
+    sim.carMemo.set(chunk, m);
+  }
+  return m;
+}
+
+/** Can a key of `wrecks` be the key of a car of memo m (one with cars)? Every key of its cars starts with the
+ *  seed of a road spawner of its chunk then ':' (carsOf), or with the id of its crossing then ':' (crossKey): a
+ *  key starting with none of those is no key of theirs. Rules ≥ 36 (wreckCar deletes nothing then: the keys only
+ *  come, the answer stays while their number does), else asked anew each time. */
+function wreckable(m, wrecks, rules) {
+  if (rules >= 36 && m.wn === wrecks.size) return m.wAny;
+  const ci = m.ci;
+  let any = false;
+  for (const key of wrecks.keys()) {
+    const k = String(key);
+    for (let i = 0; i < ci.sp.length && !any; i++) if (k.startsWith(ci.sp[i].seed + ':')) any = true;
+    if (!any && ci.cross && k.startsWith(ci.cross.id + ':')) any = true;
+    if (any) break;
+  }
+  m.wn = wrecks.size;
+  m.wAny = any;
+  return any;
+}
+
+function memoCars(m, t) {
+  if (m.t !== t && m.ci) {
+    m.t = t;
+    m.cars = carsOf(m.ci, t);
+  }
+  return m.cars;
+}
+
+/** The x of the cars of road spawner si of memo m at t (rn[si] of them in rx[si]: the memo's fields), worked out
+ *  once a tick when a shot comes near its road (hitsCar), without making the cars: the same cars as carsOf (the
+ *  same beats, the same tests), their x by the same steps. */
+function roadXs(m, si, t) {
+  const xs = m.rx[si];
+  if (m.rt[si] === t) return xs;
+  m.rt[si] = t;
+  const s = m.ci.sp[si];
+  const vx = s.ang === 0 ? s.vel : -s.vel;
+  const k1 = Math.floor(t / s.speed);
+  let n = 0;
+  for (let k = Math.floor((t - s.life) / s.speed); k <= k1; k++) {
+    const born = k * s.speed;
+    if (born > t || t >= born + s.life || !spawnerFires(s, k)) continue;
+    xs[n++] = s.x + vx * (t - born);
+  }
+  m.rn[si] = n;
+  return xs;
+}
+
+/** The cars of the crossing of memo m at t as the shots see them (nc, cc, clo, chi: the memo's fields), worked
+ *  out once a tick when a shot comes near it (hitsCar): crossShotCars, the same cars as crossCars. */
+function crossShots(m, t) {
+  if (m.st === t) return;
+  m.st = t;
+  const nc = crossShotCars(m.ci.cross, t, m.cc, 0);
+  let clo = Infinity;
+  let chi = -Infinity;
+  for (let i = 0; i < nc; i++) ((clo = Math.min(clo, m.cc[i].y)), (chi = Math.max(chi, m.cc[i].y)));
+  m.nc = nc;
+  m.clo = clo;
+  m.chi = chi;
+}
+
+/** Can a car of memo m (one with cars) at t touch a box of half sizes hx, hy at (x, y)? The tests of the run's
+ *  consumers (#hitByCar, #hitWaitingCar, #carFlattens) on numbers rather than cars: a road's car at x X touches
+ *  it only if |y - its y| < hy + CAR_HH and |x - X| < hx + hl (hl ≤ CAR_HW), a crossing's only if carOverlaps
+ *  (hl ≤ CAR_HW: the larger hl, the wider each test, the same rounding). False: none of its cars passes theirs. */
+function carsTouch(m, t, x, y, hx, hy) {
+  const sp = m.ci.sp;
+  const ry = hy + CAR_HH;
+  const rx = hx + CAR_HW;
+  for (let si = 0; si < sp.length; si++) {
+    if (!(Math.abs(y - sp[si].y) < ry)) continue;
+    const xs = roadXs(m, si, t);
+    for (let i = 0, n = m.rn[si]; i < n; i++) if (Math.abs(x - xs[i]) < rx) return true;
+  }
+  if (!m.ci.cross) return false;
+  crossShots(m, t);
+  for (let i = 0; i < m.nc; i++) if (carOverlaps(m.cc[i], x, y, hx, hy, CAR_HW, CAR_HH)) return true;
+  return false;
+}
+
+/** The pops of hay bales of a chunk's tick, held until those of the cars are out (ChunkWorld.step). */
+const balePops = [];
+
+/**
+ * A store of chunks for the runs of one seed and rules (Sim's option `chunks`): the chunks as a run sees
+ * them (`get`, `set`), and as generateChunk makes them (`raw`, the merchants are placed on those), at most
+ * `max` of each.
+ */
+export function chunkStore(seed, rules, max = 400) {
+  const lru = (m, k, v) => (m.delete(k), m.set(k, v), m.size > max && m.delete(m.keys().next().value), v);
+  const done = new Map();
+  return {
+    seed: String(seed),
+    rules,
+    get: (i) => {
+      const c = done.get(i);
+      return c && lru(done, i, c);
+    },
+    set: (i, c) => lru(done, i, c),
+    ...chunkMaker(seed, rules, max),
+  };
+}
+
+/**
+ * The chunks of one seed and rules as generateChunk makes them, each made once while kept (at most `max` of
+ * each, the last asked): `raw(i)` = generateChunk(seed, i, rules), made from the bare chunks (generateChunk(seed,
+ * k, rules, true): what the chunks next to it look at), kept too. Chunks are pure functions of (seed, i, rules)
+ * and nobody writes into them (nor into what they hold): the same object again is as good as a new one. A chunk
+ * with rocks shares what it holds with its bare one (withRocks).
+ */
+export function chunkMaker(seed, rules, max = 64) {
+  const lru = (m, k, v) => (m.delete(k), m.set(k, v), m.size > max && m.delete(m.keys().next().value), v);
+  const raw = new Map();
+  const bare = new Map();
+  const bareOf = (i) => {
+    const c = bare.get(i);
+    return c ? lru(bare, i, c) : lru(bare, i, bareChunk(seed, i, rules, bareOf));
+  };
+  return {
+    raw: (i) => {
+      const c = raw.get(i);
+      return c ? lru(raw, i, c) : lru(raw, i, withRocks(seed, i, rules, bareOf(i), bareOf));
+    },
+  };
+}
+
+/** The key of a snow cell (Sim.packed). */
+const cellXY = (x, y) => (x + 64) * 1e6 + (y + 500000);
+
+/** The cells (dx, dy, dx, dy…) of the disc of radius r around a cell, nearest first; as near: by dy, then dx
+ *  (the order in which a scan by rows keeping the strictly nearer finds them). Sim.#freshSnow, rules ≥ 43. */
+const DISCS = new Map();
+function discCells(r) {
+  let d = DISCS.get(r);
+  if (!d) {
+    const cells = [];
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (dx * dx + dy * dy <= r * r) cells.push([dx * dx + dy * dy, dy, dx]);
+    cells.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+    DISCS.set(r, (d = cells.flatMap((c) => [c[2], c[1]])));
+  }
+  return d;
 }
 
 /** Shots of one chunk. state at world tick w is a pure function of (seed, chunk, w), minus what a player removed. */
@@ -2175,40 +2450,173 @@ class ChunkWorld {
     this.w = w - BALL_WARM;
     const t0 = this.w * TICK_MS;
     this.last = chunk.spawners.map((s) => (s.kind === 'car' ? 0 : Math.floor(t0 / s.speed)));
+    this.shooters = chunk.spawners.flatMap((s, si) => (s.kind === 'car' ? [] : [si])); // the spawners that shoot
+    this.idPre = chunk.spawners.map((s, si) => `${chunk.i}:${si}:`); // (#shoot: the ids of their shots, but k)
     this.nearChunks = [chunk.i - 1, chunk.i, chunk.i + 1].map((i) => sim.chunk(i));
-    this.near = this.nearChunks.filter((c) => c.roads.length || c.zone?.kind === 'carrefour');
+    this.memo = carMemoOf(sim, chunk); // its car memo (Sim.#refreshCars)
+    // What the run reads of its zone each tick (a chunk never changes), from here rather than from zones of many
+    // shapes: the zone or null, its kind, y0, y1, market, solids, sled and gates (undefined: it has none)
+    const z = chunk.zone || null;
+    this.zone = z;
+    this.zKind = z ? z.kind : undefined;
+    this.zy0 = z ? z.y0 : undefined;
+    this.zy1 = z ? z.y1 : undefined;
+    this.zMarket = z ? z.market : undefined;
+    this.zSolids = z ? z.solids : undefined;
+    this.zSled = z ? z.sled : undefined;
+    this.zGates = z ? z.gates : undefined;
+    // the car memos of the chunks around that have cars (where those can be: their ci.band), in that order
+    this.nearMemos = this.nearChunks.map((c) => carMemoOf(sim, c)).filter((m) => m.ci?.band);
+    this.groups = []; // the shot cars of the chunks around, this tick (step)
     this.events = null; // warm-up: no events
+    this.nearBales = undefined; // rules ≥ 35: the hay bales of nearChunks, once a shot asks (step)
+    this.baleNear = []; // step: those of the hay bales a shot of the tick can touch
+    this.pushedNear = []; // step: same, of those he pushed
+    this.ext = null; // chunkExtents(chunk), made when he first collides with it (extentsOf)
+    this.roadsDone = false; // Sim.#roadsCrossed: every road of this chunk is counted
+    // Where its shots can be (Sim.#collidePlayer): ylo, yhi their y at the last step (those it kept among them),
+    // maxT, maxV the largest target scale and |vy| of the shots it ever made (NaN: unknown)
+    this.ylo = Infinity;
+    this.yhi = -Infinity;
+    this.maxT = 0;
+    this.maxV = 0;
+    this.until = w; // warm-up: the shots gone by then are not made (#shoot)
     while (this.w < w) this.step();
+    this.until = null;
   }
 
   step() {
     this.w++;
     const t = this.w * TICK_MS;
     const dt = TICK_MS;
-    // move, grow, die
-    const kept = [];
-    for (const b of this.balls) {
+    // move, grow, die (in place: the shots keep their order). lo, hi, h: the extent of the shots of the tick
+    // (below), those that stay here, the new ones after the shooters (nothing moves them in between)
+    const balls = this.balls;
+    let lo = Infinity;
+    let hi = -Infinity;
+    let h = 0;
+    let n = 0;
+    for (let i = 0; i < balls.length; i++) {
+      const b = balls[i];
       b.x += b.vx * dt;
       b.y += b.vy * dt;
       if (b.kind === 1 && b.scale < b.target) b.scale = Math.min((t - b.born) * 0.005, b.target);
-      if (t < b.die && b.x > -60 && b.x < W + 60) kept.push(b);
+      if (t < b.die && b.x > -60 && b.x < W + 60) ((balls[n++] = b), (lo = Math.min(lo, b.y)), (hi = Math.max(hi, b.y)), (h = Math.max(h, ballHalf(b))));
     }
-    this.balls = kept;
+    if (n !== balls.length) balls.length = n;
     // new shots (beats of this tick)
     const wr = this.sim.wrecked;
-    this.chunk.spawners.forEach((s, si) => {
-      if (s.kind === 'car') return;
-      if (s.chimney && wr?.size && wr.has(`c:${this.chunk.zone.id}:${this.chunk.zone.chimneys.indexOf(s)}`)) return (this.last[si] = Math.floor(t / s.speed)); // rules ≥ 33: its house was wrecked
+    const spawners = this.chunk.spawners;
+    const shooters = this.shooters;
+    for (let j = 0; j < shooters.length; j++) {
+      const si = shooters[j];
+      const s = spawners[si];
+      // (a chimney left without its zone, rules < ZONE_GONE_RULES: its house cannot be wrecked, it fires on)
+      if (s.chimney && wr?.size && this.chunk.zone && wr.has(`c:${this.chunk.zone.id}:${this.chunk.zone.chimneys.indexOf(s)}`)) {
+        this.last[si] = Math.floor(t / s.speed); // rules ≥ 33: its house was wrecked
+        continue;
+      }
       const kNow = Math.floor(t / s.speed);
+      if (kNow === this.last[si]) continue; // no new beat (the loop would make none, last stays)
       for (let k = Math.max(this.last[si] + 1, kNow - 400); k <= kNow; k++) if (spawnerFires(s, k)) this.#shoot(s, si, k, t);
       this.last[si] = kNow;
-    });
+    }
+    for (let i = n; i < balls.length; i++) {
+      const b = balls[i];
+      ((lo = Math.min(lo, b.y)), (hi = Math.max(hi, b.y)), (h = Math.max(h, ballHalf(b))));
+    }
+    this.ylo = lo;
+    this.yhi = hi;
     // shots hitting cars explode (cars are analytic); rules ≥ 35: hay bales obstruct shots too (retour #62)
-    if (this.balls.length) {
-      const cars = [];
-      for (const c of this.near) carsAt(c, t, cars);
-      if (cars.length) this.balls = this.balls.filter((b) => !hitsCar(b, cars, this.events));
-      if (this.sim.rules >= 35 && this.balls.length) this.balls = this.balls.filter((b) => !hitsBale(b, this.sim, this.nearChunks, this.events));
+    if (balls.length) {
+      // the cars of the chunks around, of those whose roads a shot can reach: a car hits a shot only when
+      // their centres are less than 2 h + CAR_HW √2 apart in y (a crossing's car turned any way), far below `reach`
+      const reach = 2 * h + 2 * (CAR_HW + CAR_HH) + 4;
+      // (the cars split by chunk: whether a shot hits one of them is whether it hits one of a chunk's)
+      const groups = this.groups;
+      const memos = this.nearMemos;
+      let ng = 0;
+      for (let j = 0; j < memos.length; j++) {
+        const band = memos[j].ci.band;
+        if (lo - band[1] > reach || band[0] - hi > reach) continue;
+        groups[ng++] = memos[j];
+      }
+      const sim = this.sim;
+      let baled = false;
+      let bales = null;
+      let pushed = null;
+      let nb = 0;
+      let np = 0;
+      let byLo = Infinity; // the hay bales (both lists) reach no shot centre below byLo or above byHi (largest h)
+      let byHi = -Infinity;
+      if (sim.rules >= 35) {
+        // the hay bales a shot of this tick can touch: hitsBale skips (continue / ballHitsOBB's first test)
+        // a bale farther in y than its lim from the shot, and the shots are all within [lo, hi] (taking the
+        // largest h, the lim of each shot at most this one, the subtractions rounded the same way); it skips
+        // the broken ones and those he pushed too (neither set changes while the shots move). Both lists are
+        // the first nb / np items of arrays kept by the ChunkWorld (the rest: from former ticks, never read)
+        const all = (this.nearBales ||= balesOf(this.nearChunks));
+        bales = this.baleNear;
+        if (all.length) {
+          const broken = sim.broken;
+          const moved = sim.bales;
+          for (let i = 0; i < all.length; i++) {
+            const bar = all[i];
+            const lim = (bar.w > bar.h ? bar.w : bar.h) * 0.72 + h;
+            if (bar.y - hi > lim || lo - bar.y > lim || broken?.has(bar.id) || moved?.has(bar.id)) continue;
+            bales[nb++] = bar;
+            ((byLo = Math.min(byLo, bar.y - lim)), (byHi = Math.max(byHi, bar.y + lim)));
+          }
+        }
+        pushed = this.pushedNear;
+        np = pushedNear(sim, lo, hi, h, pushed);
+        for (let i = 0; i < np; i++) {
+          const lim = baleReach(pushed[i]) + h;
+          ((byLo = Math.min(byLo, pushed[i].y - lim)), (byHi = Math.max(byHi, pushed[i].y + lim)));
+        }
+        baled = nb > 0 || np > 0;
+      }
+      if (ng || baled) {
+        // one pass, in place: a shot hit by a car is gone, the others meet the hay bales (hitsCar then hitsBale,
+        // each called once on each shot in order, as in a pass of the cars then one of the bales); the pops of
+        // the bales are pushed after those of the cars, as those two passes did
+        const events = this.events;
+        const late = events ? balePops : null;
+        // (hitsCar's own tests of each group, for the largest shot of the tick: a shot farther than those from
+        // the cars of every group is hit by none, hitsCar need not be asked; h ≥ its own half size, and each of
+        // these sums at least its own: rounding keeps the order. h NaN: always asked)
+        const HY = h + CAR_HH;
+        const HC = 3 * (h > 0 ? h : 0) + CAR_HW + CAR_HH + 1;
+        // (DZ: those tests as open intervals of y, 1 px wider for their rounding, in DZ[0..nd), within zlo, zhi;
+        // a y on or past an end fails that test; NaN anywhere: asked)
+        let nd = 0;
+        let zlo = Infinity;
+        let zhi = -Infinity;
+        for (let j = 0; j < ng; j++) {
+          const ci = groups[j].ci;
+          if (ci.sp.length) ((DZ[nd++] = ci.rlo - HY - 1), (DZ[nd++] = ci.rhi + HY + 1));
+          if (ci.cross) ((DZ[nd++] = ci.cband[0] - HC - 3), (DZ[nd++] = ci.cband[1] + HC + 3));
+        }
+        for (let k = 0; k < nd; k += 2) ((zlo = Math.min(zlo, DZ[k])), (zhi = Math.max(zhi, DZ[k + 1])));
+        let n = 0;
+        for (let i = 0; i < balls.length; i++) {
+          const b = balls[i];
+          if (ng && !(b.y <= zlo) && !(b.y >= zhi)) {
+            let near = false;
+            for (let k = 0; k < nd && !near; k += 2) near = !(b.y <= DZ[k]) && !(b.y >= DZ[k + 1]);
+            if (near && hitsCar(b, groups, ng, events, t)) continue;
+          }
+          // (hitsBale tries a bale only when |b.y - its y| ≤ its lim, at most the one taken with h: farther than
+          // byLo, byHi by 1 px (their rounding), it tries none)
+          if (baled && !(b.y < byLo - 1) && !(b.y > byHi + 1) && hitsBale(b, sim, bales, nb, pushed, np, late)) continue;
+          balls[n++] = b;
+        }
+        if (n !== balls.length) balls.length = n;
+        if (late?.length) {
+          for (let i = 0; i < late.length; i++) events.push(late[i]);
+          late.length = 0;
+        }
+      }
     }
   }
 
@@ -2222,10 +2630,13 @@ class ChunkWorld {
     const x = s.x + s.front * ca + v * ca * age;
     const y = s.y + s.front * sa + v * sa * age;
     if (x < -60 || x > W + 60) return;
+    if (this.until !== null && gone(x, v * ca, t - age + s.life, this.w, this.until)) return;
     const scale = s.scale(r);
     const kind = s.kind === 'snow' ? 0 : 1;
+    this.maxT = Math.max(this.maxT, scale);
+    this.maxV = Math.max(this.maxV, Math.abs(v * sa));
     this.balls.push({
-      id: `${this.chunk.i}:${si}:${k}`,
+      id: this.idPre[si] + k, // (= `${this.chunk.i}:${si}:${k}`)
       kind,
       x,
       y,
@@ -2240,15 +2651,82 @@ class ChunkWorld {
   }
 }
 
-function hitsCar(b, cars, events) {
-  const h = ballHalf(b);
-  for (const c of cars) {
-    if (c.cross ? carHit(c, b.x, b.y, h, h, CAR_HW) : Math.abs(b.y - c.y) < h + CAR_HH && Math.abs(b.x - c.x) < h + CAR_HW) {
-      if (events) events.push({ k: 'pop', kind: b.kind, x: b.x, y: b.y, s: b.scale });
-      return true;
-    }
+/** Warm-up (ChunkWorld): is a shot made at tick w0 (at x, going vx, until time die) gone by tick w whatever it
+ *  meets? Its x and its end as step makes them, tick after tick (the same additions): what it meets (a car, a
+ *  hay bale) only ends it sooner, nothing else moves it in the warm-up, and the shots do not meet each other.
+ *  Such a shot leaves no trace at w (no events in the warm-up): not making it leaves the same shots, in the
+ *  same order, without their collision tests. */
+function gone(x, vx, die, w0, w) {
+  for (let ww = w0 + 1; ww <= w; ww++) {
+    x += vx * TICK_MS;
+    if (!(ww * TICK_MS < die && x > -60 && x < W + 60)) return true;
   }
   return false;
+}
+
+/** DZ: can a shot at y (half size at most h, HY = h + CAR_HH, HC = 3 h + CAR_HW + CAR_HH + 1) be within hitsCar's
+ *  reach of the cars of one of the memos groups[0..ng)? Its tests below, for a larger shot, the roads taken at
+ *  their y (ci.rlo, ci.rhi: those of its spawners), the crossing within its band (cband, 2 px to spare):
+ *    !(y - ci.rhi >= HY) && !(ci.rlo - y >= HY), or !(y - ci.cband[1] >= HC + 2) && !(ci.cband[0] - y >= HC + 2)
+ *  for a group. ChunkWorld.step asks them as intervals of y (DZ, 1 px wider). */
+const DZ = new Float64Array(12);
+
+/** Is the shot b hit by a car of a chunk among the car memos groups[0..ng), at t? A car of a road hits it when
+ *  |dy| < hy and |dx| < hx: the cars of a spawner all at its y, their x asked (roadXs) only when that y is near. */
+function hitsCar(b, groups, ng, events, t) {
+  const h = ballHalf(b);
+  const hy = h + CAR_HH;
+  const hx = h + CAR_HW;
+  let hit = false;
+  for (let j = 0; j < ng && !hit; j++) {
+    const g = groups[j];
+    const sp = g.ci.sp;
+    for (let si = 0; si < sp.length && !hit; si++) {
+      if (!(Math.abs(b.y - sp[si].y) < hy)) continue;
+      const xs = roadXs(g, si, t);
+      for (let i = 0, n = g.rn[si]; i < n; i++)
+        if (Math.abs(b.x - xs[i]) < hx) {
+          hit = true;
+          break;
+        }
+    }
+  }
+  // (a crossing's car, its heading (ca, sa) a unit vector, touches the shot only if |lu| < h (|ca| + |sa|) + CAR_HW
+  // and |lv| < h (|sa| + |ca|) + CAR_HH: then |dy| = |lu sa + lv ca| < 2 √2 h + CAR_HW + CAR_HH, below hc (1 px to
+  // spare for the rounding); farther than that from all of them in y, carHit fails for each. Its cars are within
+  // its band, up to far less than 2 px: farther than hc + 2 from it, they need not be worked out)
+  const hc = 3 * (h > 0 ? h : 0) + CAR_HW + CAR_HH + 1;
+  for (let j = 0; j < ng && !hit; j++) {
+    const g = groups[j];
+    const cb = g.ci.cband;
+    if (!cb || b.y - cb[1] >= hc + 2 || cb[0] - b.y >= hc + 2) continue;
+    crossShots(g, t);
+    const nc = g.nc;
+    if (!nc || b.y - g.chi >= hc || g.clo - b.y >= hc) continue;
+    const cross = g.cc;
+    for (let i = 0; i < nc; i++)
+      if (carHit(cross[i], b.x, b.y, h, h, CAR_HW)) {
+        hit = true;
+        break;
+      }
+  }
+  if (hit && events) events.push({ k: 'pop', kind: b.kind, x: b.x, y: b.y, s: b.scale });
+  return hit;
+}
+
+/** hitsCar against a list of cars (Sim.cars: their order does not matter, only whether one hits). */
+function hitsCarIn(b, cars, events) {
+  const h = ballHalf(b);
+  const hy = h + CAR_HH;
+  const hx = h + CAR_HW;
+  let hit = false;
+  for (let i = 0; i < cars.length && !hit; i++) {
+    const c = cars[i];
+    if (!c.cross && Math.abs(b.y - c.y) < hy && Math.abs(b.x - c.x) < hx) hit = true;
+  }
+  for (let i = 0; i < cars.length && !hit; i++) if (cars[i].cross && carHit(cars[i], b.x, b.y, h, h, CAR_HW)) hit = true;
+  if (hit && events) events.push({ k: 'pop', kind: b.kind, x: b.x, y: b.y, s: b.scale });
+  return hit;
 }
 
 /** Rules ≥ 35 (retour #62): a hay bale blocks snowballs and fireballs (circle vs rotated box). */
@@ -2274,26 +2752,176 @@ function ballHitsOBB(bx, by, r, x, y, w, h, a) {
   return ex * ex + ey * ey < r * r;
 }
 
-function hitsBale(b, sim, chunks, events) {
+/** The hay bales among the barriers of a chunk (in their order; a chunk's barriers never change). */
+const balesMemo = new WeakMap();
+function chunkBales(c) {
+  let l = balesMemo.get(c);
+  if (!l) balesMemo.set(c, (l = (c.barriers || []).filter((bar) => bar.kind === 'bale')));
+  return l;
+}
+
+/** The y-extent { lo, hi } of a list, every item at its y ± reach(o) (bale: one is a hay bale). A reach that is
+ *  not a number (NaN: its tests never fail) makes it infinite; an empty list gives lo > hi. */
+function yExtent(list, reach) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  let bale = false;
+  for (const o of list) {
+    const r = reach(o);
+    if (!(r >= 0) || !Number.isFinite(o.y)) ((lo = -Infinity), (hi = Infinity));
+    else {
+      if (o.y - r < lo) lo = o.y - r;
+      if (o.y + r > hi) hi = o.y + r;
+    }
+    if (o.kind === 'bale') bale = true;
+  }
+  return { lo, hi, bale };
+}
+/** The y-extents of the lists of chunk c #collidePlayer tests him against (never changed once the chunk is
+ *  made: kept by its ChunkWorld). It skips a whole list when he stands farther than that from it: its tests
+ *  would all fail there (each item's test is pure until it hits).
+ *  (a barrier, turned by any angle: overlapping on its two axes puts him within 2 (pw + ph) + (w + h) / 2 of
+ *  it in y, twice what its reach gives with his 2 (pw + ph); a round solid within r, a square one within h / 2) */
+function chunkExtents(c) {
+  return {
+    bars: yExtent(c.barriers, (b) => b.w + b.h),
+    picks: yExtent(c.pickups, (it) => PICKUP_R[it.kind]),
+    rocks: yExtent(c.rocks || [], (o) => o.r),
+    solids: yExtent(c.zone?.solids || [], (o) => (o.round ? o.r : o.h / 2)),
+  };
+}
+const extentsOf = (cw) => cw.ext || (cw.ext = chunkExtents(cw.chunk));
+/** Is y farther than d from the extent e (1 px more: the rounding of the tests' own subtractions)? */
+const farFrom = (e, y, d) => y + d + 1 < e.lo || y - d - 1 > e.hi;
+/** Are all the cars of a chunk (their y within band, its carInfo's) too far in y from him (at y, half sizes pw,
+ *  ph as #collidePlayer gives them) to touch him? A road's car needs |dy| < ph + CAR_HH; a crossing's, turned by
+ *  a unit heading (ca, sa), needs |lu| < pw |ca| + ph |sa| + hl and |lv| < pw |sa| + ph |ca| + CAR_HH (carOverlaps,
+ *  hl ≤ CAR_HW), so |dy| = |lu sa + lv ca| ≤ |lu| + |lv| < 2 (pw + ph) + CAR_HW + CAR_HH: past that by 2 px (the
+ *  rounding of those numbers, and of a crossing car's y on its path, far below), none does. NaN: false. */
+const carsFar = (band, y, pw, ph) => {
+  const R = 2 * (pw + ph) + CAR_HW + CAR_HH + 2;
+  return y - band[1] > R || band[0] - y > R;
+};
+
+/** Can the shot b touch him: #collidePlayer's eat, its own first test (or, swept, a weaker one)? When it
+ *  cannot, eat takes nothing and changes nothing: it is not asked (no call through a closure per shot). */
+function nearShot(b, p, pw, ph, px0, py0, t, rules) {
+  if (rules >= RULES_43 && b.kind === 1) {
+    // eat's segment, its box 1 px wider: both ends past the same side of it, segHitsBox misses for sure
+    // (its slab gives an empty range, the rounding of its divisions far below that 1 px)
+    const h = 13.44 * Math.max(b.scale, b.target * 0.7);
+    const rx = p.w * 0.3 + h + 1;
+    const ry = p.h * 0.34 + h + 1;
+    const bdt = Math.min(TICK_MS, Math.max(0, t - b.born));
+    const sy = b.y - b.vy * bdt - py0;
+    const ey = b.y - p.y;
+    if ((sy > ry && ey > ry) || (sy < -ry && ey < -ry)) return false;
+    const sx = b.x - b.vx * bdt - px0;
+    const ex = b.x - p.x;
+    return !((sx > rx && ex > rx) || (sx < -rx && ex < -rx));
+  }
+  const h = ballHalf(b);
+  return Math.abs(p.x - b.x) < pw + h && Math.abs(p.y - b.y) < ph + h;
+}
+/** Are all the shots of ChunkWorld cw (as its last step left them, none moved since) too far from him in y for
+ *  nearShot (both its tests: the ball's half size, or eat's swept segment, from py0 to p.y)? Then dropEaten asks
+ *  eat of none and gives the same array: it need not be called. Every shot is within [ylo, yhi], its half size
+ *  (ballHalf, or eat's 13.44 × max(scale, 0.7 target), scale ≤ target) at most 19.2 maxT (≥ 0), its swept start at
+ *  most maxV TICK_MS from it: past R ≥ ry (p.h now) and ph + h (ph: #collidePlayer's, of p.h before) with 1 px to
+ *  spare (the rounding of those subtractions, far below), each of its tests fails. Any NaN: false. */
+function shotsFar(cw, p, ph, py0) {
+  const R = Math.max(p.h * 0.34, ph) + 19.2 * cw.maxT + 2;
+  const V = cw.maxV * TICK_MS + 1;
+  const lo = cw.ylo;
+  const hi = cw.yhi;
+  return (lo - p.y > R && lo - V - py0 > R) || (p.y - hi > R && py0 - V - hi > R);
+}
+
+/** The array without the shots he eats: eat asked, once each and in order, only of the shots near him
+ *  (nearShot); the array itself when none goes (no new array each tick). */
+function dropEaten(arr, eat, p, pw, ph, px0, py0, t, rules) {
+  for (let i = 0; i < arr.length; i++) {
+    if (!nearShot(arr[i], p, pw, ph, px0, py0, t, rules) || !eat(arr[i])) continue;
+    const out = arr.slice(0, i);
+    for (let j = i + 1; j < arr.length; j++) if (!nearShot(arr[j], p, pw, ph, px0, py0, t, rules) || !eat(arr[j])) out.push(arr[j]);
+    return out;
+  }
+  return arr;
+}
+
+/** The hay bales of chunks, in their order (hitsBale). */
+const balesOf = (chunks) => chunks.flatMap(chunkBales);
+
+/** How far from its centre a hay bale (standing, or the state of a pushed one) can stop a shot's centre, the
+ *  shot's radius aside: ballHitsOBB's first test. */
+const baleReach = (o) => ((o.w || 40) > (o.h || 30) ? o.w || 40 : o.h || 30) * 0.72;
+
+/** The hay bales he pushed (sim.bales) that are not broken, in their order, of those within reach in y of
+ *  the shots whose centres (their radius included) lie between ylo and yhi: those hitsBale tries after the
+ *  standing ones (neither set changes while the shots move: taken once for all the shots of a step). The
+ *  others fail ballHitsOBB's first test for each of these shots. (A state is kept under its own id: the one
+ *  place that sets one, #collidePlayer.) */
+function pushedBales(sim, ylo, yhi) {
+  const bales = sim.bales;
+  if (!bales?.size) return NO_BALES;
+  const broken = sim.broken;
+  let out = NO_BALES;
+  for (const st of bales.values()) {
+    if (broken?.has(st.id)) continue;
+    const r = baleReach(st);
+    if (st.y - r > yhi || st.y + r < ylo) continue;
+    if (out === NO_BALES) out = [];
+    out.push(st);
+  }
+  return out;
+}
+const NO_BALES = [];
+/** An empty list to walk when there is none (never written). */
+const NONE = [];
+
+/** The pushedBales(sim) a shot within [lo, hi] in y (half size at most h) can touch, in their order, as the
+ *  first items of out (how many: returned): ballHitsOBB's own first test fails for the others (|dy| > lim, lim
+ *  at most this one). */
+function pushedNear(sim, lo, hi, h, out) {
+  const bales = sim.bales;
+  if (!bales?.size) return 0;
+  const broken = sim.broken;
+  let n = 0;
+  for (const [id, st] of bales) {
+    if (broken?.has(id)) continue;
+    const w = st.w || 40;
+    const hh = st.h || 30;
+    const lim = (w > hh ? w : hh) * 0.72 + h;
+    if (st.y - hi > lim || lo - st.y > lim) continue;
+    out[n++] = st;
+  }
+  return n;
+}
+
+/** list: the hay bales of the chunks around (balesOf), its first nl; pushed: pushedBales(sim), its first np. */
+function hitsBale(b, sim, list, nl, pushed, np, events) {
   const h = ballHalf(b);
   const broken = sim.broken;
   const bales = sim.bales;
-  for (const c of chunks) {
-    for (const bar of c.barriers || []) {
-      if (bar.kind !== 'bale' || broken?.has(bar.id) || bales?.has(bar.id)) continue;
-      if (ballHitsOBB(b.x, b.y, h, bar.x, bar.y, bar.w, bar.h, bar.a || 0)) {
-        if (events) events.push({ k: 'pop', kind: b.kind, x: b.x, y: b.y, s: b.scale });
-        return true;
-      }
+  for (let i = 0; i < nl; i++) {
+    const bar = list[i];
+    // (ballHitsOBB's own first test, before the lookups: most bales are far)
+    const lim = (bar.w > bar.h ? bar.w : bar.h) * 0.72 + h;
+    if (Math.abs(b.x - bar.x) > lim || Math.abs(b.y - bar.y) > lim) continue;
+    if (broken?.has(bar.id) || bales?.has(bar.id)) continue;
+    if (ballHitsOBB(b.x, b.y, h, bar.x, bar.y, bar.w, bar.h, bar.a || 0)) {
+      if (events) events.push({ k: 'pop', kind: b.kind, x: b.x, y: b.y, s: b.scale });
+      return true;
     }
   }
-  if (bales?.size) {
-    for (const [id, st] of bales) {
-      if (broken?.has(id)) continue;
-      if (ballHitsOBB(b.x, b.y, h, st.x, st.y, st.w || 40, st.h || 30, st.a || 0)) {
-        if (events) events.push({ k: 'pop', kind: b.kind, x: b.x, y: b.y, s: b.scale });
-        return true;
-      }
+  for (let i = 0; i < np; i++) {
+    const st = pushed[i];
+    // (ballHitsOBB's own first test again: no call, and no number boxed for it, for a bale far away)
+    const lim = baleReach(st) + h;
+    if (Math.abs(b.x - st.x) > lim || Math.abs(b.y - st.y) > lim) continue;
+    if (ballHitsOBB(b.x, b.y, h, st.x, st.y, st.w || 40, st.h || 30, st.a || 0)) {
+      if (events) events.push({ k: 'pop', kind: b.kind, x: b.x, y: b.y, s: b.scale });
+      return true;
     }
   }
   return false;
@@ -2301,8 +2929,7 @@ function hitsBale(b, sim, chunks, events) {
 
 /** A box (half sizes hx, hy) at (x, y) touches a car of a crossing (rotated hit box, half length hl). */
 function carHit(c, x, y, hx, hy, hl) {
-  const o = carOverlap(c, x, y, hx, hy, hl, CAR_HH);
-  return o[0] > 0 && o[1] > 0;
+  return carOverlaps(c, x, y, hx, hy, hl, CAR_HH);
 }
 
 /** Deterministic slab intersection: does relative segment (sx, sy) -> (ex, ey) intersect [-rx, rx] x [-ry, ry]? */
@@ -2346,8 +2973,13 @@ function segHitsBox(sx, sy, ex, ey, rx, ry) {
 
 // ── a run ──────────────────────────────────────────────────────────────────
 export class Sim {
+  #cars = null; // the cars of the tick (`cars`), or those of the last tick that made them while #carsLazy
+  #carsLazy = false;
+  #carsWr = null; // the wrecks when #refreshCars ran (null: none)
   /** startTick: world tick of the start of the run (given by the server). */
-  constructor(seed, { track = false, startTick = 0, rules = RULES } = {}) {
+  /** chunks (the server's replays): a store shared by the runs of one seed and rules, chunkStore(); the
+   *  chunks are pure functions of (seed, i, rules) and nobody writes them, so the runs need not make them anew. */
+  constructor(seed, { track = false, startTick = 0, rules = RULES, chunks = null } = {}) {
     this.seed = String(seed);
     this.rules = Math.max(1, Math.min(RULES, Math.floor(rules) || RULES));
     this.startTick = Math.floor(startTick) || 0;
@@ -2355,10 +2987,19 @@ export class Sim {
     this.w = this.startTick; // world tick
     this.t = this.w * TICK_MS;
     this.chunkCache = new Map();
+    this.store = chunks;
+    this.maker = chunks || chunkMaker(this.seed, this.rules); // the chunks as generated (a run alone: its own)
+    this.carMemo = new WeakMap(); // chunk -> its car memo (carMemoOf)
     this.active = new Map(); // chunk i -> ChunkWorld
+    // The same ChunkWorlds in the same order, as an array (cheaper to walk every tick), and the span of chunk
+    // indexes they cover: both written by #manageChunks only, the one place that changes `active`.
+    this.act = [];
+    this.actLo = 1;
+    this.actHi = 0;
     /** The menu's camera (y): the chunks alive are around it rather than around him. Never set in a run. */
     this.watchY = null;
-    this.cars = [];
+    this.magnetTick = -1; // the tick #magnet last pulled the shots
+    this.#cars = [];
     this.own = []; // snow lost by this snowman (car hits): his own balls
     this.events = [];
     this.prng = rng(this.seed + ':player');
@@ -2428,7 +3069,10 @@ export class Sim {
     if (this.rules >= UFO_RULES) this.stats.ufo = 0;
     if (this.rules >= GRIZZLY_RULES) this.stats.grizzly = 0;
     this.packed = new Set(); // snow cells he already walked on (rules ≥ 3)
-    this.packQueue = []; // [tick when it becomes packed, cell key]
+    // Cells waiting to be packed, in the order he walked them: tick when it becomes packed, cell key, tick, key…
+    // (flat, read from packHead on: no pair to allocate, nothing to shift at each tick)
+    this.packQueue = [];
+    this.packHead = 0;
     this.broken = new Set(); // barriers this snowman broke
     this.bales = new Map(); // rules ≥ 33: hay bales he pushed: id -> { id, x, y, w, h, a, v, roll, a0 }
     this.pushBalls = new Map(); // rules ≥ 35 (B13): giant snowballs left on the ground (fallen statue), pushable and persistent
@@ -2471,15 +3115,19 @@ export class Sim {
   /** All shots currently simulated (active chunks + own). */
   get balls() {
     const out = [...this.own];
-    for (const cw of this.active.values()) for (const b of cw.balls) out.push(b);
+    for (const cw of this.act) for (const b of cw.balls) out.push(b);
     return out;
   }
 
   chunk(i) {
     let c = this.chunkCache.get(i);
     if (!c) {
-      c = generateChunk(this.seed, i, this.rules);
-      if (this.shops && i >= 2) c = calmChunk(this, c); // rules ≥ 31: no cannon fires into a merchant's zone
+      c = this.store?.get(i);
+      if (!c) {
+        c = this.maker.raw(i);
+        if (this.shops && i >= 2) c = calmChunk(this, c); // rules ≥ 31: no cannon fires into a merchant's zone
+        this.store?.set(i, c);
+      }
       this.chunkCache.set(i, c);
       if (this.chunkCache.size > 64) this.chunkCache.delete(this.chunkCache.keys().next().value);
     }
@@ -2489,7 +3137,7 @@ export class Sim {
   /** Advance one world tick with input (0 idle, 1..DIRS direction, PAUSE frozen; + DASH to roll). */
   step(input) {
     const p = this.p;
-    this.events.length = 0;
+    if (this.events.length) this.events.length = 0;
     input = input | 0;
     // rules ≥ 31: bits 8..10 carry one action of the pockets / the merchant (items.js)
     let act = 0;
@@ -2510,126 +3158,8 @@ export class Sim {
     const py0 = p.y;
 
     if (!p.dead && !p.paused) {
-      if (this.shops) itemsStep(this, act);
-      if (this.rules >= 35 && p.hop > 0 && p.air > 0 && p.sled) this.#sledOff('jump'); // spring launched while on sled
-      if (p.dashCd > 0) p.dashCd--;
-      if (dash && !p.roll && !p.dash && !p.dashCd && !(this.rules >= 35 && p.hop > 0 && p.air > 0) && p.life > dashMin(this.rules)) {
-        if (this.rules >= 7) {
-          p.life *= 0.5;
-          this.rollSmashed.clear();
-        } else {
-          p.life -= dashCost(this.rules);
-        }
-        p.dash = dashTicks(this.rules);
-        p.dashCd = dashCooldown(this.rules);
-        p.dashDir = dir || p.dir || UP_DIR;
-        this.stats.dashes++;
-        this.events.push({ k: 'dash', x: p.x, y: p.y, dir: p.dashDir });
-      }
-      if (jump && !p.air && !p.jumpCd) {
-        const oldSpring = this.rules < 35 && p.ressort > 0;
-        p.air = p.airMax = oldSpring ? springAir(jumpTicks(p.life, this.rules)) : jumpTicks(p.life, this.rules);
-        if (this.shops) p.hop = oldSpring ? 1 : 0; // rules 31..34: a spring jump clears cars, trains and hay bales
-        this.stats.jumps++;
-        this.events.push({ k: 'jump', x: p.x, y: p.y });
-        if (p.sled) this.#sledOff('jump');
-      }
-      if (p.roll > 0) {
-        if (p.sled) this.#sledOff('jump'); // rules ≥ SLED.rules: the endless roll gets him off the sled
-        rollMove(this, dir, DIR_X, DIR_Y); // rules ≥ 31: the endless roll, steered (items.js)
-      } else if (this.rules >= 35 && p.hop > 0 && p.air > 0) {
-        // rules ≥ 35 (B18): spring multi-bounce, flies forward while steering left/right
-        p.moving++;
-        p.vx = dir ? DIR_X[dir] * 0.28 : 0;
-        p.vy = -p.springV;
-        if (dir) p.dir = dir;
-      } else if (p.sled) {
-        // riding the sled (rules ≥ SLED.rules): it goes forward by itself, the stick only steers (sliding)
-        p.svx += ((dir ? DIR_X[dir] : 0) * SLED.steer - p.svx) * SLED.grip;
-        p.moving++;
-        p.vx = p.svx;
-        p.vy = -p.sled;
-      } else if (p.dash > 0) {
-        // rolling: committed to its direction, fast (in rules ≥ 7: punchy launch tapering smoothly)
-        const spd = this.rules >= 7 ? dashSpeed(this.rules) * mix(0.65, 1.15, p.dash / dashTicks(this.rules)) : dashSpeed(this.rules);
-        p.dash--;
-        p.moving++;
-        p.vx = DIR_X[p.dashDir] * spd;
-        p.vy = DIR_Y[p.dashDir] * spd;
-      } else if (dir) {
-        const momentum = this.rules >= 8 ? mix(1, 1.14, smoothstep(200, 6200, p.moving * dt)) : 1;
-        const backMult = this.rules >= 8 && (DIR_Y[dir] > 0.25 || p.y > p.maxProgress + 20) ? 0.78 : 1;
-        const speed =
-          MOVE_SPEED * mix(0.5, 1, smoothstep(0, 200, p.moving * dt)) * momentum * backMult * (p.cocoa > 0 ? COCOA_SPEED : 1) * (this.shops ? speedMult(p) : 1);
-        p.moving++;
-        p.vx = DIR_X[dir] * speed;
-        p.vy = DIR_Y[dir] * speed;
-        p.dir = dir;
-      } else {
-        p.moving = 0;
-        p.vx = p.vy = 0;
-      }
-      if (this.rules >= 4) this.#zoneMove(dt);
-      if (p.sled) this.#sledMove(dt);
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      if (p.y < p.maxProgress) p.maxProgress = p.y;
-      if (p.maxProgress < 0) p.life -= dt * MELT;
-      if (this.rules >= 8) {
-        // rules ≥ START_GATE.rules: before the run starts, he may walk down to the fence closing the start area
-        // (rules ≥ START_FLOOR_RULES: his body stays above the rail, START_GATE_H high, as #collidePlayer sees it)
-        const floor =
-          this.rules >= START_GATE.rules && p.maxProgress >= 0
-            ? this.rules >= START_FLOOR_RULES
-              ? START_GATE.y - START_GATE_H / 2 - p.h * 0.3 - 1
-              : START_GATE.y
-            : H - 20;
-        if (p.y > floor) p.y = floor;
-      } else if (p.y > p.maxProgress + MAX_MOVE_BACK) {
-        p.y = p.maxProgress + MAX_MOVE_BACK;
-      }
-      if (p.air > 0) {
-        p.air--;
-        if (!p.air) {
-          this.events.push({ k: 'land', x: p.x, y: p.y, w: p.w });
-          if (this.rules >= 35 && p.hop > 0) {
-            if (!springNext(this)) p.jumpCd = jumpCooldown(p.airMax, this.rules);
-          } else {
-            p.hop = 0;
-            p.jumpCd = jumpCooldown(p.airMax, this.rules);
-          }
-        }
-      } else if (p.jumpCd > 0) p.jumpCd--;
-      if (this.rules >= 5) this.#hazardMelt(dt);
-      const freshAllowed = p.maxProgress < 0 || (this.rules >= RULES_43 && (p.aimant > 0 || p.magnet > 0));
-      if (
-        this.rules >= 3 &&
-        !p.sled &&
-        freshAllowed &&
-        p.zone !== 'lake' &&
-        (p.zone !== 'river' || (this.rules >= 22 && !p.wet)) &&
-        p.zone !== 'workshop' &&
-        p.zone !== 'lava' &&
-        !p.sun &&
-        !p.salt
-      )
-        this.#freshSnow(dt);
-      else p.fresh = 0;
-      if (p.wet && !p.air) p.life -= dt * MELT * ((this.rules >= 22 ? WATER_MELT_22 : WATER_MELT) - 1);
-      if (p.lava) {
-        p.life -= dt * MELT * (LAVA_MELT - 1);
-        if (p.life <= 0) this.lastCause = { cause: 'fire', vx: 0 };
-      }
-      if (p.burn > 0) {
-        p.burn--;
-        p.life -= dt * MELT * BURN_MELT;
-        if (p.life <= 0) this.lastCause = { cause: 'fire', vx: 0 };
-      }
-      if (p.scarf > 0) p.scarf--;
-      if (p.magnet > 0) p.magnet--;
-      if (p.cocoa > 0) p.cocoa--;
-      if (this.snowMark - p.maxProgress > this.stats.dry) this.stats.dry = this.snowMark - p.maxProgress;
-      this.#resize();
+      this.#steer(dir, dash, jump, act, dt);
+      this.#advance(dt);
     } else {
       p.moving = 0;
       p.vx = p.vy = 0;
@@ -2643,7 +3173,9 @@ export class Sim {
       l.x = Math.max(12, Math.min(W - 12, l.x + l.vx * dt));
     }
     this.#manageChunks();
-    for (const cw of this.active.values()) {
+    const live = this.act;
+    for (let i = 0; i < live.length; i++) {
+      const cw = live[i];
       cw.events = this.events;
       while (cw.w < this.w) cw.step();
     }
@@ -2670,184 +3202,363 @@ export class Sim {
     if (this.track && this.tick % TRACK_EVERY === 0) this.track.push(Math.round(p.x), Math.round(p.y), Math.round(p.life));
   }
 
+  /** step: what he does with his input (roll, jump, the speed he takes). A method of its own, as the next:
+   *  what one meets for the first time sends only that part back to unoptimized code, not the whole step. */
+  #steer(dir, dash, jump, act, dt) {
+    const p = this.p;
+    if (this.shops) itemsStep(this, act);
+    if (this.rules >= 35 && p.hop > 0 && p.air > 0 && p.sled) this.#sledOff('jump'); // spring launched while on sled
+    if (p.dashCd > 0) p.dashCd--;
+    if (dash && !p.roll && !p.dash && !p.dashCd && !(this.rules >= 35 && p.hop > 0 && p.air > 0) && p.life > dashMin(this.rules)) {
+      if (this.rules >= 7) {
+        p.life *= 0.5;
+        this.rollSmashed.clear();
+      } else {
+        p.life -= dashCost(this.rules);
+      }
+      p.dash = dashTicks(this.rules);
+      p.dashCd = dashCooldown(this.rules);
+      p.dashDir = dir || p.dir || UP_DIR;
+      this.stats.dashes++;
+      this.events.push({ k: 'dash', x: p.x, y: p.y, dir: p.dashDir });
+    }
+    if (jump && !p.air && !p.jumpCd) {
+      const oldSpring = this.rules < 35 && p.ressort > 0;
+      p.air = p.airMax = oldSpring ? springAir(jumpTicks(p.life, this.rules)) : jumpTicks(p.life, this.rules);
+      if (this.shops) p.hop = oldSpring ? 1 : 0; // rules 31..34: a spring jump clears cars, trains and hay bales
+      this.stats.jumps++;
+      this.events.push({ k: 'jump', x: p.x, y: p.y });
+      if (p.sled) this.#sledOff('jump');
+    }
+    if (p.roll > 0) {
+      if (p.sled) this.#sledOff('jump'); // rules ≥ SLED.rules: the endless roll gets him off the sled
+      rollMove(this, dir, DIR_X, DIR_Y); // rules ≥ 31: the endless roll, steered (items.js)
+    } else if (this.rules >= 35 && p.hop > 0 && p.air > 0) {
+      // rules ≥ 35 (B18): spring multi-bounce, flies forward while steering left/right
+      p.moving++;
+      p.vx = dir ? DIR_X[dir] * 0.28 : 0;
+      p.vy = -p.springV;
+      if (dir) p.dir = dir;
+    } else if (p.sled) {
+      // riding the sled (rules ≥ SLED.rules): it goes forward by itself, the stick only steers (sliding)
+      p.svx += ((dir ? DIR_X[dir] : 0) * SLED.steer - p.svx) * SLED.grip;
+      p.moving++;
+      p.vx = p.svx;
+      p.vy = -p.sled;
+    } else if (p.dash > 0) {
+      // rolling: committed to its direction, fast (in rules ≥ 7: punchy launch tapering smoothly)
+      const spd = this.rules >= 7 ? dashSpeed(this.rules) * mix(0.65, 1.15, p.dash / dashTicks(this.rules)) : dashSpeed(this.rules);
+      p.dash--;
+      p.moving++;
+      p.vx = DIR_X[p.dashDir] * spd;
+      p.vy = DIR_Y[p.dashDir] * spd;
+    } else if (dir) {
+      const momentum = this.rules >= 8 ? mix(1, 1.14, smoothstep(200, 6200, p.moving * dt)) : 1;
+      const backMult = this.rules >= 8 && (DIR_Y[dir] > 0.25 || p.y > p.maxProgress + 20) ? 0.78 : 1;
+      const speed =
+        MOVE_SPEED * mix(0.5, 1, smoothstep(0, 200, p.moving * dt)) * momentum * backMult * (p.cocoa > 0 ? COCOA_SPEED : 1) * (this.shops ? speedMult(p) : 1);
+      p.moving++;
+      p.vx = DIR_X[dir] * speed;
+      p.vy = DIR_Y[dir] * speed;
+      p.dir = dir;
+    } else {
+      p.moving = 0;
+      p.vx = p.vy = 0;
+    }
+  }
+
+  /** step: he moves on (the ground under him, the edges, landing, melting, fresh snow, his powers running out). */
+  #advance(dt) {
+    const p = this.p;
+    if (this.rules >= 4) this.#zoneMove(dt);
+    if (p.sled) this.#sledMove(dt);
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    if (p.y < p.maxProgress) p.maxProgress = p.y;
+    if (p.maxProgress < 0) p.life -= dt * MELT;
+    if (this.rules >= 8) {
+      // rules ≥ START_GATE.rules: before the run starts, he may walk down to the fence closing the start area
+      // (rules ≥ START_FLOOR_RULES: his body stays above the rail, START_GATE_H high, as #collidePlayer sees it)
+      const floor =
+        this.rules >= START_GATE.rules && p.maxProgress >= 0
+          ? this.rules >= START_FLOOR_RULES
+            ? START_GATE.y - START_GATE_H / 2 - p.h * 0.3 - 1
+            : START_GATE.y
+          : H - 20;
+      if (p.y > floor) p.y = floor;
+    } else if (p.y > p.maxProgress + MAX_MOVE_BACK) {
+      p.y = p.maxProgress + MAX_MOVE_BACK;
+    }
+    if (p.air > 0) {
+      p.air--;
+      if (!p.air) {
+        this.events.push({ k: 'land', x: p.x, y: p.y, w: p.w });
+        if (this.rules >= 35 && p.hop > 0) {
+          if (!springNext(this)) p.jumpCd = jumpCooldown(p.airMax, this.rules);
+        } else {
+          p.hop = 0;
+          p.jumpCd = jumpCooldown(p.airMax, this.rules);
+        }
+      }
+    } else if (p.jumpCd > 0) p.jumpCd--;
+    if (this.rules >= 5) this.#hazardMelt(dt);
+    const freshAllowed = p.maxProgress < 0 || (this.rules >= RULES_43 && (p.aimant > 0 || p.magnet > 0));
+    if (
+      this.rules >= 3 &&
+      !p.sled &&
+      freshAllowed &&
+      p.zone !== 'lake' &&
+      (p.zone !== 'river' || (this.rules >= 22 && !p.wet)) &&
+      p.zone !== 'workshop' &&
+      p.zone !== 'lava' &&
+      !p.sun &&
+      !p.salt
+    )
+      this.#freshSnow(dt);
+    else p.fresh = 0;
+    if (p.wet && !p.air) p.life -= dt * MELT * ((this.rules >= 22 ? WATER_MELT_22 : WATER_MELT) - 1);
+    if (p.lava) {
+      p.life -= dt * MELT * (LAVA_MELT - 1);
+      if (p.life <= 0) this.lastCause = { cause: 'fire', vx: 0 };
+    }
+    if (p.burn > 0) {
+      p.burn--;
+      p.life -= dt * MELT * BURN_MELT;
+      if (p.life <= 0) this.lastCause = { cause: 'fire', vx: 0 };
+    }
+    if (p.scarf > 0) p.scarf--;
+    if (p.magnet > 0) p.magnet--;
+    if (p.cocoa > 0) p.cocoa--;
+    if (this.snowMark - p.maxProgress > this.stats.dry) this.stats.dry = this.snowMark - p.maxProgress;
+    this.#resize();
+  }
+
   /** Salt strips and sun patches make him melt faster (rules ≥ 5). Sets p.salt / p.sun. */
   #hazardMelt(dt) {
     const p = this.p;
-    const was = { salt: p.salt, sun: p.sun };
+    const wasSalt = p.salt;
+    const wasSun = p.sun;
     p.salt = p.sun = 0;
     if (p.air || (this.rules >= 7 && p.dash > 0)) return;
-    for (const cw of this.active.values()) {
-      for (const h of cw.chunk.hazards || []) {
+    for (let cwI = 0, cwA = this.act; cwI < cwA.length; cwI++) {
+      const cw = cwA[cwI];
+      const hz = cw.chunk.hazards;
+      if (!hz) continue;
+      for (let hI = 0, hA = hz; hI < hA.length; hI++) {
+        const h = hA[hI];
         if (h.kind === 'salt' && Math.abs(p.y - h.y) < h.h / 2) {
           const st = saltStrip(h, this.t);
           if (st && p.x > st[0] && p.x < st[1]) p.salt = 1;
         } else if (h.kind === 'sun') {
-          for (const s of sunPatches(h, this.t)) if ((p.x - s.x) * (p.x - s.x) + (p.y - s.y) * (p.y - s.y) < s.r * s.r) p.sun = 1;
+          for (let sI = 0, sA = sunPatches(h, this.t); sI < sA.length; sI++) {
+            const s = sA[sI];
+            if ((p.x - s.x) * (p.x - s.x) + (p.y - s.y) * (p.y - s.y) < s.r * s.r) p.sun = 1;
+          }
         }
       }
     }
     if (p.salt) {
       p.life -= dt * MELT * (SALT_MELT - 1);
-      if (!was.salt) (this.stats.salt++, this.events.push({ k: 'salt', x: p.x, y: p.y }));
+      if (!wasSalt) (this.stats.salt++, this.events.push({ k: 'salt', x: p.x, y: p.y }));
     }
     if (p.sun) {
       p.life -= dt * MELT * SUN_MELT;
-      if (!was.sun) (this.stats.sun++, this.events.push({ k: 'sun', x: p.x, y: p.y }));
+      if (!wasSun) (this.stats.sun++, this.events.push({ k: 'sun', x: p.x, y: p.y }));
     }
   }
 
   /** Snowplough, salt truck, dog and UFO flamethrower (rules ≥ 5 / 38). */
   #hazards(pw, ph) {
     const p = this.p;
-    const t = this.t;
     const wasUfo = p.ufo;
     p.ufo = 0;
-    for (const cw of this.active.values()) {
-      for (const h of cw.chunk.hazards || []) {
-        if (h.kind === 'plow' && this.rules >= 24 && !p.air && Math.abs(p.y - h.y) < ph + h.h / 2 + 30) {
-          for (const pl of plowStacks(h, t)) {
-            if (Math.abs(p.x - pl.x) > pw + 10 || Math.abs(p.y - pl.y) > ph + 8) continue;
-            const n = stackLayers(this.piles, h, pl);
-            if (!n) continue;
-            this.piles.add(stackKey(h, pl));
-            p.life = Math.min(MAX_LIFE, p.life + STACK_GAIN * n);
-            this.stats.waves++;
-            this.events.push({ k: 'pile', x: pl.x, y: pl.y });
-          }
-        } else if (h.kind === 'plow' && this.rules >= 22 && !p.air && Math.abs(p.y - h.y) < ph + h.h / 2 + 30) {
-          for (const pl of plowPiles(h, t)) {
-            const pk = pileKey(h, pl);
-            if (this.piles.has(pk) || Math.abs(p.x - pl.x) > pw + 10 || Math.abs(p.y - pl.y) > ph + 8) continue;
-            this.piles.add(pk);
-            p.life = Math.min(MAX_LIFE, p.life + PILE_GAIN);
-            this.stats.waves++;
-            this.events.push({ k: 'pile', x: pl.x, y: pl.y });
-          }
-        }
+    for (let cwI = 0, cwA = this.act; cwI < cwA.length; cwI++) {
+      const cw = cwA[cwI];
+      const hz = cw.chunk.hazards;
+      if (!hz) continue;
+      for (let hI = 0, hA = hz; hI < hA.length; hI++) {
+        const h = hA[hI];
+        if (h.kind === 'plow' && this.rules >= 24 && !p.air && Math.abs(p.y - h.y) < ph + h.h / 2 + 30) this.#plowStacks(h, pw, ph);
+        else if (h.kind === 'plow' && this.rules >= 22 && !p.air && Math.abs(p.y - h.y) < ph + h.h / 2 + 30) this.#plowPiles(h, pw, ph);
         if (h.kind === 'plow' || h.kind === 'salt') {
-          const L = laneAt(h, t);
-          if (!L.on || Math.abs(p.y - h.y) > ph + h.h / 2) continue;
-          const key = h.id * 1000 + L.k;
-          // the snow wave in front of the plough blade: a big gift
-          if (h.kind === 'plow' && !p.air) {
-            const wa = h.dir > 0 ? L.front : L.front - PLOW_WAVE;
-            const wb = h.dir > 0 ? L.front + PLOW_WAVE : L.front;
-            const got = this.waves.get(key) || 0;
-            if (p.x + pw > wa && p.x - pw < wb && got < WAVE_MAX) {
-              const v = Math.min(WAVE_GAIN, WAVE_MAX - got);
-              p.life = Math.min(MAX_LIFE, p.life + v);
-              this.waves.set(key, got + v);
-              if (!got) (this.stats.waves++, this.events.push({ k: 'wave', x: p.x, y: p.y }));
-            }
-          }
-          if (!this.laneHits.has(key) && p.x + pw > L.x0 && p.x - pw < L.x1) {
-            if (this.rules >= 35 && p.hop > 0 && p.air > 0) continue; // rules ≥ 35 (B18): spring flies over plough / salt truck
-            if ((this.rules >= 7 && p.dash > 0) || p.stone > 0) {
-              const sk = 'l:' + key;
-              if (!this.rollSmashed.has(sk)) {
-                this.rollSmashed.add(sk);
-                this.events.push({ k: 'rollSmash', what: h.kind, x: p.x, y: p.y });
-              }
-            } else {
-              this.laneHits.add(key);
-              const dmg = h.kind === 'plow' ? PLOW_DAMAGE : SALT_HIT;
-              p.life -= dmg;
-              if (h.kind === 'plow') this.stats.plows++;
-              p.y = p.y < h.y ? h.y - h.h / 2 - ph - 6 : h.y + h.h / 2 + ph + 6; // thrown off the lane
-              p.dash = 0;
-              this.lastCause = { cause: h.kind === 'plow' ? 'plow' : 'car', vx: h.dir * L.v };
-              this.events.push({ k: h.kind === 'plow' ? 'plow' : 'truck', x: p.x, y: p.y, life: p.life });
-            }
-          }
+          // (his distance to the lane first: laneAt is pure, and not needed for a lane he is not on)
+          if (Math.abs(p.y - h.y) > ph + h.h / 2) continue;
+          this.#lane(h, pw, ph);
         } else if (h.kind === 'dog') {
-          let d = this.dogs.get(h.id);
-          if (!d) this.dogs.set(h.id, (d = { id: h.id, x: h.x, y: h.y, mode: 'home', since: 0, hx: h.x, hy: h.y }));
-          const dx = p.x - d.x;
-          const dy = p.y - d.y;
-          const dist = Math.sqrt(dx * dx + dy * dy);
-          if (d.mode === 'home' && dist < DOG_SEE) {
-            d.mode = 'chase';
-            d.since = t;
-            this.events.push({ k: 'woof', x: d.x, y: d.y });
-          }
-          if (d.mode !== 'chase') continue;
-          if (t - d.since > DOG_CHASE) {
-            d.mode = 'done';
-            continue;
-          }
-          const gnaw = this.rules >= DOG_GNAW_RULES;
-          if (gnaw && d.bites && t - d.bit0 > DOG_HOLD) {
-            d.mode = 'done';
-            continue;
-          }
-          if (dist < pw + 10 && !p.air) {
-            if ((this.rules >= 7 && p.dash > 0) || p.stone > 0) {
-              d.mode = 'done';
-              this.events.push({ k: 'rollSmash', what: 'dog', x: d.x, y: d.y });
-              continue;
-            }
-            if (!gnaw) {
-              p.life -= DOG_BITE;
-              this.stats.dogs++;
-              d.mode = 'done';
-              this.events.push({ k: 'dog', x: p.x, y: p.y, v: -DOG_BITE });
-              continue;
-            }
-            if (!d.bites || t - d.bit >= DOG_NIP_GAP) {
-              if (!d.bites) (this.stats.dogs++, (d.bit0 = t));
-              d.bites = (d.bites || 0) + 1;
-              d.bit = t;
-              p.life -= DOG_NIP;
-              this.lastCause = { cause: 'melt', vx: 0 };
-              this.events.push({ k: 'dog', x: p.x, y: p.y, v: -DOG_NIP, n: d.bites });
-            }
-          }
-          // rules ≥ DOG_GNAW_RULES: he stays at his side (not on top of him), faster once he has bitten
-          const step = gnaw ? Math.min((d.bites ? DOG_LATCH_V : DOG_V) * TICK_MS, Math.max(0, dist - pw)) : DOG_V * TICK_MS;
-          if (dist > 1 && step > 0) {
-            const nx = d.x + (dx / dist) * step;
-            const ny = d.y + (dy / dist) * step;
-            // he never runs onto a road (cross one to lose him)
-            const road = (y) =>
-              cw.chunk.roads.some((rd) => y > rd.y - 8 && y < rd.y + ROAD_H + 8) ||
-              [...this.active.values()].some((c) => c.chunk.roads.some((rd) => y > rd.y - 8 && y < rd.y + ROAD_H + 8));
-            d.x = Math.max(8, Math.min(W - 8, nx));
-            if (!road(ny)) d.y = ny;
-          }
+          this.#dog(h, cw, pw);
         } else if (h.kind === 'grizzly' && this.rules >= GRIZZLY_RULES) {
           this.#grizzly(h, cw, pw);
         } else if (h.kind === 'ufo' && this.rules >= UFO_RULES) {
-          if ((this.rules >= 7 && p.dash > 0) || p.stone > 0 || p.scarf > 0) continue;
-          const u = ufoAt(h, t);
-          const dx = p.x - u.x;
-          const dy = p.y - u.y;
-          const hitR = u.r + pw * 0.65;
-          const inCone = dx * dx + dy * dy < hitR * hitR;
-          if (!inCone && this.rules >= UFO_FIRE_RULES && !p.air && !p.ufo && Math.abs(p.y - h.y) < h.ampY + h.r + ph + 4) {
-            // rules ≥ 40: the fire left on the ground keeps burning (molotov)
-            for (const f of ufoFires(h, t)) {
-              const fx = p.x - f.x;
-              const fy = p.y - f.y;
-              const fr = f.r + pw * 0.4;
-              if (fx * fx + fy * fy >= fr * fr) continue;
-              p.ufo = 2;
-              p.life -= TICK_MS * MELT * UFO_FIRE_MELT;
-              this.lastCause = { cause: 'fire', vx: 0 };
-              if (wasUfo !== 2) this.events.push({ k: 'ufoGround', x: p.x, y: p.y });
-              break;
-            }
-          }
-          if (inCone) {
-            p.ufo = 1;
-            p.life -= TICK_MS * MELT * UFO_MELT;
-            if (this.rules >= 6) p.burn = Math.max(p.burn, Math.floor(BURN_TICKS * 0.5));
-            this.lastCause = { cause: 'fire', vx: 0 };
-            if (wasUfo !== 1) {
-              this.stats.ufo++;
-              this.events.push({ k: 'ufoFire', x: p.x, y: p.y });
-            }
-          }
+          this.#ufo(h, pw, ph, wasUfo);
         }
+      }
+    }
+  }
+
+  /** (#hazards) */
+  #plowStacks(h, pw, ph) {
+    const p = this.p;
+    const t = this.t;
+    for (let plI = 0, plA = plowStacks(h, t); plI < plA.length; plI++) {
+      const pl = plA[plI];
+      if (Math.abs(p.x - pl.x) > pw + 10 || Math.abs(p.y - pl.y) > ph + 8) continue;
+      const n = stackLayers(this.piles, h, pl);
+      if (!n) continue;
+      this.piles.add(stackKey(h, pl));
+      p.life = Math.min(MAX_LIFE, p.life + STACK_GAIN * n);
+      this.stats.waves++;
+      this.events.push({ k: 'pile', x: pl.x, y: pl.y });
+    }
+  }
+
+  /** (#hazards) */
+  #plowPiles(h, pw, ph) {
+    const p = this.p;
+    const t = this.t;
+    for (let plI = 0, plA = plowPiles(h, t); plI < plA.length; plI++) {
+      const pl = plA[plI];
+      const pk = pileKey(h, pl);
+      if (this.piles.has(pk) || Math.abs(p.x - pl.x) > pw + 10 || Math.abs(p.y - pl.y) > ph + 8) continue;
+      this.piles.add(pk);
+      p.life = Math.min(MAX_LIFE, p.life + PILE_GAIN);
+      this.stats.waves++;
+      this.events.push({ k: 'pile', x: pl.x, y: pl.y });
+    }
+  }
+
+  /** (#hazards) */
+  #lane(h, pw, ph) {
+    const p = this.p;
+    const t = this.t;
+    const L = laneAt(h, t);
+    if (!L.on) return;
+    const key = h.id * 1000 + L.k;
+    // the snow wave in front of the plough blade: a big gift
+    if (h.kind === 'plow' && !p.air) {
+      const wa = h.dir > 0 ? L.front : L.front - PLOW_WAVE;
+      const wb = h.dir > 0 ? L.front + PLOW_WAVE : L.front;
+      const got = this.waves.get(key) || 0;
+      if (p.x + pw > wa && p.x - pw < wb && got < WAVE_MAX) {
+        const v = Math.min(WAVE_GAIN, WAVE_MAX - got);
+        p.life = Math.min(MAX_LIFE, p.life + v);
+        this.waves.set(key, got + v);
+        if (!got) (this.stats.waves++, this.events.push({ k: 'wave', x: p.x, y: p.y }));
+      }
+    }
+    if (!this.laneHits.has(key) && p.x + pw > L.x0 && p.x - pw < L.x1) {
+      if (this.rules >= 35 && p.hop > 0 && p.air > 0) return; // rules ≥ 35 (B18): spring flies over plough / salt truck
+      if ((this.rules >= 7 && p.dash > 0) || p.stone > 0) {
+        const sk = 'l:' + key;
+        if (!this.rollSmashed.has(sk)) {
+          this.rollSmashed.add(sk);
+          this.events.push({ k: 'rollSmash', what: h.kind, x: p.x, y: p.y });
+        }
+      } else {
+        this.laneHits.add(key);
+        const dmg = h.kind === 'plow' ? PLOW_DAMAGE : SALT_HIT;
+        p.life -= dmg;
+        if (h.kind === 'plow') this.stats.plows++;
+        p.y = p.y < h.y ? h.y - h.h / 2 - ph - 6 : h.y + h.h / 2 + ph + 6; // thrown off the lane
+        p.dash = 0;
+        this.lastCause = { cause: h.kind === 'plow' ? 'plow' : 'car', vx: h.dir * L.v };
+        this.events.push({ k: h.kind === 'plow' ? 'plow' : 'truck', x: p.x, y: p.y, life: p.life });
+      }
+    }
+  }
+
+  /** (#hazards) */
+  #dog(h, cw, pw) {
+    const p = this.p;
+    const t = this.t;
+    let d = this.dogs.get(h.id);
+    if (!d) this.dogs.set(h.id, (d = { id: h.id, x: h.x, y: h.y, mode: 'home', since: 0, hx: h.x, hy: h.y }));
+    const dx = p.x - d.x;
+    const dy = p.y - d.y;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (d.mode === 'home' && dist < DOG_SEE) {
+      d.mode = 'chase';
+      d.since = t;
+      this.events.push({ k: 'woof', x: d.x, y: d.y });
+    }
+    if (d.mode !== 'chase') return;
+    if (t - d.since > DOG_CHASE) {
+      d.mode = 'done';
+      return;
+    }
+    const gnaw = this.rules >= DOG_GNAW_RULES;
+    if (gnaw && d.bites && t - d.bit0 > DOG_HOLD) {
+      d.mode = 'done';
+      return;
+    }
+    if (dist < pw + 10 && !p.air) {
+      if ((this.rules >= 7 && p.dash > 0) || p.stone > 0) {
+        d.mode = 'done';
+        this.events.push({ k: 'rollSmash', what: 'dog', x: d.x, y: d.y });
+        return;
+      }
+      if (!gnaw) {
+        p.life -= DOG_BITE;
+        this.stats.dogs++;
+        d.mode = 'done';
+        this.events.push({ k: 'dog', x: p.x, y: p.y, v: -DOG_BITE });
+        return;
+      }
+      if (!d.bites || t - d.bit >= DOG_NIP_GAP) {
+        if (!d.bites) (this.stats.dogs++, (d.bit0 = t));
+        d.bites = (d.bites || 0) + 1;
+        d.bit = t;
+        p.life -= DOG_NIP;
+        this.lastCause = { cause: 'melt', vx: 0 };
+        this.events.push({ k: 'dog', x: p.x, y: p.y, v: -DOG_NIP, n: d.bites });
+      }
+    }
+    // rules ≥ DOG_GNAW_RULES: he stays at his side (not on top of him), faster once he has bitten
+    const step = gnaw ? Math.min((d.bites ? DOG_LATCH_V : DOG_V) * TICK_MS, Math.max(0, dist - pw)) : DOG_V * TICK_MS;
+    if (dist > 1 && step > 0) {
+      const nx = d.x + (dx / dist) * step;
+      const ny = d.y + (dy / dist) * step;
+      // he never runs onto a road (cross one to lose him)
+      const road = (y) =>
+        cw.chunk.roads.some((rd) => y > rd.y - 8 && y < rd.y + ROAD_H + 8) ||
+        this.act.some((c) => c.chunk.roads.some((rd) => y > rd.y - 8 && y < rd.y + ROAD_H + 8));
+      d.x = Math.max(8, Math.min(W - 8, nx));
+      if (!road(ny)) d.y = ny;
+    }
+  }
+
+  /** (#hazards) */
+  #ufo(h, pw, ph, wasUfo) {
+    const p = this.p;
+    const t = this.t;
+    if ((this.rules >= 7 && p.dash > 0) || p.stone > 0 || p.scarf > 0) return;
+    const u = ufoAt(h, t);
+    const dx = p.x - u.x;
+    const dy = p.y - u.y;
+    const hitR = u.r + pw * 0.65;
+    const inCone = dx * dx + dy * dy < hitR * hitR;
+    if (!inCone && this.rules >= UFO_FIRE_RULES && !p.air && !p.ufo && Math.abs(p.y - h.y) < h.ampY + h.r + ph + 4) {
+      // rules ≥ 40: the fire left on the ground keeps burning (molotov)
+      for (let fI = 0, fA = ufoFires(h, t); fI < fA.length; fI++) {
+        const f = fA[fI];
+        const fx = p.x - f.x;
+        const fy = p.y - f.y;
+        const fr = f.r + pw * 0.4;
+        if (fx * fx + fy * fy >= fr * fr) continue;
+        p.ufo = 2;
+        p.life -= TICK_MS * MELT * UFO_FIRE_MELT;
+        this.lastCause = { cause: 'fire', vx: 0 };
+        if (wasUfo !== 2) this.events.push({ k: 'ufoGround', x: p.x, y: p.y });
+        break;
+      }
+    }
+    if (inCone) {
+      p.ufo = 1;
+      p.life -= TICK_MS * MELT * UFO_MELT;
+      if (this.rules >= 6) p.burn = Math.max(p.burn, Math.floor(BURN_TICKS * 0.5));
+      this.lastCause = { cause: 'fire', vx: 0 };
+      if (wasUfo !== 1) {
+        this.stats.ufo++;
+        this.events.push({ k: 'ufoFire', x: p.x, y: p.y });
       }
     }
   }
@@ -2882,7 +3593,7 @@ export class Sim {
       return;
     }
     // he never steps onto a road (cross one to lose him)
-    const road = (y) => [...this.active.values()].some((c) => c.chunk.roads.some((rd) => y > rd.y - 8 && y < rd.y + ROAD_H + 8));
+    const road = (y) => this.act.some((c) => c.chunk.roads.some((rd) => y > rd.y - 8 && y < rd.y + ROAD_H + 8));
     const walk = (ux, uy, step) => {
       b.x = Math.max(8, Math.min(W - 8, b.x + ux * step));
       const ny = b.y + uy * step;
@@ -2929,9 +3640,9 @@ export class Sim {
   #zoneMove(dt) {
     const p = this.p;
     let z = null;
-    for (const cw of this.active.values()) {
-      const zz = cw.chunk.zone;
-      if (zz && p.y > zz.y0 && p.y < zz.y1) z = zz;
+    for (let cwI = 0, cwA = this.act; cwI < cwA.length; cwI++) {
+      const cw = cwA[cwI];
+      if (cw.zone && p.y > cw.zy0 && p.y < cw.zy1) z = cw.zone;
     }
     if (z && z.kind !== p.zone) this.events.push({ k: 'zone', kind: z.kind, x: p.x, y: p.y });
     p.zone = z ? z.kind : null;
@@ -3067,7 +3778,11 @@ export class Sim {
   /** Fresh / packed snow: gains a little on untouched snow, nothing on his own trail or on a road. */
   #freshSnow(dt) {
     const p = this.p;
-    while (this.packQueue.length && this.packQueue[0][0] <= this.tick) this.packed.add(this.packQueue.shift()[1]);
+    const q = this.packQueue;
+    let qh = this.packHead;
+    while (qh < q.length && q[qh] <= this.tick) (this.packed.add(q[qh + 1]), (qh += 2));
+    if (qh >= 512 && qh * 2 >= q.length) (q.copyWithin(0, qh), (q.length -= qh), (qh = 0)); // drop what was read
+    this.packHead = qh;
     p.fresh = 0;
     const mag = this.rules >= 35 && (p.aimant > 0 || p.magnet > 0);
     if (p.air || (!p.moving && !(this.rules >= MAGNET_SNOW_RULES && mag))) return;
@@ -3075,45 +3790,48 @@ export class Sim {
     const half = Math.max(1, Math.floor((p.w * 0.22) / CELL));
     const cx = Math.floor(p.x / CELL);
     let onRoad = false;
-    for (const cw of this.active.values()) {
-      for (const r of cw.chunk.roads) if (p.y > r.y && p.y < r.y + ROAD_H) onRoad = true;
-      const z = cw.chunk.zone; // rules ≥ 23: the roads of a crossing, the ice of a frozen fountain
-      if (z?.kind === 'carrefour' && (p.ice || onCrossRoad(z, p.x, p.y))) onRoad = true;
+    for (let cwI = 0, cwA = this.act; cwI < cwA.length; cwI++) {
+      const cw = cwA[cwI];
+      for (let rI = 0, rA = cw.chunk.roads; rI < rA.length; rI++) {
+        const r = rA[rI];
+        if (p.y > r.y && p.y < r.y + ROAD_H) onRoad = true;
+      }
+      // rules ≥ 23: the roads of a crossing, the ice of a frozen fountain
+      if (cw.zKind === 'carrefour' && (p.ice || onCrossRoad(cw.zone, p.x, p.y))) onRoad = true;
     }
-    const cellXY = (x, y) => (x + 64) * 1e6 + (y + 500000);
-    const cell = (x) => cellXY(x, cy);
-    const key = cell(cx);
+    const key = cellXY(cx, cy);
     if (mag && this.rules >= RULES_43) {
       // rules ≥ 43 (Kanban #148): 2D ground-snow vacuum around the snowman (works standing still,
       // on packed trails, and reaches off-road snow banks beside roads; packs each vacuumed cell
       // progressively so standing still gives a clear burst without infinite AFK snow)
       if (!(p.ice || p.wet || p.lava)) {
         const magR = Math.max(6, half + 5);
-        const r2Max = magR * magR;
         const cellOnRoad = (x, y) => {
           const wx = (x + 0.5) * CELL;
           if (wx < 0 || wx > W) return true;
           const wy = (y + 0.5) * CELL;
-          for (const cw of this.active.values()) {
-            for (const r of cw.chunk.roads) if (wy > r.y && wy < r.y + ROAD_H) return true;
-            const z = cw.chunk.zone;
-            if (z?.kind === 'carrefour' && onCrossRoad(z, wx, wy)) return true;
+          for (let cwI = 0, cwA = this.act; cwI < cwA.length; cwI++) {
+            const cw = cwA[cwI];
+            for (let rI = 0, rA = cw.chunk.roads; rI < rA.length; rI++) {
+              const r = rA[rI];
+              if (wy > r.y && wy < r.y + ROAD_H) return true;
+            }
+            if (cw.zKind === 'carrefour' && onCrossRoad(cw.zone, wx, wy)) return true;
           }
           return false;
         };
-        let bestD2 = Infinity;
+        // The nearest cell of the disc that is neither packed nor on a road; of those as near, the first
+        // of a scan by rows (dy, then dx). discCells lists the disc in that very order: the first that
+        // passes is the one the whole scan would keep (the two tests read only).
         let bestKey = -1;
-        for (let dy = -magR; dy <= magR; dy++) {
-          for (let dx = -magR; dx <= magR; dx++) {
-            const d2 = dx * dx + dy * dy;
-            if (d2 > r2Max || d2 >= bestD2) continue;
-            const nx = cx + dx;
-            const ny = cy + dy;
-            const kk = cellXY(nx, ny);
-            if (this.packed.has(kk) || cellOnRoad(nx, ny)) continue;
-            bestD2 = d2;
-            bestKey = kk;
-          }
+        const disc = discCells(magR);
+        for (let i = 0; i < disc.length; i += 2) {
+          const nx = cx + disc[i];
+          const ny = cy + disc[i + 1];
+          const kk = cellXY(nx, ny);
+          if (this.packed.has(kk) || cellOnRoad(nx, ny)) continue;
+          bestKey = kk;
+          break;
         }
         if (bestKey >= 0) {
           this.packed.add(bestKey);
@@ -3125,8 +3843,8 @@ export class Sim {
       // also pack the player's own footsteps when walking
       if (p.moving && !onRoad) {
         for (let k = -half; k <= half; k++) {
-          const kk = cell(cx + k);
-          if (!this.packed.has(kk)) this.packQueue.push([this.tick + PACK_DELAY, kk]);
+          const kk = cellXY(cx + k, cy);
+          if (!this.packed.has(kk)) q.push(this.tick + PACK_DELAY, kk);
         }
       }
     } else if (mag) {
@@ -3138,7 +3856,7 @@ export class Sim {
       if (!blocked) {
         const centerFresh = !this.packed.has(key);
         let sideFresh = 0;
-        for (let k = -magHalf; k <= magHalf; k++) if (k !== 0 && !this.packed.has(cell(cx + k))) sideFresh++;
+        for (let k = -magHalf; k <= magHalf; k++) if (k !== 0 && !this.packed.has(cellXY(cx + k, cy))) sideFresh++;
         const mult = strong ? Math.min(6.5, (centerFresh ? 1.5 : 0) + sideFresh * 0.65) : Math.min(2, (centerFresh ? 1 : 0) + sideFresh * 0.35);
         if (mult > 0) {
           const gain = FRESH_GAIN * mult * dt;
@@ -3148,8 +3866,8 @@ export class Sim {
         }
       }
       for (let k = -magHalf; k <= magHalf; k++) {
-        const kk = cell(cx + k);
-        if (!this.packed.has(kk)) this.packQueue.push([this.tick + PACK_DELAY, kk]);
+        const kk = cellXY(cx + k, cy);
+        if (!this.packed.has(kk)) q.push(this.tick + PACK_DELAY, kk);
       }
     } else {
       if (!onRoad && !this.packed.has(key)) {
@@ -3159,8 +3877,8 @@ export class Sim {
       }
       // what he walks on becomes packed a moment later (as wide as his body)
       for (let k = -half; k <= half; k++) {
-        const kk = cell(cx + k);
-        if (!this.packed.has(kk)) this.packQueue.push([this.tick + PACK_DELAY, kk]);
+        const kk = cellXY(cx + k, cy);
+        if (!this.packed.has(kk)) q.push(this.tick + PACK_DELAY, kk);
       }
     }
     if (this.packed.size > 6000) {
@@ -3173,6 +3891,7 @@ export class Sim {
   /** Snow magnet: nearby snowballs (his own copy of the world) drift towards him. */
   #magnet() {
     const p = this.p;
+    this.magnetTick = this.tick;
     const rad = this.rules >= RULES_43 && p.aimant > 0 ? MAGNET_R_43 : MAGNET_R;
     const pullSpd = this.rules >= RULES_43 ? MAGNET_PULL_43 : MAGNET_PULL;
     const pull = (b) => {
@@ -3186,25 +3905,108 @@ export class Sim {
       b.y += (dy / d) * step;
       b.pulled = true;
     };
-    for (const b of this.own) pull(b);
-    for (const cw of this.active.values()) for (const b of cw.balls) pull(b);
+    for (let bI = 0, bA = this.own; bI < bA.length; bI++) {
+      const b = bA[bI];
+      pull(b);
+    }
+    for (let cwI = 0, cwA = this.act; cwI < cwA.length; cwI++) {
+      const cw = cwA[cwI];
+      for (const b of cw.balls) pull(b);
+    }
   }
 
+  /** The cars of the tick: those of the active chunks, in their order, but the wrecks (rules ≥ 31). Made when
+   *  first asked (`cars`, #carsList), as they are now: neither the active chunks nor this.t change before the
+   *  next step, and the wrecks only grow from here on (rules ≥ 36: wreckCar deletes none), each new one with
+   *  t = this.t, those already there with an earlier t (#wreckedBefore). Rules < 36 with wrecks: made now. */
   #refreshCars() {
-    const cars = [];
-    for (const cw of this.active.values()) carsAt(cw.chunk, this.t, cars);
-    this.cars = this.wrecks?.size ? cars.filter((c) => !this.wrecks.has(c.key)) : cars; // rules ≥ 31: broken on a stone
+    const wrecks = this.wrecks?.size ? this.wrecks : null;
+    this.#carsWr = wrecks;
+    if (wrecks && this.rules < 36) {
+      this.#cars = this.#carsList();
+      this.#carsLazy = false;
+    } else this.#carsLazy = true;
+  }
+
+  /** The cars of the tick (#refreshCars): made by the first who asks. */
+  get cars() {
+    if (this.#carsLazy) {
+      this.#cars = this.#carsList();
+      this.#carsLazy = false;
+    }
+    return this.#cars;
+  }
+  set cars(v) {
+    this.#cars = v;
+    this.#carsLazy = false;
+  }
+
+  /** Was the car of key k a wreck when #refreshCars ran (wrecks: #carsWr, not null)? */
+  #wreckedBefore(wrecks, k) {
+    const w = wrecks.get(k);
+    return w !== undefined && w.t < this.t;
+  }
+
+  /** Are the cars of the tick not made yet? Then they are, in order, carsIn(i) for each active chunk i (index
+   *  in this.act), each list within carBand(i) in y (null: no cars), and a consumer may skip the chunks whose
+   *  cars cannot touch what it tests rather than make `cars`. */
+  get carsLazy() {
+    return this.#carsLazy;
+  }
+  carBand(i) {
+    const ci = this.act[i].memo.ci;
+    return ci ? ci.band : null;
+  }
+  carsIn(i) {
+    const m = this.act[i].memo;
+    const list = memoCars(m, this.t);
+    const wrecks = this.#carsWr;
+    if (!(wrecks && list.length && wreckable(m, wrecks, this.rules))) return list;
+    return list.filter((c) => !this.#wreckedBefore(wrecks, c.key));
+  }
+
+  #carsList() {
+    const act = this.act;
+    const t = this.t;
+    // (the list made at its length rather than grown: the cars of the chunks counted first, through the memo
+    // each ChunkWorld keeps of its chunk, the one chunkCars would look up)
+    let max = 0;
+    for (let i = 0; i < act.length; i++) max += memoCars(act[i].memo, t).length;
+    const cars = new Array(max);
+    let n = 0;
+    // rules ≥ 31: without those broken on a stone (same cars in the same order as filtering the whole list after)
+    const wrecks = this.#carsWr;
+    for (let i = 0; i < act.length; i++) {
+      const m = act[i].memo;
+      const list = m.cars; // (= carsAt(act[i].chunk, t): memoCars above)
+      // (none of its cars can be a wreck: wrecks.has is false for each)
+      if (wrecks && list.length && wreckable(m, wrecks, this.rules)) {
+        for (let j = 0; j < list.length; j++) if (!this.#wreckedBefore(wrecks, list[j].key)) cars[n++] = list[j];
+      } else for (let j = 0; j < list.length; j++) cars[n++] = list[j];
+    }
+    if (n !== max) cars.length = n;
+    return cars;
   }
 
   #stepOwn() {
     if (!this.own.length) return;
     const t = this.t;
-    const chunks = this.rules >= 35 ? [...this.active.values()].map((cw) => cw.chunk) : null;
+    const chunks = this.rules >= 35 ? balesOf(this.act.map((cw) => cw.chunk)) : null;
     const kept = [];
-    for (const b of this.own) {
+    const cars = this.cars;
+    const pushed = chunks ? pushedBales(this, -Infinity, Infinity) : null;
+    for (let bI = 0, bA = this.own; bI < bA.length; bI++) {
+      const b = bA[bI];
       b.x += b.vx * TICK_MS;
       b.y += b.vy * TICK_MS;
-      if (t < b.die && b.x > -60 && b.x < W + 60 && !hitsCar(b, this.cars, this.events) && (!chunks || !hitsBale(b, this, chunks, this.events))) kept.push(b);
+      if (
+        t < b.die &&
+        b.x > -60 &&
+        b.x < W + 60 &&
+        !hitsCarIn(b, cars, this.events) &&
+        (!chunks || !hitsBale(b, this, chunks, chunks.length, pushed, pushed.length, this.events))
+      )
+        kept.push(b);
     }
     this.own = kept;
   }
@@ -3225,8 +4027,13 @@ export class Sim {
     const pCur = watch != null ? -watch : this.rules >= 8 ? -this.p.y : pMax;
     const lo = Math.max(1, Math.floor((Math.min(pMax, pCur) - MAX_MOVE_BACK - 700) / CHUNK) + 1);
     const hi = Math.floor((Math.max(pMax, pCur) + 1000) / CHUNK) + 1;
-    for (const i of [...this.active.keys()]) if (i < lo || i > hi) this.active.delete(i);
+    // Same span as the last time: `active` already holds exactly lo..hi (nothing else changes it).
+    if (lo === this.actLo && hi === this.actHi) return;
+    for (const i of this.active.keys()) if (i < lo || i > hi) this.active.delete(i); // deleting while walking a Map is safe
     for (let i = lo; i <= hi; i++) if (!this.active.has(i)) this.active.set(i, new ChunkWorld(this, this.chunk(i), this.w - 1));
+    this.act = [...this.active.values()];
+    this.actLo = lo;
+    this.actHi = hi;
   }
 
   /** Rules ≥ 33 (retour 41): a roll wrecks a house (tag 'h'), a market chalet ('m') or a roundabout's statue ('s') of zone z: down for
@@ -3297,20 +4104,27 @@ export class Sim {
       const ny = st.y + sa * st.v * dt;
       const [hw, hh] = barExt({ w: bw, h: bh, a: st.a, dt: tr });
       let hit = nx - hw < 0 || nx + hw > W;
-      for (const cw2 of this.active.values()) {
+      for (let cw2I = 0, cw2A = this.act; cw2I < cw2A.length; cw2I++) {
+        const cw2 = cw2A[cw2I];
         if (hit) break;
-        for (const o of cw2.chunk.barriers) {
+        for (let oI = 0, oA = cw2.chunk.barriers; oI < oA.length; oI++) {
+          const o = oA[oI];
           if (o.id === id || this.broken.has(o.id) || (this.rules >= 35 && this.bales.has(o.id))) continue;
           const so = o.kind === 'bale' ? this.bales.get(o.id) : null;
           const [ow, oh] = barExt(so ? { w: o.w, h: o.h, a: so.a, dt: tr } : o);
           if (Math.abs((so ? so.x : o.x) - nx) < ow + hw && Math.abs((so ? so.y : o.y) - ny) < oh + hh) hit = true;
         }
-        for (const o of cw2.chunk.zone?.solids || []) {
+        for (let oI = 0, oA = cw2.chunk.zone?.solids || NONE; oI < oA.length; oI++) {
+          const o = oA[oI];
           if (hit) break;
           if (o.kind === 'house' && this.rules >= 33 && this.wrecked.has(`h:${cw2.chunk.zone.id}:${cw2.chunk.zone.solids.indexOf(o)}`)) continue;
           if (Math.abs(o.x - nx) < o.w / 2 + hw && Math.abs(o.y - ny) < o.h / 2 + hh) hit = true;
         }
-        for (const o of cw2.chunk.rocks || []) if (Math.abs(o.x - nx) < o.r + hw && Math.abs(o.y - ny) < o.r + hh) hit = true; // rules ≥ 45
+        for (let oI = 0, oA = cw2.chunk.rocks || NONE; oI < oA.length; oI++) {
+          // rules ≥ 45
+          const o = oA[oI];
+          if (Math.abs(o.x - nx) < o.r + hw && Math.abs(o.y - ny) < o.r + hh) hit = true;
+        }
       }
       if (!hit && this.rules >= 35) {
         for (const [oid, so] of this.bales) {
@@ -3339,7 +4153,10 @@ export class Sim {
     if (this.rules >= 35) {
       for (const [id, st] of this.bales) stepOne(id, st, st.w || 40, st.h || 30);
     } else {
-      for (const cw of this.active.values()) for (const b of cw.chunk.barriers) stepOne(b.id, this.bales.get(b.id), b.w, b.h);
+      for (let cwI = 0, cwA = this.act; cwI < cwA.length; cwI++) {
+        const cw = cwA[cwI];
+        for (const b of cw.chunk.barriers) stepOne(b.id, this.bales.get(b.id), b.w, b.h);
+      }
     }
   }
 
@@ -3352,20 +4169,28 @@ export class Sim {
       if (this.broken.has(id)) continue;
       const [hw, hh] = barExt({ w: st.w || 40, h: st.h || 30, a: st.a, dt: tr });
       let by = null;
-      for (const c of this.cars) {
-        if (c.cross ? carHit(c, st.x, st.y, hw, hh, CAR_HW) : Math.abs(st.x - c.x) < hw + CAR_HW && Math.abs(st.y - c.y) < hh + CAR_HH) {
-          by = 'car';
-          break;
+      if (!this.#carsLazy) {
+        for (let cI = 0, cA = this.#cars; cI < cA.length && !by; cI++) if (this.#carFlattens(cA[cI], st, hw, hh)) by = 'car';
+      } else {
+        // (the cars not made yet: chunk by chunk, but those whose cars cannot reach the bale, carsFar or carsTouch:
+        // the same tests)
+        for (let i = 0, act = this.act; i < act.length && !by; i++) {
+          const m = act[i].memo;
+          if (!m.ci || carsFar(m.ci.band, st.y, hw, hh) || !carsTouch(m, this.t, st.x, st.y, hw, hh)) continue;
+          const list = this.carsIn(i);
+          for (let j = 0; j < list.length && !by; j++) if (this.#carFlattens(list[j], st, hw, hh)) by = 'car';
         }
       }
-      for (const cw of this.active.values()) {
+      for (let cwI = 0, cwA = this.act; cwI < cwA.length; cwI++) {
+        const cw = cwA[cwI];
         if (by) break;
         const z = cw.chunk.zone;
         if (z?.kind === 'train' && !this.derailedZones?.has(z.id) && st.y + hh > z.y0 && st.y - hh < z.y1) {
           const tn = trainAt(z, this.t);
           if (tn.on && st.x + hw > tn.x0 && st.x - hw < tn.x1) by = 'train';
         }
-        for (const h of cw.chunk.hazards || []) {
+        for (let hI = 0, hA = cw.chunk.hazards || NONE; hI < hA.length; hI++) {
+          const h = hA[hI];
           if (by || (h.kind !== 'plow' && h.kind !== 'salt') || Math.abs(st.y - h.y) >= hh + h.h / 2) continue;
           const L = laneAt(h, this.t);
           if (L.on && st.x + hw > L.x0 && st.x - hw < L.x1) by = h.kind;
@@ -3380,6 +4205,11 @@ export class Sim {
     }
   }
 
+  /** (#flattenBales) Does car c reach the bale (state st, half extents hw, hh)? */
+  #carFlattens(c, st, hw, hh) {
+    return c.cross ? carHit(c, st.x, st.y, hw, hh, CAR_HW) : Math.abs(st.x - c.x) < hw + CAR_HW && Math.abs(st.y - c.y) < hh + CAR_HH;
+  }
+
   /** Rules ≥ 35 (B13, retour #60): persistent pushable giant snowballs (from fallen roundabout statues).
    *  They roll with friction, bounce off solids/edges, and are pushed along by moving cars. */
   #stepPushBalls(dt) {
@@ -3387,7 +4217,8 @@ export class Sim {
       // rules ≥ 41 (#122): stay dormant while the statue topples (first 900 ms) so no invisible hit occurs mid-fall
       if (this.rules >= 41 && sb.t != null && this.t - sb.t < 900) continue;
       // moving cars push a snowball sitting on the road
-      for (const c of this.cars) {
+      for (let cI = 0, cA = this.cars; cI < cA.length; cI++) {
+        const c = cA[cI];
         if (c.cross && !c.moving) continue;
         const hit = c.cross ? carHit(c, sb.x, sb.y, sb.r, sb.r, CAR_HW) : Math.abs(sb.x - c.x) < sb.r + CAR_HW && Math.abs(sb.y - c.y) < sb.r + CAR_HH;
         if (!hit) continue;
@@ -3403,14 +4234,17 @@ export class Sim {
       const nx = sb.x + sb.vx * dt;
       const ny = sb.y + sb.vy * dt;
       let hit = nx - sb.r < 0 || nx + sb.r > W;
-      for (const cw of this.active.values()) {
+      for (let cwI = 0, cwA = this.act; cwI < cwA.length; cwI++) {
+        const cw = cwA[cwI];
         if (hit) break;
-        for (const o of cw.chunk.barriers) {
+        for (let oI = 0, oA = cw.chunk.barriers; oI < oA.length; oI++) {
+          const o = oA[oI];
           if (this.broken.has(o.id) || this.bales.has(o.id)) continue;
           const [ow, oh] = barExt(o);
           if (Math.abs(o.x - nx) < ow + sb.r && Math.abs(o.y - ny) < oh + sb.r) hit = true;
         }
-        for (const o of cw.chunk.zone?.solids || []) {
+        for (let oI = 0, oA = cw.chunk.zone?.solids || NONE; oI < oA.length; oI++) {
+          const o = oA[oI];
           if (hit) break;
           if (o.kind === 'house' && this.wrecked.has(`h:${cw.chunk.zone.id}:${cw.chunk.zone.solids.indexOf(o)}`)) continue;
           if (o.round) {
@@ -3419,7 +4253,11 @@ export class Sim {
             if (dx * dx + dy * dy < (o.r + sb.r) * (o.r + sb.r)) hit = true;
           } else if (Math.abs(o.x - nx) < o.w / 2 + sb.r && Math.abs(o.y - ny) < o.h / 2 + sb.r) hit = true;
         }
-        for (const o of cw.chunk.rocks || []) if ((nx - o.x) * (nx - o.x) + (ny - o.y) * (ny - o.y) < (o.r + sb.r) * (o.r + sb.r)) hit = true; // rules ≥ 45
+        for (let oI = 0, oA = cw.chunk.rocks || NONE; oI < oA.length; oI++) {
+          // rules ≥ 45
+          const o = oA[oI];
+          if ((nx - o.x) * (nx - o.x) + (ny - o.y) * (ny - o.y) < (o.r + sb.r) * (o.r + sb.r)) hit = true;
+        }
       }
       if (!hit) {
         for (const [oid, so] of this.bales) {
@@ -3474,10 +4312,34 @@ export class Sim {
 
   #collidePlayer(px0 = this.p.x, py0 = this.p.y) {
     const p = this.p;
-    const t = this.t;
     const pw = p.w * 0.25;
     const ph = p.h * 0.3;
     const springHigh = this.rules >= 35 && p.hop > 0 && p.air > 0; // rules ≥ 35 (B18): spring flies over everything
+    let bumped = this.#hitBarriers(pw, ph);
+    if (this.#hitPushBalls(pw, ph, springHigh)) bumped = true;
+    if (this.#hitArms(pw, ph)) bumped = true;
+    if (this.#hitStartSolids(pw, ph, springHigh)) bumped = true;
+    if (this.#hitZones(pw, ph, springHigh)) bumped = true;
+    if (this.#hitRocks(pw, ph, springHigh)) bumped = true;
+    this.#hitWagons(pw, ph);
+    // rules ≥ 36 (B16): following cars push wrecked cars along their lane
+    if (this.rules >= 36) stepWrecks(this, TICK_MS, pw, ph, this.#crushes());
+    if (this.#hitWaitingCars(pw, ph)) bumped = true;
+    if (this.rules >= 5) this.#hazards(pw, ph);
+    if (bumped && !p.bump) this.events.push({ k: 'bump', x: p.x, y: p.y });
+    if (bumped && p.sled) this.#sledOff('bump'); // the sled stops against it
+    p.bump = bumped ? 1 : 0;
+    this.#takePickups(pw, ph);
+    this.#hitByCars(pw, ph);
+    this.#eatShots(pw, ph, px0, py0);
+    this.#resize();
+  }
+
+  /** #collidePlayer, one part of it (a method each: what one meets for the first time sends only that
+   *  part back to the slow code, not the whole). */
+  #hitBarriers(pw, ph) {
+    const p = this.p;
+    const chunks = this.act;
     // barriers: solid (pushed out along the smallest overlap), broken by a big rolling snowman
     let bumped = false;
     const hitBarrier = (b, st) => {
@@ -3535,16 +4397,33 @@ export class Sim {
         }
       }
     };
-    for (const cw of this.active.values()) {
-      for (const b of cw.chunk.barriers) {
+    for (let cwI = 0, cwA = chunks; cwI < cwA.length; cwI++) {
+      const cw = cwA[cwI];
+      const bars = cw.chunk.barriers;
+      if (!bars.length) continue;
+      // (far from them: none hits; rules 33..34: a pushed bale may have rolled away from its chunk, never skipped)
+      const e = extentsOf(cw).bars;
+      if (!(e.bale && this.rules >= 33 && this.rules < 35 && this.bales.size) && farFrom(e, p.y, 2 * (pw + ph))) continue;
+      for (let bI = 0, bA = bars; bI < bA.length; bI++) {
+        const b = bA[bI];
         if (this.rules >= 35 && b.kind === 'bale' && this.bales.has(b.id)) continue; // handled below (persists across chunks)
         const st = b.kind === 'bale' && this.rules >= 33 ? this.bales.get(b.id) : null;
         hitBarrier(b, st);
       }
     }
     if (this.rules >= 35 && this.bales.size) {
-      for (const [id, st] of this.bales) hitBarrier({ id, kind: 'bale', x: st.x, y: st.y, w: st.w || 40, h: st.h || 30, a: st.a }, st);
+      for (const [id, st] of this.bales) {
+        if (Math.abs(p.y - st.y) > 2 * (pw + ph) + (st.w || 40) + (st.h || 30) + 1) continue; // (too far to overlap: chunkExtents)
+        hitBarrier({ id, kind: 'bale', x: st.x, y: st.y, w: st.w || 40, h: st.h || 30, a: st.a }, st);
+      }
     }
+    return bumped;
+  }
+
+  /** (#collidePlayer) */
+  #hitPushBalls(pw, ph, springHigh) {
+    const p = this.p;
+    let bumped = false;
     // rules ≥ 35 (B13, retour #60): persistent pushable giant snowballs (fallen roundabout statue)
     if (this.rules >= 35 && this.pushBalls.size && !springHigh) {
       for (const sb of this.pushBalls.values()) {
@@ -3584,14 +4463,25 @@ export class Sim {
         }
       }
     }
+    return bumped;
+  }
+
+  /** (#collidePlayer) */
+  #hitArms(pw, ph) {
+    const p = this.p;
+    const t = this.t;
+    const chunks = this.act;
+    let bumped = false;
     // rules ≥ 18: the half-barrier arms of a railway crossing, while lowered (a jump clears them)
     if (this.rules >= 18 && !(p.air > 0)) {
-      for (const cw of this.active.values()) {
-        const z = cw.chunk.zone;
-        if (!z || z.kind !== 'train') continue;
+      for (let cwI = 0, cwA = chunks; cwI < cwA.length; cwI++) {
+        const cw = cwA[cwI];
+        if (!cw.zone || cw.zKind !== 'train') continue;
+        const z = cw.zone;
         const tr = trainAt(z, t);
         if (!tr.warn) continue;
-        for (const o of crossingArms(z)) {
+        for (let oI = 0, oA = crossingArms(z); oI < oA.length; oI++) {
+          const o = oA[oI];
           const ox = pw + o.w / 2 - Math.abs(p.x - o.x);
           const oy = ph + o.h / 2 - Math.abs(p.y - o.y);
           if (ox <= 0 || oy <= 0) continue;
@@ -3606,8 +4496,16 @@ export class Sim {
         }
       }
     }
+    return bumped;
+  }
+
+  /** (#collidePlayer) */
+  #hitStartSolids(pw, ph, springHigh) {
+    const p = this.p;
+    let bumped = false;
     if (!springHigh)
-      for (const o of this.startSolids) {
+      for (let oI = 0, oA = this.startSolids; oI < oA.length; oI++) {
+        const o = oA[oI];
         // the daily chalkboard (rules ≥ 9): solid, a roll goes through it like through a house
         const ox = pw + o.w / 2 - Math.abs(p.x - o.x);
         const oy = ph + o.h / 2 - Math.abs(p.y - o.y);
@@ -3622,19 +4520,30 @@ export class Sim {
         p.dash = 0;
         bumped = true;
       }
+    return bumped;
+  }
+
+  /** (#collidePlayer) */
+  #hitZones(pw, ph, springHigh) {
+    const p = this.p;
+    const t = this.t;
+    const chunks = this.act;
+    let bumped = false;
     if (this.rules >= 4) {
-      for (const cw of this.active.values()) {
-        const z = cw.chunk.zone;
+      for (let cwI = 0, cwA = chunks; cwI < cwA.length; cwI++) {
+        const cw = cwA[cwI];
+        const z = cw.zone;
         if (!z) continue;
-        if (this.rules >= 33 && p.dash > 0 && z.market) {
+        if (this.rules >= 33 && p.dash > 0 && cw.zMarket) {
           // rules ≥ 33: a roll wrecks the market chalets too (otherwise only decoration, never in the way)
           z.market.forEach((m, k) => {
             if (p.dash > 0 && Math.abs(p.x - m.x) < pw + 15 && Math.abs(p.y - m.y) < ph + 7 && !this.wrecked.has(`m:${z.id}:${k}`))
               this.#wreck(z, 'm', k, { x: m.x, y: m.y, w: 30, h: 14, color: m.color, kind: 'chalet' });
           });
         }
-        if (!springHigh)
-          for (const o of z.solids || []) {
+        if (!springHigh && cw.zSolids?.length && !farFrom(extentsOf(cw).solids, p.y, ph))
+          for (let oI = 0, oA = cw.zSolids; oI < oA.length; oI++) {
+            const o = oA[oI];
             if (o.kind === 'house' && this.rules >= 33 && this.wrecked.size && this.wrecked.has(`h:${z.id}:${z.solids.indexOf(o)}`)) continue;
             if (o.round) {
               // rules ≥ 23: round solids (the Christmas tree and the statue of a roundabout, the fountain's column)
@@ -3703,7 +4612,7 @@ export class Sim {
             }
           }
         if (
-          z.sled &&
+          cw.zSled &&
           !p.sled &&
           !p.air &&
           !p.roll &&
@@ -3719,7 +4628,8 @@ export class Sim {
           this.loose = null;
           this.events.push({ k: 'sledOn', x: p.x, y: p.y });
         }
-        for (const g of z.gates || []) {
+        for (let gI = 0, gA = cw.zGates || NONE; gI < gA.length; gI++) {
+          const g = gA[gI];
           if (this.gates.has(g.id) || p.y > g.y || p.y < g.y - (p.sled ? 40 : 30)) continue;
           // he just went past the line of the gate: between the flags?
           if (Math.abs(p.x - g.x) < g.gap / 2) {
@@ -3730,7 +4640,7 @@ export class Sim {
             this.events.push({ k: 'gate', x: g.x, y: g.y, v: GATE_GIFT, boost: p.sled ? 1 : 0 });
           } else this.gates.add(g.id);
         }
-        if (z.kind === 'train' && !(this.rules >= 36 && this.derailedZones?.has(z.id)) && Math.abs(p.y - (z.y0 + z.y1) / 2) < ph + (z.y1 - z.y0) / 2 - 6) {
+        if (cw.zKind === 'train' && !(this.rules >= 36 && this.derailedZones?.has(z.id)) && Math.abs(p.y - (z.y0 + z.y1) / 2) < ph + (z.y1 - z.y0) / 2 - 6) {
           const tr = trainAt(z, t);
           const key = z.id * 1000 + tr.k;
           if (tr.on && !this.trainHits.has(key) && p.x + pw > tr.x0 && p.x - pw < tr.x1 && !(p.hop && p.air > 0)) {
@@ -3754,15 +4664,25 @@ export class Sim {
         }
       }
     }
+    return bumped;
+  }
+
+  /** (#collidePlayer) */
+  #hitRocks(pw, ph, springHigh) {
+    const p = this.p;
+    const chunks = this.act;
+    let bumped = false;
     // rules ≥ 45 (Kanban #183): the rocks on the field: round and solid, he slides along them (no damage);
     // a jump clears the small stones; a roll, the stone (and the spring, flying) go through with a burst of
     // snow; from ROCK_CRUSH_LIFE he is big enough to crush them, for a little snow each
     if (this.rules >= TRACK_ROCK_RULES && !springHigh) {
       const giant = p.life >= ROCK_CRUSH_LIFE;
-      for (const cw of this.active.values()) {
+      for (let cwI = 0, cwA = chunks; cwI < cwA.length; cwI++) {
+        const cw = cwA[cwI];
         const rocks = cw.chunk.rocks;
-        if (!rocks) continue;
-        for (const o of rocks) {
+        if (!rocks || farFrom(extentsOf(cw).rocks, p.y, ph)) continue;
+        for (let oI = 0, oA = rocks; oI < oA.length; oI++) {
+          const o = oA[oI];
           if (Math.abs(o.y - p.y) >= o.r + ph || Math.abs(o.x - p.x) >= o.r + pw) continue;
           const dx = (o.x < p.x - pw ? p.x - pw : o.x > p.x + pw ? p.x + pw : o.x) - o.x;
           const dy = (o.y < p.y - ph ? p.y - ph : o.y > p.y + ph ? p.y + ph : o.y) - o.y;
@@ -3788,9 +4708,16 @@ export class Sim {
         }
       }
     }
+    return bumped;
+  }
+
+  /** (#collidePlayer) */
+  #hitWagons(pw, ph) {
+    const p = this.p;
     // rules ≥ 36 (B15): overturned wagons from derailed trains are solid (jumpable, breakable by roll/stone)
     if (this.rules >= 36 && this.trainWrecks?.length) {
-      for (const w of this.trainWrecks) {
+      for (let wI = 0, wA = this.trainWrecks; wI < wA.length; wI++) {
+        const w = wA[wI];
         if (w.broken || p.air > 0) continue;
         const ox = pw + w.hw - Math.abs(p.x - w.x);
         const oy = ph + w.hh - Math.abs(p.y - w.y);
@@ -3807,37 +4734,64 @@ export class Sim {
         }
       }
     }
-    // rules ≥ 36 (B16): following cars push wrecked cars along their lane
-    if (this.rules >= 36) stepWrecks(this, TICK_MS, pw, ph, this.#crushes());
-    // rules ≥ 23: a car waiting at its line (stop, red light, give way) is solid but does not hurt
-    for (const c of this.cars) {
-      if (!c.cross || c.moving || (p.hop && p.air > 0)) continue;
-      const hl = this.rules >= 11 && p.air > 0 ? CAR_ROOF_HW : CAR_HW;
-      const [ox, oy, lu, lv] = carOverlap(c, p.x, p.y, pw, ph, hl, CAR_HH);
-      if (ox <= 0 || oy <= 0) continue;
-      if (this.#crushes()) {
-        wreckCar(this, c, (p.x + c.x) / 2, (p.y + c.y) / 2); // rules ≥ 31 (rules ≥ 33: a roll too)
-        continue;
-      }
-      if (this.rules >= 7 && p.dash > 0) {
-        const sk = 'c:' + c.key;
-        if (!this.rollSmashed.has(sk))
-          (this.rollSmashed.add(sk), this.events.push({ k: 'rollSmash', what: 'car', x: (p.x + c.x) / 2, y: (p.y + c.y) / 2, vx: 0 }));
-        continue;
-      }
-      const u = ox < oy ? lu + (lu < 0 ? -ox : ox) : lu;
-      const v = ox < oy ? lv : lv + (lv < 0 ? -oy : oy);
-      p.x = c.x + u * c.ca - v * c.sa;
-      p.y = c.y + u * c.sa + v * c.ca;
-      bumped = true;
+  }
+
+  /** (#collidePlayer) */
+  #hitWaitingCars(pw, ph) {
+    if (!this.#carsLazy) {
+      let bumped = false;
+      for (let cI = 0, cA = this.#cars; cI < cA.length; cI++) if (this.#hitWaitingCar(cA[cI], pw, ph)) bumped = true;
+      return bumped;
     }
-    if (this.rules >= 5) this.#hazards(pw, ph);
-    if (bumped && !p.bump) this.events.push({ k: 'bump', x: p.x, y: p.y });
-    if (bumped && p.sled) this.#sledOff('bump'); // the sled stops against it
-    p.bump = bumped ? 1 : 0;
+    // the cars not made yet (`cars`): the same ones in the same order, chunk by chunk, but the chunks with no
+    // crossing (every car of theirs is skipped) or whose cars cannot touch him (carsFar, carsTouch)
+    const p = this.p;
+    let bumped = false;
+    for (let i = 0, act = this.act; i < act.length; i++) {
+      const m = act[i].memo;
+      if (!m.ci?.cross || carsFar(m.ci.band, p.y, pw, ph) || !carsTouch(m, this.t, p.x, p.y, pw, ph)) continue;
+      const list = this.carsIn(i);
+      for (let j = 0; j < list.length; j++) if (this.#hitWaitingCar(list[j], pw, ph)) bumped = true;
+    }
+    return bumped;
+  }
+
+  /** (#hitWaitingCars, car c) Did it bump him? Rules ≥ 23: a car waiting at its line (stop, red light, give
+   *  way) is solid but does not hurt. */
+  #hitWaitingCar(c, pw, ph) {
+    const p = this.p;
+    if (!c.cross || c.moving || (p.hop && p.air > 0)) return false;
+    const hl = this.rules >= 11 && p.air > 0 ? CAR_ROOF_HW : CAR_HW;
+    const [ox, oy, lu, lv] = carOverlap(c, p.x, p.y, pw, ph, hl, CAR_HH);
+    if (ox <= 0 || oy <= 0) return false;
+    if (this.#crushes()) {
+      wreckCar(this, c, (p.x + c.x) / 2, (p.y + c.y) / 2); // rules ≥ 31 (rules ≥ 33: a roll too)
+      return false;
+    }
+    if (this.rules >= 7 && p.dash > 0) {
+      const sk = 'c:' + c.key;
+      if (!this.rollSmashed.has(sk))
+        (this.rollSmashed.add(sk), this.events.push({ k: 'rollSmash', what: 'car', x: (p.x + c.x) / 2, y: (p.y + c.y) / 2, vx: 0 }));
+      return false;
+    }
+    const u = ox < oy ? lu + (lu < 0 ? -ox : ox) : lu;
+    const v = ox < oy ? lv : lv + (lv < 0 ? -oy : oy);
+    p.x = c.x + u * c.ca - v * c.sa;
+    p.y = c.y + u * c.sa + v * c.ca;
+    return true;
+  }
+
+  /** (#collidePlayer) */
+  #takePickups(pw, ph) {
+    const p = this.p;
+    const chunks = this.act;
     // pickups
-    for (const cw of this.active.values()) {
-      for (const it of cw.chunk.pickups) {
+    for (let cwI = 0, cwA = chunks; cwI < cwA.length; cwI++) {
+      const cw = cwA[cwI];
+      const items = cw.chunk.pickups;
+      if (!items.length || farFrom(extentsOf(cw).picks, p.y, ph + (p.aimant > 0 ? flakeReach(p) : 0))) continue;
+      for (let itI = 0, itA = items; itI < itA.length; itI++) {
+        const it = itA[itI];
         if (this.taken.has(it.id)) continue;
         const rad = PICKUP_R[it.kind] + (it.kind === 'flake' && p.aimant > 0 ? flakeReach(p) : 0);
         if (Math.abs(p.x - it.x) >= pw + rad || Math.abs(p.y - it.y) >= ph + rad) continue;
@@ -3860,63 +4814,92 @@ export class Sim {
         this.events.push({ k: 'pick', kind: it.kind, x: it.x, y: it.y, id: it.id, v: it.kind === 'mound' ? MOUND_GIFT : 0 });
       }
     }
+  }
+
+  /** (#collidePlayer) */
+  #hitByCars(pw, ph) {
+    const t = this.t;
     // cars (each car hits once; in rules ≥ 7 rolling passes straight through invulnerably)
-    for (const c of this.cars) {
-      if (this.hitCars.has(c.key) || (p.hop && p.air > 0)) continue; // rules ≥ 31: a spring jump flies over cars
-      const hw = this.rules >= 11 && p.air > 0 ? CAR_ROOF_HW : CAR_HW;
-      if (c.cross) {
-        // rules ≥ 23: a car of a road crossing, any heading (its hit box turned with it)
-        if (c.moving && carHit(c, p.x, p.y, pw, ph, hw)) this.#crossCarHit(c, t);
-        continue;
-      }
-      if (Math.abs(p.x - c.x) < pw + hw && Math.abs(p.y - c.y) < ph + CAR_HH) {
-        const ix = (Math.max(p.x - pw, c.x - hw) + Math.min(p.x + pw, c.x + hw)) / 2;
-        const iy = (Math.max(p.y - ph, c.y - CAR_HH) + Math.min(p.y + ph, c.y + CAR_HH)) / 2;
-        if (this.#crushes()) {
-          wreckCar(this, c, ix, iy); // rules ≥ 31: the car breaks on the stone (rules ≥ 33: on a roll too)
-          continue;
-        }
-        if (this.rules >= 7 && p.dash > 0) {
-          const sk = 'c:' + c.key;
-          if (!this.rollSmashed.has(sk)) {
-            this.rollSmashed.add(sk);
-            this.events.push({ k: 'rollSmash', what: 'car', x: ix, y: iy, vx: c.vx });
-          }
-          continue;
-        }
-        this.hitCars.add(c.key);
-        p.life -= this.#carDamage();
-        this.stats.cars++;
-        p.x += (8000 / p.w) * c.vx;
-        this.lastCause = { cause: 'car', vx: c.vx };
-        this.events.push({ k: 'car', x: ix, y: iy, vx: c.vx, life: p.life });
-        if (p.life > 0) {
-          const scale = 0.2 + p.life / 2000;
-          const n = ~~(5 / scale);
-          const off = this.prng() * TWO_PI;
-          const front = 4 + p.w / 2;
-          for (let j = 0; j < n; j++) {
-            const a = off + (j * TWO_PI) / n;
-            const ca = dcos(a);
-            const sa = dsin(a);
-            this.own.push({
-              id: 'own' + this.nextId++,
-              kind: 0,
-              x: ix + front * ca,
-              y: iy + front * sa,
-              vx: 0.1 * ca,
-              vy: 0.1 * sa,
-              scale,
-              target: scale,
-              born: t,
-              die: t + BALL_LIFE,
-              spin: this.prng(),
-            });
-          }
-        }
-        this.#resize();
-      }
+    if (!this.#carsLazy) {
+      for (let cI = 0, cA = this.#cars; cI < cA.length; cI++) this.#hitByCar(cA[cI], pw, ph, t);
+      return;
     }
+    // the cars not made yet (`cars`): the same ones in the same order, chunk by chunk, but the chunks whose
+    // cars cannot touch him (carsFar, carsTouch: asked when he gets there, a car may throw him)
+    const p = this.p;
+    for (let i = 0, act = this.act; i < act.length; i++) {
+      const m = act[i].memo;
+      if (!m.ci || carsFar(m.ci.band, p.y, pw, ph) || !carsTouch(m, t, p.x, p.y, pw, ph)) continue;
+      const list = this.carsIn(i);
+      for (let j = 0; j < list.length; j++) this.#hitByCar(list[j], pw, ph, t);
+    }
+  }
+
+  /** (#hitByCars, car c) */
+  #hitByCar(c, pw, ph, t) {
+    const p = this.p;
+    if (p.hop && p.air > 0) return; // rules ≥ 31: a spring jump flies over cars
+    const hw = this.rules >= 11 && p.air > 0 ? CAR_ROOF_HW : CAR_HW;
+    // (the cars that already hit him: looked up only when touching, both tests have no effect)
+    if (c.cross) {
+      // rules ≥ 23: a car of a road crossing, any heading (its hit box turned with it)
+      if (c.moving && carHit(c, p.x, p.y, pw, ph, hw) && !this.hitCars.has(c.key)) this.#crossCarHit(c, t);
+      return;
+    }
+    if (Math.abs(p.x - c.x) < pw + hw && Math.abs(p.y - c.y) < ph + CAR_HH && !this.hitCars.has(c.key)) {
+      const ix = (Math.max(p.x - pw, c.x - hw) + Math.min(p.x + pw, c.x + hw)) / 2;
+      const iy = (Math.max(p.y - ph, c.y - CAR_HH) + Math.min(p.y + ph, c.y + CAR_HH)) / 2;
+      if (this.#crushes()) {
+        wreckCar(this, c, ix, iy); // rules ≥ 31: the car breaks on the stone (rules ≥ 33: on a roll too)
+        return;
+      }
+      if (this.rules >= 7 && p.dash > 0) {
+        const sk = 'c:' + c.key;
+        if (!this.rollSmashed.has(sk)) {
+          this.rollSmashed.add(sk);
+          this.events.push({ k: 'rollSmash', what: 'car', x: ix, y: iy, vx: c.vx });
+        }
+        return;
+      }
+      this.hitCars.add(c.key);
+      p.life -= this.#carDamage();
+      this.stats.cars++;
+      p.x += (8000 / p.w) * c.vx;
+      this.lastCause = { cause: 'car', vx: c.vx };
+      this.events.push({ k: 'car', x: ix, y: iy, vx: c.vx, life: p.life });
+      if (p.life > 0) {
+        const scale = 0.2 + p.life / 2000;
+        const n = ~~(5 / scale);
+        const off = this.prng() * TWO_PI;
+        const front = 4 + p.w / 2;
+        for (let j = 0; j < n; j++) {
+          const a = off + (j * TWO_PI) / n;
+          const ca = dcos(a);
+          const sa = dsin(a);
+          this.own.push({
+            id: 'own' + this.nextId++,
+            kind: 0,
+            x: ix + front * ca,
+            y: iy + front * sa,
+            vx: 0.1 * ca,
+            vy: 0.1 * sa,
+            scale,
+            target: scale,
+            born: t,
+            die: t + BALL_LIFE,
+            spin: this.prng(),
+          });
+        }
+      }
+      this.#resize();
+    }
+  }
+
+  /** (#collidePlayer) */
+  #eatShots(pw, ph, px0, py0) {
+    const p = this.p;
+    const t = this.t;
+    const chunks = this.act;
     // shots
     const eat = (b) => {
       if (p.air > 0) return false; // jumping: the shots pass under him
@@ -3968,9 +4951,16 @@ export class Sim {
       this.events.push({ k: b.kind === 0 ? 'snow' : 'fire', x: b.x, y: b.y, v, s: b.scale });
       return true;
     };
-    this.own = this.own.filter((b) => !eat(b));
-    for (const cw of this.active.values()) cw.balls = cw.balls.filter((b) => !eat(b));
-    this.#resize();
+    if (!(p.air > 0)) {
+      // (jumping: the shots pass under him, eat takes none)
+      this.own = dropEaten(this.own, eat, p, pw, ph, px0, py0, t, this.rules);
+      // (the magnet did not move the shots this tick: shotsFar may tell a chunk's shots all far from him)
+      const still = this.magnetTick !== this.tick;
+      for (let cwI = 0, cwA = chunks; cwI < cwA.length; cwI++) {
+        const cw = cwA[cwI];
+        if (!(still && shotsFar(cw, p, ph, py0))) cw.balls = dropEaten(cw.balls, eat, p, pw, ph, px0, py0, t, this.rules);
+      }
+    }
   }
 
   /** What the stone breaks (rules ≥ 31: cars, trains), a roll breaks too in rules ≥ 33 (the dash, the
@@ -4040,29 +5030,39 @@ export class Sim {
   #roadsCrossed() {
     const p = this.p;
     const bottom = p.y + p.h * 0.3;
-    for (const cw of this.active.values()) {
-      if (cw.chunk.i < 0) continue; // the practice village's road does not count
-      for (const r of cw.chunk.roads) {
-        if (bottom < r.y && !this.crossed.has(r.id)) {
+    for (let cwI = 0, cwA = this.act; cwI < cwA.length; cwI++) {
+      const cw = cwA[cwI];
+      // roadsDone: he was past every road of this chunk in one same tick, so they are all in `crossed`
+      // (which only grows): nothing left to count here.
+      if (cw.roadsDone || cw.chunk.i < 0) continue; // the practice village's road does not count
+      let done = true;
+      for (let rI = 0, rA = cw.chunk.roads; rI < rA.length; rI++) {
+        const r = rA[rI];
+        if (!(bottom < r.y)) done = false;
+        else if (!this.crossed.has(r.id)) {
           this.crossed.add(r.id);
           this.stats.roads++;
           this.events.push({ k: 'road' });
         }
       }
       // rules ≥ 23: a road crossing counts as one road, once past its middle
-      const z = cw.chunk.zone;
-      if (z?.kind === 'carrefour' && bottom < z.cy - 60 && !this.crossed.has(z.id)) {
-        this.crossed.add(z.id);
-        this.stats.roads++;
-        this.events.push({ k: 'road' });
+      if (cw.zKind === 'carrefour') {
+        const z = cw.zone;
+        if (!(bottom < z.cy - 60)) done = false;
+        else if (!this.crossed.has(z.id)) {
+          this.crossed.add(z.id);
+          this.stats.roads++;
+          this.events.push({ k: 'road' });
+        }
       }
+      if (done) cw.roadsDone = true;
     }
   }
 }
 
 /** The pure world at world tick w for the given chunks (renderer, tests): { cars, balls }. */
 export function worldAt(seed, chunkIndexes, w, cache = new Map(), rules = RULES) {
-  const fake = { rules, chunk: (i) => cache.get(i) || (cache.set(i, generateChunk(seed, i, rules)), cache.get(i)) };
+  const fake = { rules, carMemo: new WeakMap(), bales: new Map(), chunk: (i) => cache.get(i) || (cache.set(i, generateChunk(seed, i, rules)), cache.get(i)) };
   const cars = [];
   const balls = [];
   for (const i of chunkIndexes) {

@@ -53,7 +53,19 @@ export const ROCK_CORE = 0.9;
 const MAX_ROCKS = 140;
 
 // one knot on the left (92 … 150), the next on the right (170 … 228): it winds
-const knotX = (seed, k) => (k & 1 ? 170 : 92) + Math.floor(rngInt(hashStr(`rochers-chemin|${seed}|${k}`))() * 59);
+const knotOf = (seed, k) => (k & 1 ? 170 : 92) + Math.floor(rngInt(hashStr(`rochers-chemin|${seed}|${k}`))() * 59);
+// (knotOf kept for the seed of the last call: pathX asks the same few knots again and again, a hash each)
+const knots = new Map();
+let knotSeed;
+const knotX = (seed, k) => {
+  if (seed !== knotSeed) (knots.clear(), (knotSeed = seed));
+  let x = knots.get(k);
+  if (x === undefined) {
+    if (knots.size >= 4096) knots.clear();
+    knots.set(k, (x = knotOf(seed, k)));
+  }
+  return x;
+};
 
 /** x of the middle of the main path at world y (smooth, continuous from one chunk to the next). */
 export function pathX(seed, y) {
@@ -251,14 +263,26 @@ export function passable(pseed, y0, rocks, barriers = [], hb = PATH_HB, edge = P
     if (!rock && r0 <= r1) spans.push([r0, r1]);
     const c0 = Math.max(0, Math.floor((x - hw - hb) / CELL));
     const c1 = Math.min(cols - 1, Math.ceil((x + hw + hb) / CELL));
+    // (the columns it reaches are the same on each of its rows: found once)
+    let q0 = c0;
+    let q1 = c1;
+    while (q0 <= q1 && !(Math.abs((q0 + 0.5) * CELL - x) < hw + hb)) q0++;
+    while (q1 >= q0 && !(Math.abs((q1 + 0.5) * CELL - x) < hw + hb)) q1--;
     for (let ry = r0; ry <= r1; ry++) {
-      if (Math.abs(cy(ry) - y) >= hh + hb) continue;
+      if (Math.abs(y0 + (ry + 0.5) * CELL - y) >= hh + hb) continue;
       if (rock) near[ry] = 1;
-      for (let qx = c0; qx <= c1; qx++) if (Math.abs(cx(qx) - x) < hw + hb) blocked[ry * cols + qx] = 1;
+      if (q0 <= q1) blocked.fill(1, ry * cols + q0, ry * cols + q1 + 1);
     }
   };
-  for (let ry = 0; ry < rows; ry++) for (let qx = 0; qx < cols; qx++) if (cx(qx) < edge || cx(qx) > W - edge) blocked[ry * cols + qx] = 1;
-  for (const o of rocks) mark(o.x, o.y, o.r, o.r, true);
+  // (the cells too near the field's edges: by column, the same on every row)
+  for (let qx = 0; qx < cols; qx++) {
+    const x = (qx + 0.5) * CELL;
+    if (x < edge || x > W - edge) for (let ry = 0; ry < rows; ry++) blocked[ry * cols + qx] = 1;
+  }
+  for (let k = 0; k < rocks.length; k++) {
+    const o = rocks[k];
+    mark(o.x, o.y, o.r, o.r, true);
+  }
   for (const b of barriers) {
     const [hw, hh] = barExt(b);
     mark(b.x, b.y, hw, hh, false);
@@ -300,18 +324,13 @@ export function passable(pseed, y0, rocks, barriers = [], hb = PATH_HB, edge = P
       const ry = Math.floor(q / cols);
       const qx = q - ry * cols;
       if (ry === dstRow && (dstRow !== a || onPath(a, qx))) found = true;
-      for (const [ny, nx] of [
-        [ry - 1, qx],
-        [ry, qx - 1],
-        [ry, qx + 1],
-        [ry + 1, qx],
-      ]) {
-        if (ny < dstRow || ny > srcRow || nx < 0 || nx >= cols) continue;
-        const n = ny * cols + nx;
-        if (seen[n] || blocked[n]) continue;
-        seen[n] = 1;
-        queue.push(n);
+      // its four neighbours (up, left, right, down), within the rows of the search and the field
+      if (ry - 1 >= dstRow && ry - 1 <= srcRow && !seen[q - cols] && !blocked[q - cols]) ((seen[q - cols] = 1), queue.push(q - cols));
+      if (ry >= dstRow && ry <= srcRow) {
+        if (qx > 0 && !seen[q - 1] && !blocked[q - 1]) ((seen[q - 1] = 1), queue.push(q - 1));
+        if (qx + 1 < cols && !seen[q + 1] && !blocked[q + 1]) ((seen[q + 1] = 1), queue.push(q + 1));
       }
+      if (ry + 1 >= dstRow && ry + 1 <= srcRow && !seen[q + cols] && !blocked[q + cols]) ((seen[q + cols] = 1), queue.push(q + cols));
     }
     if (!found) return false;
     b = a - 1;

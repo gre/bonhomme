@@ -24,7 +24,7 @@
 // Import note: sim.js imports this module and this module imports sim.js (cycle). Nothing from
 // sim.js is used at the top level here, only inside functions.
 
-import { W, ROAD_H, MAX_LIFE, RULES, rng, dashTicks, generateChunk, CHUNK, RULES_DTRIG, dsin, dcos, EDGE_RULES, edgeHalf } from './sim.js';
+import { W, ROAD_H, MAX_LIFE, RULES, rng, dashTicks, CHUNK, RULES_DTRIG, dsin, dcos, EDGE_RULES, edgeHalf } from './sim.js';
 
 export const ITEM_RULES = 31;
 export const ITEM_RULES_35 = 35; // rules 35: doubled prices (B11), spring multi-bounce (B18), magnet ground snow (B17)
@@ -277,7 +277,7 @@ export function itemsInit(sim) {
     (i) => {
       let c = raw.get(i);
       if (!c) {
-        c = generateChunk(sim.seed, i, sim.rules);
+        c = sim.maker.raw(i);
         raw.set(i, c);
         if (raw.size > 32) raw.delete(raw.keys().next().value);
       }
@@ -463,55 +463,86 @@ export function wreckCar(sim, c, x, y) {
   sim.events.push({ k: 'wreck', x, y, vx, vy, key: c.key });
 }
 
+/** (stepWrecks) Car c pushes the wrecks of list it runs into. */
+function pushWrecks(sim, c, list, dt) {
+  // (whether it hit him is looked up only once it touches a wreck: before, nothing happens either way)
+  let hit = null;
+  if (c.cross) {
+    if (sim.rules < ITEM_RULES_41 || !c.moving || !c.v) return;
+    const cvx = c.v * c.ca;
+    const cvy = c.v * c.sa;
+    for (let wI = 0, wA = list; wI < wA.length; wI++) {
+      const w = wA[wI];
+      if (w.x < -80 || w.x > W + 80) continue;
+      const dx = w.x - c.x;
+      const dy = w.y - c.y;
+      const along = dx * c.ca + dy * c.sa;
+      const perp = Math.abs(-dx * c.sa + dy * c.ca);
+      if (along >= -10 && along < 76 && perp < 34) {
+        if ((hit ??= sim.hitCars.has(c.key))) break;
+        w.x += cvx * dt;
+        w.y += cvy * dt;
+        w.pushed = true;
+      }
+    }
+    return;
+  }
+  if (!c.vx) return;
+  for (let wI = 0, wA = list; wI < wA.length; wI++) {
+    const w = wA[wI];
+    if (w.cross || w.x < -56 || w.x > W + 56) continue;
+    if (Math.abs(c.y - w.y) > 32) continue;
+    const ahead = c.vx > 0 ? w.x >= c.x - 10 && w.x - c.x < 78 : w.x <= c.x + 10 && c.x - w.x < 78;
+    if (!ahead) continue;
+    if ((hit ??= sim.hitCars.has(c.key))) break;
+    const dx = c.vx * dt;
+    w.x += dx;
+    w.pushed = true;
+    // chain-push any other wreck directly in front on the same lane
+    for (let w2I = 0, w2A = list; w2I < w2A.length; w2I++) {
+      const w2 = w2A[w2I];
+      if (w2 === w || w2.cross || w2.x < -56 || w2.x > W + 56) continue;
+      if (Math.abs(w2.y - w.y) > 32) continue;
+      const hit = dx > 0 ? w2.x >= w.x && w2.x - w.x < 74 : w2.x <= w.x && w.x - w2.x < 74;
+      if (hit) {
+        w2.x += dx;
+        w2.pushed = true;
+      }
+    }
+  }
+}
+
 /** Rules ≥ 36 (B16): following cars push wrecked cars along the lane (chain-pushing multiple wrecks) until off the road. */
 export function stepWrecks(sim, dt, pw, ph, crushes) {
   if (!sim.wrecks?.size) return;
   const list = [...sim.wrecks.values()];
-  for (const c of sim.cars) {
-    if (sim.hitCars.has(c.key)) continue;
-    if (c.cross) {
-      if (sim.rules < ITEM_RULES_41 || !c.moving || !c.v) continue;
-      const cvx = c.v * c.ca;
-      const cvy = c.v * c.sa;
-      for (const w of list) {
-        if (w.x < -80 || w.x > W + 80) continue;
-        const dx = w.x - c.x;
-        const dy = w.y - c.y;
-        const along = dx * c.ca + dy * c.sa;
-        const perp = Math.abs(-dx * c.sa + dy * c.ca);
-        if (along >= -10 && along < 76 && perp < 34) {
-          w.x += cvx * dt;
-          w.y += cvy * dt;
-          w.pushed = true;
-        }
+  if (!sim.carsLazy) for (let cI = 0, cA = sim.cars; cI < cA.length; cI++) pushWrecks(sim, cA[cI], list, dt);
+  else {
+    // the cars not made yet: the same ones in the same order, chunk by chunk (Sim.carsIn), but the chunks whose
+    // cars are all too far in y from every wreck as they are when it gets there (cars push them): a car of a road
+    // moves one only within 32 of it in y, a crossing's only with |along| ≤ 76 and |perp| < 34 from it (a unit
+    // heading), so within 110; 2 px more for the rounding (also of a crossing car's y on its path, in its band)
+    let lo = NaN;
+    let hi = NaN;
+    for (let i = 0, n = sim.act.length; i < n; i++) {
+      const band = sim.carBand(i);
+      if (!band) continue;
+      if (lo !== lo) {
+        lo = Infinity;
+        hi = -Infinity;
+        for (let wI = 0; wI < list.length; wI++) ((lo = Math.min(lo, list[wI].y)), (hi = Math.max(hi, list[wI].y)));
       }
-      continue;
-    }
-    if (!c.vx) continue;
-    for (const w of list) {
-      if (w.cross || w.x < -56 || w.x > W + 56) continue;
-      if (Math.abs(c.y - w.y) > 32) continue;
-      const ahead = c.vx > 0 ? w.x >= c.x - 10 && w.x - c.x < 78 : w.x <= c.x + 10 && c.x - w.x < 78;
-      if (!ahead) continue;
-      const dx = c.vx * dt;
-      w.x += dx;
-      w.pushed = true;
-      // chain-push any other wreck directly in front on the same lane
-      for (const w2 of list) {
-        if (w2 === w || w2.cross || w2.x < -56 || w2.x > W + 56) continue;
-        if (Math.abs(w2.y - w.y) > 32) continue;
-        const hit = dx > 0 ? w2.x >= w.x && w2.x - w.x < 74 : w2.x <= w.x && w.x - w2.x < 74;
-        if (hit) {
-          w2.x += dx;
-          w2.pushed = true;
-        }
-      }
+      if (band[0] - hi > 112 || lo - band[1] > 112) continue;
+      const cars = sim.carsIn(i);
+      for (let cI = 0; cI < cars.length; cI++) pushWrecks(sim, cars[cI], list, dt);
+      lo = NaN; // (they may have moved: taken anew)
     }
   }
   // A wreck pushed onto the snowman nudges him aside without hurting him (and rolling/stone shoves the wreck in rules ≥ 41).
   const p = sim.p;
   if (!p.dead && !p.air) {
-    for (const w of list) {
+    for (let wI = 0, wA = list; wI < wA.length; wI++) {
+      const w = wA[wI];
       if (w.x < -56 || w.x > W + 56) continue;
       const ox = pw + 30 - Math.abs(p.x - w.x);
       const oy = ph + 18 - Math.abs(p.y - w.y);
