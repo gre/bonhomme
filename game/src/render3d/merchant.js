@@ -21,7 +21,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { W, rng, trainAt } from '../sim/sim.js';
 import { itemByCode, stockLeft, SHOP_REACH } from '../sim/items.js';
-import { puff } from './models.js';
+import { puff, mergePivot } from './models.js';
 import { t } from '../i18n/i18n.js';
 
 const TAU = Math.PI * 2;
@@ -93,6 +93,7 @@ export class ShopLayer {
     this.wrecks = new Map(); // car key → view
     this.derails = new Map(); // key → view
     this.seen = new Set(); // wrecks / derails already announced (burst, text)
+    this.merged = new Map(); // the stall's merged geometries, shared by every stall (mergePivot)
     const box = new THREE.BoxGeometry(1, 1, 1);
     const cyl = new THREE.CylinderGeometry(1, 1, 1, 14);
     const sph = new THREE.SphereGeometry(1, 16, 12);
@@ -369,6 +370,9 @@ export class ShopLayer {
     sold.position.set(0, 71, -10);
     sold.visible = false;
     root.add(sold);
+    // one mesh per material inside each part that moves (or hides) as one: the stall, the merchant, his
+    // head, each object on the counter (~42 draw calls to ~24, the same picture; the lamp keeps its own)
+    for (const p of [st, man, head, ...goods]) mergePivot(p, 'own', this.merged);
     return {
       root,
       man,

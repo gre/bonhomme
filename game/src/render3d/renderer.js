@@ -814,6 +814,45 @@ function buildLantern(kit, frame, glass) {
   add(g.box, frame, 0, 0.4, 0, 0.03, 0.18, 0.03);
   return lamp;
 }
+const IDENTITY = new THREE.Matrix4();
+/** A mesh whose depth copy can share a buffer: whole plain float positions, no instances, no morphs. */
+function plainPositions(o) {
+  const g = o.geometry;
+  const P = g.attributes.position;
+  return (
+    !o.isInstancedMesh &&
+    !g.morphAttributes.position &&
+    g.drawRange.start === 0 &&
+    g.drawRange.count === Infinity &&
+    !P.isInterleavedBufferAttribute &&
+    P.array instanceof Float32Array
+  );
+}
+/** The positions of these geometries end to end, bit for bit, and their triangles in the same order. */
+function concatPositions(geos) {
+  let nv = 0;
+  let ni = 0;
+  for (const g of geos) {
+    nv += g.attributes.position.count;
+    ni += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const pos = new Float32Array(nv * 3);
+  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let at = 0;
+  let oi = 0;
+  for (const g of geos) {
+    const P = g.attributes.position;
+    pos.set(P.array.subarray(0, P.count * 3), at * 3);
+    if (g.index) for (let k = 0; k < g.index.count; k++) idx[oi++] = at + g.index.getX(k);
+    else for (let k = 0; k < P.count; k++) idx[oi++] = at + k;
+    at += P.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  out.computeBoundingSphere();
+  return out;
+}
 /** `merge` (the snowmen of the run, not the previews nor the giant, which pick parts by name): the
  *  still parts are merged per material (~38 meshes → ~12; a ghost's own translucent copies are shared
  *  per source material for that). Same picture: the body moves as a whole, arms and scarf tail stay apart. */
@@ -1108,24 +1147,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
     G2.mergeStatic(body, new Set([...arms, tail]));
     // the moving parts keep their pivot: inside each, the pieces with the same material and shadow
     // flag become one (fringe of the scarf tail, twig fingers, mitten and thumb)
-    for (const pivot of [...arms, tail]) {
-      const groups = new Map();
-      for (const o of pivot.children) {
-        if (!o.isMesh || !o.visible || o.children.length) continue;
-        const k = o.material.uuid + o.castShadow;
-        groups.set(k, [...(groups.get(k) || []), o]);
-      }
-      for (const list of groups.values()) {
-        if (list.length < 2) continue;
-        const parts = list.map((o) => (o.updateMatrix(), [o.geometry, o.matrix.clone()]));
-        const m = new THREE.Mesh(G2.mergeGeos(parts), list[0].material);
-        m.castShadow = list[0].castShadow;
-        m.receiveShadow = list[0].receiveShadow;
-        m.userData.ownGeo = true;
-        for (const o of list) pivot.remove(o);
-        pivot.add(m);
-      }
-    }
+    for (const pivot of [...arms, tail]) G2.mergePivot(pivot);
   }
   let mats2 = mats;
   if (echo && lite) {
@@ -1172,22 +1194,34 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
   if (echo) {
     // Whole-object transparency: a depth-only copy is drawn at the end of the opaque pass, then
     // the translucent colours only keep the front surface (no inner parts seen through).
-    const twins = [];
+    // One copy per part that moves as one (the body, each arm, the scarf tail) for its meshes placed in
+    // it with no transform of their own (the merged ones, the tail itself): their vertices copied as they
+    // are, drawn with the same matrix, so the copy writes exactly the depths their colours are tested
+    // against. Any other mesh keeps its own copy.
+    const depthOnly = (kit.depthOnly ||= new THREE.MeshBasicMaterial({ colorWrite: false }));
+    const frames = new Map([body, ...arms, tail].map((f) => [f, []]));
+    const own = [];
     body.traverse((o) => {
       if (!o.isMesh) return;
-      const t = new THREE.Mesh(o.geometry, kit.depthOnly || (kit.depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false })));
-      t.renderOrder = 10;
       o.renderOrder = 11;
-      twins.push([o, t]);
+      const f = o === tail ? tail : o.parent;
+      if (frames.has(f) && o.visible && (o === tail || (o.updateMatrix(), o.matrix.equals(IDENTITY))) && plainPositions(o)) frames.get(f).push(o);
+      else own.push(o);
     });
-    for (const [o, t] of twins) {
-      t.position.copy(o.position);
-      t.rotation.copy(o.rotation);
-      t.scale.copy(o.scale);
+    for (const [f, list] of frames) {
+      if (list.length < 2) {
+        own.push(...list);
+        continue;
+      }
+      const t = new THREE.Mesh(concatPositions(list.map((o) => o.geometry)), depthOnly);
+      t.renderOrder = 10;
+      t.userData.ownGeo = true;
+      f.add(t);
+    }
+    for (const o of own) {
+      const t = new THREE.Mesh(o.geometry, depthOnly);
+      t.renderOrder = 10;
       o.add(t);
-      t.position.set(0, 0, 0);
-      t.rotation.set(0, 0, 0);
-      t.scale.set(1, 1, 1);
     }
   }
   body.rotation.order = 'YXZ'; // yaw (facing) first, then the roll around its own side axis

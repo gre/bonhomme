@@ -116,6 +116,47 @@ export function* mergeStaticSteps(root, skip = new Set()) {
   }
   return out;
 }
+/** Inside a part that moves as one (a pivot: an arm, a head, a leg…), its direct child meshes that draw
+ *  alike (same material, shadow flags, render order and layers) become one mesh in the pivot's space: one
+ *  draw call (and one shadow caster) instead of several, and the pivot still moves them together. Meshes
+ *  with children of their own, hidden, instanced or mirrored ones (their triangles would turn inside out)
+ *  stay as they are. The new meshes get userData[tag] (their geometry is theirs to dispose), or, given a
+ *  `cache` (a Map kept with the shared geometries), share the geometry merged from the very same parts
+ *  (same geometries, same matrices) by an earlier build: no merge, nothing to dispose. */
+export function mergePivot(pivot, tag = 'ownGeo', cache = null) {
+  const groups = new Map();
+  for (const o of pivot.children) {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || !o.visible || o.children.length) continue;
+    if (o.customDepthMaterial || o.customDistanceMaterial || o.geometry.morphAttributes.position) continue;
+    if (o.geometry.drawRange.start !== 0 || o.geometry.drawRange.count !== Infinity) continue;
+    o.updateMatrix();
+    if (o.matrix.determinant() <= 0) continue;
+    const k = `${o.material.uuid}|${o.castShadow}|${o.receiveShadow}|${o.renderOrder}|${o.layers.mask}|${o.frustumCulled}`;
+    groups.set(k, [...(groups.get(k) || []), o]);
+  }
+  const out = [];
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const o = list[0];
+    const key = cache && list.map((p) => p.geometry.uuid + ':' + p.matrix.elements.join(',')).join(';');
+    let geo = cache?.get(key);
+    if (!geo) {
+      geo = mergeGeos(list.map((p) => [p.geometry, p.matrix.clone()]));
+      cache?.set(key, geo);
+    }
+    const m = new THREE.Mesh(geo, o.material);
+    m.castShadow = o.castShadow;
+    m.receiveShadow = o.receiveShadow;
+    m.renderOrder = o.renderOrder;
+    m.layers.mask = o.layers.mask;
+    m.frustumCulled = o.frustumCulled;
+    if (!cache) m.userData[tag] = true;
+    for (const p of list) pivot.remove(p);
+    pivot.add(m);
+    out.push(m);
+  }
+  return out;
+}
 /** Rules ≥ 28 (retour 41): fold away (on = true) or bring back the parts tagged `tag` under root (merged
  *  meshes: their vertices collapse to one point, no triangle left; instanced: scaled to nothing). */
 export function setWrecked(root, tag, on) {
