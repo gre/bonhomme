@@ -90,7 +90,7 @@ function remember(why) {
 /** The settings button: the next level in ORDER. Returns its name. */
 export function cycleQuality() {
   choice = ORDER[(ORDER.indexOf(choice) + 1) % ORDER.length];
-  writeText(QUALITY_KEY, choice);
+  if (!STUDY_Q) writeText(QUALITY_KEY, choice); // ?q= (perf study): this device's saved choice stays as it was
   renderer.setPixelScale?.(1);
   renderer.setQuality(choice === 'auto' ? autoDefault() : choice);
   autoTop = renderer.quality;

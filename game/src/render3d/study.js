@@ -55,4 +55,7 @@ export function parseStudy(search = '') {
   };
 }
 
+/** The address' keys of the study flags: left out of the links a player shares (a private room's). */
+export const STUDY_KEYS = ['profil', 'glcount', 'banc', 'qx', 'fige', 'q'];
+
 export const STUDY = Object.freeze(parseStudy(typeof location === 'object' && location ? location.search : ''));

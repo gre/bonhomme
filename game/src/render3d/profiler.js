@@ -14,7 +14,8 @@
 // Every 2.5 s of frames (the window of adapt.js), console lines of at most 300 characters (what the jeux
 // test lab keeps of a line), a JSON object each, means per frame over the window:
 //   [perf] {t, m, tick, q, auto, px, scale, buf, mpx, banc, fps, ft, js, calls, ktri, pass, progs, sw, tex, geo}
-//   [perf-cat] {pass: 'main' | 'shadow', <category>: draw calls, …}  (the main pass, then the shadow pass)
+//   [perf-cat] {pass: 'main' | 'shadow', <category>: draw calls, …}  (the main pass, then the shadow pass; the
+//              first main line starts with `tag`: ms of the window's category walks, not a category)
 //   [perf-gl] {n, <WebGL call>: count, …}  (&glcount=1)
 // and the same in a small panel, top left (<pre id="perf">).
 
@@ -171,18 +172,20 @@ export function panelText(s, main, shadow) {
   ].join('\n');
 }
 
-/** Puts the profiler on a renderer (Renderer3D). Rendering only: reads the scene, never changes it. */
-export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => console.log(s) } = {}) {
+const idleCall = (f) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 500 }) : setTimeout(f, 0));
+
+/** Puts the profiler on a renderer (Renderer3D). Rendering only: reads the scene, never changes it.
+ *  (`now`, `idle`: the clock and the between-frames scheduler, for the tests) */
+export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => console.log(s), now = () => performance.now(), idle = idleCall } = {}) {
   const gl = r.gl;
   const info = gl.info;
   const ctx = gl.getContext();
-  const now = () => performance.now();
-  const idle = (f) => (typeof requestIdleCallback === 'function' ? requestIdleCallback(f, { timeout: 500 }) : setTimeout(f, 0));
   info.autoReset = false; // reset at the start of each frame: the info of the whole frame (trails, shadows, post)
 
   // ── what each draw call draws: the renderer's fields, walked every window ──
   let tags = new Map(); // Object3D → category
   let cache = new WeakMap(); // drawn object → category
+  const missed = new WeakSet(); // drawn objects no field held (the start line…): they ask for one walk, not one each 250 ms
   let stale = true;
   let tagAt = -Infinity;
   let tagMs = 0;
@@ -239,7 +242,8 @@ export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => cons
       top = a;
     }
     if (top === r.warm?.group) return 'warmup'; // the shader warm-up's samples (a new group each frame)
-    stale = true; // built since the last walk: walked again soon
+    cache.set(o, 'other'); // until the next walk
+    if (!missed.has(o)) ((stale = true), missed.add(o)); // built since the last walk: walked again soon, once
     return 'other';
   }
 
@@ -422,8 +426,9 @@ export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => cons
       banc,
       fps: r1(frames / (sec || 1)),
       ft: [r1(quantile(sorted, 0.5)), r1(quantile(sorted, 0.95)), r1(sorted[sorted.length - 1] || 0)],
-      // JS ms per frame: before the draw (sim, sounds, HUD), the draw without the render call (scene update,
-      // trails, build jobs), the render call alone (whole pipeline, × banc), the whole frame callback
+      // JS ms per frame: before the draw (sim steps, sounds, camera, loot and pockets), the draw without the render
+      // call (scene update, trails, build jobs), the render call alone (whole pipeline, × banc), the whole frame
+      // callback (with what comes after the draw: the HUD, the joystick)
       js: [r2(jsPre / jn), r2((jsDraw - jsRender) / n), r2(jsRender / n), r2(jsFrames ? jsTotal / jn : jsDraw / n)],
       calls: Math.round(calls / n),
       ktri: r1(tris / n / 1000),
@@ -437,7 +442,8 @@ export function attachProfiler(r, { glcount = false, banc = 1, log = (s) => cons
     const m = perFrame(main, n);
     const sh = perFrame(shadow, n);
     log(perfLine(s));
-    for (const l of fitLines('[perf-cat]', { pass: 'main' }, m)) log(l);
+    // tag: ms of this window's tagging walks (idle time between frames, or in a frame on a device with none)
+    for (const l of fitLines('[perf-cat]', { pass: 'main' }, tagMs >= 0.05 ? { tag: r1(tagMs), ...m } : m)) log(l);
     for (const l of fitLines('[perf-cat]', { pass: 'shadow' }, sh)) log(l);
     if (gls) {
       let tot = 0;
