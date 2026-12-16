@@ -1,0 +1,214 @@
+{
+  "about": [
+    "Render budget (test/render-budget.test.js, docs/PERF.md « Budget »). Each entry: [measured, budget].",
+    "main / shadow: the most draw calls one category of the scene (render3d/profiler.js) made in one frame, in any situation.",
+    "frames: per situation, the median GL draw calls and program switches (useProgram) per frame.",
+    "Budget = measured + 10 % (at least 1). Written by node test/render-budget.test.js --write: a raise is justified in the PR body."
+  ],
+  "measuredOn": "node, fake WebGL 2, window 600x900 at device pixel ratio 1, 2 sim ticks a frame",
+  "tiers": {
+    "low": {
+      "main": {
+        "cannons": [53, 59],
+        "merchant": [25, 28],
+        "grizzly": [23, 26],
+        "zones": [23, 26],
+        "cars": [22, 25],
+        "crossroads": [21, 24],
+        "items": [16, 18],
+        "snowman": [14, 16],
+        "roads": [9, 10],
+        "board": [6, 7],
+        "pines": [6, 7],
+        "balls": [5, 6],
+        "barriers": [5, 6],
+        "crowd": [5, 6],
+        "decor": [4, 5],
+        "particles": [4, 5],
+        "signs": [4, 5],
+        "fence": [3, 4],
+        "fences": [3, 4],
+        "lines": [3, 4],
+        "falls": [2, 3],
+        "gold": [2, 3],
+        "hazards": [2, 3],
+        "uploads": [2, 3],
+        "ground": [1, 2],
+        "other": [1, 2],
+        "splashes": [1, 2],
+        "wildfire": [1, 2]
+      },
+      "shadow": {},
+      "frames": {
+        "menu": {
+          "draws": [41, 46],
+          "switches": [25, 28]
+        },
+        "start": {
+          "draws": [68, 75],
+          "switches": [37, 41]
+        },
+        "grizzly": {
+          "draws": [170, 187],
+          "switches": [66, 73]
+        },
+        "merchant": {
+          "draws": [104, 115],
+          "switches": [46, 51]
+        }
+      }
+    },
+    "medium": {
+      "main": {
+        "cannons": [40, 44],
+        "merchant": [25, 28],
+        "fauna": [24, 27],
+        "grizzly": [23, 26],
+        "zones": [23, 26],
+        "cars": [21, 24],
+        "crossroads": [21, 24],
+        "items": [16, 18],
+        "reactives": [16, 18],
+        "snowman": [13, 15],
+        "roads": [9, 10],
+        "decor": [7, 8],
+        "pines": [7, 8],
+        "board": [5, 6],
+        "crowd": [5, 6],
+        "balls": [4, 5],
+        "particles": [4, 5],
+        "signs": [4, 5],
+        "barriers": [3, 4],
+        "fence": [3, 4],
+        "fences": [3, 4],
+        "lines": [3, 4],
+        "other": [3, 4],
+        "uploads": [3, 4],
+        "falls": [2, 3],
+        "flocks": [2, 3],
+        "gold": [2, 3],
+        "fog": [1, 2],
+        "ground": [1, 2],
+        "hazards": [1, 2],
+        "splashes": [1, 2],
+        "wildfire": [1, 2]
+      },
+      "shadow": {
+        "zones": [26, 29],
+        "grizzly": [23, 26],
+        "merchant": [20, 22],
+        "cannons": [12, 14],
+        "cars": [9, 10],
+        "placards": [8, 9],
+        "snowman": [8, 9],
+        "pines": [7, 8],
+        "crowd": [5, 6],
+        "decor": [5, 6],
+        "barriers": [4, 5],
+        "board": [3, 4],
+        "signs": [3, 4],
+        "crossroads": [2, 3],
+        "falls": [2, 3],
+        "fences": [2, 3],
+        "other": [2, 3],
+        "balls": [1, 2],
+        "fence": [1, 2],
+        "flocks": [1, 2]
+      },
+      "frames": {
+        "menu": {
+          "draws": [133, 147],
+          "switches": [49, 54]
+        },
+        "start": {
+          "draws": [163, 180],
+          "switches": [59, 65]
+        },
+        "grizzly": {
+          "draws": [277, 305],
+          "switches": [72, 80]
+        },
+        "merchant": {
+          "draws": [203, 224],
+          "switches": [67, 74]
+        }
+      }
+    },
+    "high": {
+      "main": {
+        "cannons": [40, 44],
+        "merchant": [25, 28],
+        "fauna": [24, 27],
+        "grizzly": [23, 26],
+        "zones": [23, 26],
+        "cars": [21, 24],
+        "crossroads": [21, 24],
+        "items": [16, 18],
+        "reactives": [16, 18],
+        "snowman": [13, 15],
+        "roads": [9, 10],
+        "decor": [7, 8],
+        "pines": [7, 8],
+        "board": [5, 6],
+        "crowd": [5, 6],
+        "balls": [4, 5],
+        "particles": [4, 5],
+        "signs": [4, 5],
+        "barriers": [3, 4],
+        "fence": [3, 4],
+        "fences": [3, 4],
+        "lines": [3, 4],
+        "other": [3, 4],
+        "uploads": [3, 4],
+        "falls": [2, 3],
+        "flocks": [2, 3],
+        "gold": [2, 3],
+        "fog": [1, 2],
+        "ground": [1, 2],
+        "hazards": [1, 2],
+        "splashes": [1, 2],
+        "wildfire": [1, 2]
+      },
+      "shadow": {
+        "zones": [26, 29],
+        "grizzly": [23, 26],
+        "merchant": [20, 22],
+        "cannons": [12, 14],
+        "cars": [9, 10],
+        "placards": [8, 9],
+        "snowman": [8, 9],
+        "pines": [7, 8],
+        "crowd": [5, 6],
+        "decor": [5, 6],
+        "barriers": [4, 5],
+        "board": [3, 4],
+        "signs": [3, 4],
+        "crossroads": [2, 3],
+        "falls": [2, 3],
+        "fences": [2, 3],
+        "other": [2, 3],
+        "balls": [1, 2],
+        "fence": [1, 2],
+        "flocks": [1, 2]
+      },
+      "frames": {
+        "menu": {
+          "draws": [150, 165],
+          "switches": [62, 69]
+        },
+        "start": {
+          "draws": [183, 202],
+          "switches": [74, 82]
+        },
+        "grizzly": {
+          "draws": [297, 327],
+          "switches": [87, 96]
+        },
+        "merchant": {
+          "draws": [224, 247],
+          "switches": [82, 91]
+        }
+      }
+    }
+  }
+}
