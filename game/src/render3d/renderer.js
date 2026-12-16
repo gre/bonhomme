@@ -4454,7 +4454,9 @@ export class Renderer3D {
     {
       // empty: out of the frame, except during the shader warm-up (as the balls, #updateBalls)
       const warm = !this.warm?.done;
-      for (const m of [this.mounds.heap, this.mounds.shovel, this.fogBanks.mesh]) m.visible = m.count > 0 || warm;
+      this.mounds.heap.visible = this.mounds.heap.count > 0 || warm;
+      this.mounds.shovel.visible = this.mounds.shovel.count > 0 || warm;
+      this.fogBanks.mesh.visible = this.fogBanks.mesh.count > 0 || warm;
     }
     // snowstorm: over the map piece the view is centred on
     let stormT = 0;
