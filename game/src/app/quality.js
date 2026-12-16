@@ -15,6 +15,8 @@
 import { Renderer3D, webglAvailable, defaultQuality, QUALITIES } from '../render3d/renderer.js';
 import { Adapt, restoreAuto, autoTopLevel, qualityLabel } from '../render3d/adapt.js';
 import { readText, writeText, readJSON, writeJSON } from '../local/storage.js';
+import { STUDY } from '../render3d/study.js';
+import { host } from './host.js';
 
 const QUALITY_KEY = 'bonhomme:quality';
 // what adapt.js settled on, for the next page. « -2 »: the levels saved before were often a load's hitches
@@ -23,7 +25,10 @@ const MEMO_KEY = 'bonhomme:quality-memo-2';
 const ORDER = ['auto', 'ultra', 'high', 'medium', 'low']; // « ultra » (MSAA): only by hand, auto never picks it
 export const QUALITY_NAMES = { auto: 'auto', ultra: 'ultra', high: 'high', medium: 'medium', low: 'low' };
 
-let choice = readText(QUALITY_KEY, 'auto');
+// ?q=<level> (perf study): this page starts on that level as if picked by hand (?q=auto: auto from the
+// device's default), and keeps this device's saved choice and memory as they are
+const STUDY_Q = ORDER.includes(STUDY.q) ? STUDY.q : null;
+let choice = STUDY_Q || readText(QUALITY_KEY, 'auto');
 if (!ORDER.includes(choice)) choice = 'auto';
 let memo = null;
 let renderer = null;
@@ -45,7 +50,7 @@ export const highish = () => renderer?.quality === 'high' || renderer?.quality =
 export function createRenderer(canvas, lightLook) {
   if (!webglAvailable()) return null;
   try {
-    memo = restoreAuto(readJSON(MEMO_KEY, null), choice, defaultQuality(), QUALITIES);
+    memo = STUDY_Q ? null : restoreAuto(readJSON(MEMO_KEY, null), choice, defaultQuality(), QUALITIES);
     const start = QUALITIES.includes(choice) ? choice : memo?.level || autoDefault();
     renderer = new Renderer3D(canvas, start, lightLook);
     if (memo?.scale) renderer.setPixelScale(memo.scale);
@@ -57,10 +62,28 @@ export function createRenderer(canvas, lightLook) {
   // auto never climbs above its starting level (the default one, even when the page starts lower from memory)
   autoTop = memo?.level ? autoDefault() : renderer.quality;
   document.addEventListener('visibilitychange', () => !document.hidden && adapt.quiet(performance.now())); // back: the first frames catch up
+  changed('start');
   return renderer;
 }
 
-function remember() {
+/** The level or the resolution changed (`why`: start | auto | menu | choice): told to the hosting page
+ *  (host.telemetry) and, with ?profil=1, to the console as a `[perf-q]` line. */
+function changed(why) {
+  if (!host.telemetry && !STUDY.profil) return;
+  const c = renderer.gl.domElement;
+  const e = { why, level: renderer.quality, auto: !manualLevel(), scale: renderer.pixelScale || 1, bufferW: c.width, bufferH: c.height };
+  if (STUDY.profil) {
+    renderer.studyAuto = e.auto ? 1 : 0; // for the profiler's lines
+    console.log(`[perf-q] ${JSON.stringify({ t: Math.round(performance.now() / 100) / 10, ...e })}`);
+  }
+  try {
+    host.telemetry?.('quality', e);
+  } catch {} // the host's business: never the game's
+}
+
+function remember(why) {
+  changed(why);
+  if (STUDY_Q) return; // a study page leaves this device's memory as it was
   writeJSON(MEMO_KEY, { choice, level: renderer.quality, scale: renderer.pixelScale || 1 });
 }
 
@@ -73,7 +96,7 @@ export function cycleQuality() {
   autoTop = renderer.quality;
   adapt.quiet(performance.now());
   adapt.pending = null; // a choice by hand: what was measured before no longer applies
-  remember();
+  remember('choice');
   return QUALITY_NAMES[choice];
 }
 
@@ -82,7 +105,7 @@ export function stepDown() {
   const i = QUALITIES.indexOf(renderer.quality);
   if (manualLevel() || i <= 0) return false;
   renderer.setQuality(QUALITIES[i - 1]);
-  remember();
+  remember('menu');
   return true;
 }
 
@@ -90,7 +113,7 @@ function apply(d) {
   if (!d) return false;
   if (d.level) renderer.setQuality(QUALITIES[QUALITIES.indexOf(renderer.quality) + d.level]);
   else renderer.setPixelScale(d.scale);
-  remember();
+  remember('auto');
   return true;
 }
 
@@ -101,6 +124,7 @@ function apply(d) {
  * @returns true when the level or the scale changed
  */
 export function adaptFrame(frameMs, { inRun, mode, sim }) {
+  if (STUDY.hold) return false; // ?banc= (perf study): the level and the resolution being measured stay
   const now = performance.now();
   if (document.hidden) return false;
   if (mode !== adaptMode || sim !== adaptSim) {

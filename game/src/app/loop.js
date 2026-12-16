@@ -23,6 +23,11 @@ import { echoes, worldCarrots, worldBoard, worldLines, lerpAngle } from './world
 import { renderNetInfo } from './online-ui.js';
 import { mySkin } from '../local/outfit.js';
 import { renderEmoteBtn } from './emotes.js';
+import { STUDY } from '../render3d/study.js';
+
+// ?fige=N (perf study): the run stops stepping after its tick N (the world, the snowman and the world clock
+// stand still, the rendering goes on): the same picture to measure before and after a change. Infinity: never.
+const FIGE = STUDY.fige;
 
 let last = performance.now();
 let clockAt = 0;
@@ -184,7 +189,7 @@ function frame(now) {
   const target = Math.floor(ctx.backend.worldTick(app.epoch));
   if (inRunMode()) {
     let n = 0;
-    while (app.sim.w < target && inRunMode() && n++ < 600) {
+    while (app.sim.w < target && app.sim.tick < FIGE && inRunMode() && n++ < 600) {
       stepRun();
       resumeCountdown();
     }

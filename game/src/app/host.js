@@ -18,6 +18,9 @@
 //   screens  [{ id, label, render(el) }]: screens of the site's own, each with a button on the home panel.
 //            `render` fills an empty element each time the screen opens; Back, the keyboard and the gamepad
 //            work as on the game's screens.
+//   telemetry(event, data)  told of what the site may want to measure on its players' devices. For now one
+//            event, 'quality': the picture's level or resolution changed (app/quality.js), with data
+//            { why: 'start' | 'auto' | 'menu' | 'choice', level, auto, scale, bufferW, bufferH }. Its errors are ignored.
 let given = null;
 try {
   given = await globalThis.BONHOMME_HOST;
@@ -31,4 +34,5 @@ export const host = {
   name: typeof g.name === 'string' ? g.name : null,
   modes: Array.isArray(g.modes) && g.modes.length ? g.modes.map(String) : null,
   screens: (Array.isArray(g.screens) ? g.screens : []).filter((s) => s && /^[a-z][a-z0-9-]{0,23}$/.test(s.id) && typeof s.render === 'function'),
+  telemetry: typeof g.telemetry === 'function' ? g.telemetry : null,
 };
