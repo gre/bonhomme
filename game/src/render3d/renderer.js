@@ -5972,10 +5972,13 @@ export class Renderer3D {
       }
       v.root.position.set(c.x, 0, c.y);
     }
-    // spot lights: the cars nearest the snowman (in front of the field first)
+    // spot lights: the cars nearest the snowman (in front of the field first); none shown on any level
+    // (q.carLights 0): no cars to sort then
+    let lit = false;
+    for (const s of this.carLights) lit ||= s.visible;
     const p = sim.p;
-    const near = list.filter((c) => c.x > -260 && c.x < W + 260 && c.y > zTop && c.y < zBot);
-    near.sort((a, b) => Math.abs(a.y - p.y) + Math.abs(a.x - W / 2) * 0.3 - (Math.abs(b.y - p.y) + Math.abs(b.x - W / 2) * 0.3));
+    const near = lit ? list.filter((c) => c.x > -260 && c.x < W + 260 && c.y > zTop && c.y < zBot) : [];
+    if (lit) near.sort((a, b) => Math.abs(a.y - p.y) + Math.abs(a.x - W / 2) * 0.3 - (Math.abs(b.y - p.y) + Math.abs(b.x - W / 2) * 0.3));
     this.carLights.forEach((s, i) => {
       const c = near[i];
       if (!c || !s.visible) return void (s.intensity = 0);

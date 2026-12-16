@@ -192,11 +192,15 @@ export class CarFleet {
       sphere.center.set(c.x + fx * 30, 15, c.y + fy * 30 + 20);
       sphere.radius = REACH;
       if (!frustum.intersectsSphere(sphere)) continue;
-      // Deterministic visual style & optional roof snow from car key (pure rendering, feedback #68)
-      let hv = 0;
-      const ks = String(c.key || '');
-      for (let i = 0; i < ks.length; i++) hv = (hv * 31 + ks.charCodeAt(i)) | 0;
-      hv = Math.abs(hv);
+      // Deterministic visual style & optional roof snow from car key (pure rendering, feedback #68); the
+      // hash kept on the car's look (the renderer keeps one look per car key while the car is around)
+      let hv = c.look.hv;
+      if (hv === undefined) {
+        hv = 0;
+        const ks = String(c.key || '');
+        for (let i = 0; i < ks.length; i++) hv = (hv * 31 + ks.charCodeAt(i)) | 0;
+        c.look.hv = hv = Math.abs(hv);
+      }
       const style = c.look.van ? (hv % 2 === 0 ? 'truck' : 'van') : hv % 5 === 0 ? 'compact' : 'car';
       const hasSnow = hv % 3 === 0; // only ~1/3 of vehicles carry roof snow
       const rotQ = c.cross ? turn.setFromAxisAngle(UP, -Math.atan2(fy, fx)) : ROT[back];
