@@ -1488,6 +1488,7 @@ function flatBale(kit, v, st, id) {
     m.castShadow = !snow;
     flat.add(m);
   }
+  G2.mergePivot(flat); // one mesh per material (its geometries go with the barrier's merged ones)
   v.root.add(flat);
   return flat;
 }
@@ -3045,6 +3046,11 @@ export class Renderer3D {
     blob.scale.set(BW + 50, 1, 150);
     blob.position.set(0, 0.35, -60);
     root.add(blob);
+    // one mesh per material inside each part that moves as one (the board leans as one, the whole easel
+    // is placed, turned and scaled as one): the snow on top and its drips, the legs and the strut, the
+    // two mounds (12 draw calls to 6 with the blob shadow, 8 shadow casters to 3)
+    G2.mergePivot(tilt);
+    G2.mergePivot(root);
     root.visible = false;
     return { root, face, blob, key: null, w: BW };
   }

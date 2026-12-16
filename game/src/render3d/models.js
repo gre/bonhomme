@@ -2028,6 +2028,22 @@ function netTex() {
     }
   }));
 }
+/** The hay bale's cylinder: the cylinder's own vertices and triangles, its two ends in one group (they
+ *  share a material, and come one after the other in the index): one draw call for both ends, the same
+ *  triangles drawn in the same order. */
+function baleGeo(kit) {
+  if (kit.baleGeo) return kit.baleGeo;
+  const geo = kit.geo.cyl.clone();
+  const [side, ...ends] = geo.groups;
+  geo.clearGroups();
+  geo.addGroup(side.start, side.count, 0);
+  geo.addGroup(
+    ends[0].start,
+    ends.reduce((n, e) => n + e.count, 0),
+    1,
+  );
+  return (kit.baleGeo = geo);
+}
 export function buildBarrier2(kit, b) {
   const g = kit.geo;
   const root = new THREE.Group();
@@ -2061,9 +2077,11 @@ export function buildBarrier2(kit, b) {
       1,
     );
     void net;
+    // one material for every post (they were one each, all alike): the posts of a fence merge into one draw call
+    kit.fencePost ||= std('#ffffff', { map: woodTex(), roughness: 0.9 });
     for (let i = 0; i < posts; i++) {
       const x = -b.w / 2 + i * span;
-      add(root, g.cyl, std('#ffffff', { map: woodTex(), roughness: 0.9 }), x, 14, 0, 2.2, 28, 2.2);
+      add(root, g.cyl, kit.fencePost, x, 14, 0, 2.2, 28, 2.2);
       add(root, g.sphereLo, kit.snowSmooth, x, 28.6, 0, 3, 2.2, 3, false);
     }
     // snow piled against the bottom and lying on the top edge
@@ -2107,7 +2125,7 @@ export function buildBarrier2(kit, b) {
     for (let i = 0; i < n; i++) {
       const x = -b.w / 2 + bw * (i + 0.5);
       const r = Math.min(b.h, 30) / 2;
-      const bale = new THREE.Mesh(g.cyl, [kit.straw, kit.strawEnd, kit.strawEnd]);
+      const bale = new THREE.Mesh(baleGeo(kit), [kit.straw, kit.strawEnd]);
       bale.rotation.x = Math.PI / 2;
       bale.scale.set(r * 1.15, b.h, r * 1.15);
       bale.position.set(x, r * 1.15, 0);
