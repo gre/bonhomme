@@ -6350,9 +6350,9 @@ export class Renderer3D {
     const batch = [];
     let inView = 0;
     let ahead = 0;
-    // B6: give fall-marker jobs extra lead distance (especially on low quality / Mali tablet)
-    // so markers and FallBatch are built in spare frames before entering the screen.
-    const fallPre = this.q.low ? zPre - 520 : zPre - 240;
+    // B6: give fall-marker jobs extra lead distance, so markers and FallBatch are built in spare frames
+    // before entering the screen. (A longer lead at low, 520, showed no gain on the Mali tablet.)
+    const fallPre = zPre - 240;
     for (const c of list) {
       // the falls in view (40 at most), and those coming next: built ahead within the frame budget (a
       // cluster of falls at a hard spot, the lava, cost one snowman each in a single frame before)

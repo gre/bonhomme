@@ -127,8 +127,8 @@ The test counts; the cost of a count comes from real devices (lab runner, `?prof
 - What had grown since the previous perf pass (each of them would fail this test now): features built one mesh
   per part (grizzly 41 draw calls, start fence 32, merchant stall 43, cannons 16 each, scoreboard 12, elves 27),
   materials shared between a `Mesh` and an `InstancedMesh` (a program re-selected every frame), roads in 3 to 5
-  meshes each, pieces built ahead off screen still drawn, and a quality key no level defines (`this.q.low`; listed
-  in the test as a known bug until its fix lands).
+  meshes each, pieces built ahead off screen still drawn, and a quality key no level defines (`this.q.low`, now
+  removed: the longer lead it meant for the fall markers at low showed no gain on the Mali).
 - Then, measured against that first lot on the Mali (3 interleaved passes each): merging the grizzly, start
   fence, merchant stall, echoes' depth copies, cannons, roads, scoreboard, barriers and fauna removes 10–13 draw
   calls a frame at low (about 30 at medium/high, shadows included) but leaves program switches at ~40 and
