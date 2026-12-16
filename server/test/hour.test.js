@@ -14,6 +14,10 @@ const KEY = '2026121315'; // melt-15 was played in this village
 const v = villageOf(KEY);
 const atTick = (tick) => v.epoch + tick * TICK_MS;
 const P = (n) => n.toString(16).padStart(8, '0').padEnd(64, '0'); // a player's hash (its public id: the first 8)
+// A purge alarm is set for 48 h after its period ends; one set in the past is moved to now, so the
+// periods whose alarm a test reads are always ahead of the real clock.
+const AHEAD_HOUR = '2099121319';
+const AHEAD_DAY = '20991212';
 
 async function hour(key = KEY) {
   return getServerByName(env.Hour, key);
@@ -206,11 +210,11 @@ describe('hour', () => {
   });
 
   test('purge alarm: 48 h after the end of the hour, everything goes', async () => {
-    const h = await hour('2026121319');
-    await play(await hour('2026121319'), P(70), 'x', melt15, {}).catch(() => {}); // another village: rejected or not, it writes
-    await h.setCount('2026121319-0', 3, 0);
+    const h = await hour(AHEAD_HOUR);
+    await play(await hour(AHEAD_HOUR), P(70), 'x', melt15, {}).catch(() => {}); // another village: rejected or not, it writes
+    await h.setCount(`${AHEAD_HOUR}-0`, 3, 0);
     const at = await runInDurableObject(h, (o, state) => state.storage.getAlarm());
-    expect(at).toBe(hourStart('2026121319') + 3_600_000 + KEEP_MS);
+    expect(at).toBe(hourStart(AHEAD_HOUR) + 3_600_000 + KEEP_MS);
     expect(await runDurableObjectAlarm(h)).toBe(true);
     const n = await runInDurableObject(
       h,
@@ -271,11 +275,13 @@ describe('a day (Daily): an Hour named YYYYMMDD', () => {
   });
 
   test('its rooms carry the day; purged 48 h after the end of the day', async () => {
-    const h = await hour(DAY);
-    expect(await h.join(null)).toBe(`${DAY}-0`);
-    expect(await h.join('K7QXM')).toBe(`${DAY}-p-K7QXM`);
+    const h = await hour(AHEAD_DAY);
+    const a = villageOf(AHEAD_DAY);
+    expect(await h.join(null)).toBe(`${AHEAD_DAY}-0`);
+    expect(await h.join('K7QXM')).toBe(`${AHEAD_DAY}-p-K7QXM`);
     const at = await runInDurableObject(h, (o, state) => state.storage.getAlarm());
-    expect(at).toBe(d.end + KEEP_MS);
+    expect(at).toBe(a.end + KEEP_MS);
     expect(d.end - d.start).toBe(24 * 3_600_000);
+    expect(a.end - a.start).toBe(24 * 3_600_000);
   });
 });
