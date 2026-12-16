@@ -19,6 +19,12 @@ import { gfx } from './flags.js';
 const TAU = Math.PI * 2;
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const rand = (a, b) => a + Math.random() * (b - a); // particles (each device its own)
+// colours shared by the particles of the emitters that run every frame (only read: Renderer3D's particles)
+const STEAM = Object.freeze([0.92, 0.94, 0.97]);
+const CANNON_SMOKE = Object.freeze([0.36, 0.34, 0.36]);
+const CANNON_EMBERS = [Object.freeze([1, 0.75, 0.2]), Object.freeze([1, 0.4, 0.05])];
+const FROST = Object.freeze([0.85, 0.95, 1]);
+const POWDER = Object.freeze([1, 1, 1]);
 /** Build-time details (lumps of snow, icicles…): seeded by what is built, so that every device builds
  *  the same thing. (a, b) → a number in [a, b). */
 export function seededRand(key) {
@@ -350,7 +356,7 @@ export function puff(r, x, y, z, o = {}) {
     age: 0,
     life: o.life ?? 1200,
     size: o.size ?? 6,
-    color: o.color ?? [0.92, 0.94, 0.97],
+    color: o.color ?? STEAM,
     add: Boolean(o.add),
     drag: o.drag ?? 0.985,
     grow: o.grow ?? 1.6,
@@ -1251,7 +1257,7 @@ export function upgradeCannon(kit, v, fire) {
           grow: 2.2,
           life: 1400,
           alpha: 0.35,
-          color: [0.36, 0.34, 0.36],
+          color: CANNON_SMOKE,
         });
       if (Math.random() < 0.18)
         puff(r, p.x + rand(-6, 6) * k, 18 * k, p.z + rand(-6, 6) * k, {
@@ -1261,7 +1267,7 @@ export function upgradeCannon(kit, v, fire) {
           life: 700,
           alpha: 1,
           add: true,
-          color: Math.random() < 0.5 ? [1, 0.75, 0.2] : [1, 0.4, 0.05],
+          color: CANNON_EMBERS[Math.random() < 0.5 ? 0 : 1],
         });
     };
   } else {
@@ -1296,7 +1302,7 @@ export function upgradeCannon(kit, v, fire) {
           grow: 1.5,
           life: 1200,
           alpha: 0.22,
-          color: [0.85, 0.95, 1],
+          color: FROST,
         });
     };
   }
@@ -1305,7 +1311,7 @@ export function upgradeCannon(kit, v, fire) {
 // ── BALLS: powder behind snowballs; fireballs fly clean (no smoke trail: the steam comes when they
 // touch the snow or the snowman, see Renderer3D) ─────────────
 export function ballFx(r, b, fire) {
-  if (!fire && Math.random() < 0.08) puff(r, b.x, 3, b.y, { vy: 0.01, size: rand(2, 3.5), grow: 1.2, life: 420, alpha: 0.6, color: [1, 1, 1] });
+  if (!fire && Math.random() < 0.08) puff(r, b.x, 3, b.y, { vy: 0.01, size: rand(2, 3.5), grow: 1.2, life: 420, alpha: 0.6, color: POWDER });
 }
 /** A fireball dies on the snow: a hiss of steam and a few embers. */
 export function fireFizzle(r, x, z, s) {

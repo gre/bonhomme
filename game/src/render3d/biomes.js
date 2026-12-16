@@ -37,6 +37,11 @@ const q0 = new THREE.Quaternion();
 const s3 = new THREE.Vector3();
 const m4 = new THREE.Matrix4();
 const UP = new THREE.Vector3(0, 1, 0);
+// colours shared by the particles of the emitters that run every frame (only read: Renderer3D's particles)
+const LAVA_EMBERS = [Object.freeze([1, 0.7, 0.2]), Object.freeze([1, 0.35, 0.05])];
+const VENT_SMOKE = Object.freeze([0.32, 0.3, 0.3]);
+const LAVA_STEAM = Object.freeze([0.92, 0.94, 0.97]);
+const MOUND_SPARKLE = Object.freeze([0.85, 0.95, 1]);
 const elfV = new THREE.Vector3(); // scratch (the workshop tick runs every frame, and 180 times when built ahead)
 const elfM = new THREE.Matrix4();
 const RUN_GIFTS = new WeakMap(); // Sim (one per run) → piece id → riding gift → its hit (crushed / knocked off)
@@ -1000,7 +1005,7 @@ export function* buildLavaSteps(kit, z, root, v, timeU) {
           age: 0,
           life: rand(700, 1400),
           size: rand(0.8, 1.6),
-          color: Math.random() < 0.5 ? [1, 0.7, 0.2] : [1, 0.35, 0.05],
+          color: LAVA_EMBERS[Math.random() < 0.5 ? 0 : 1],
           add: true,
           drag: 0.99,
           grow: 0,
@@ -1017,7 +1022,7 @@ export function* buildLavaSteps(kit, z, root, v, timeU) {
           grow: 2.4,
           life: 1900,
           alpha: 0.4,
-          color: [0.32, 0.3, 0.3],
+          color: VENT_SMOKE,
         });
     if (Math.random() < 0.25 * k) {
       const top = Math.random() < 0.5;
@@ -1027,7 +1032,7 @@ export function* buildLavaSteps(kit, z, root, v, timeU) {
         grow: 2,
         life: 1500,
         alpha: 0.3,
-        color: [0.92, 0.94, 0.97],
+        color: LAVA_STEAM,
       });
     }
   };
@@ -1115,7 +1120,7 @@ export class Mounds {
   update(r, chunks, sim, zTop, zBot, time) {
     let k = 0;
     let j = 0;
-    const e = new THREE.Euler();
+    const e = (this._e ||= new THREE.Euler());
     for (const c of chunks) {
       for (const it of c.pickups || []) {
         if (it.kind !== 'mound' || it.y < zTop - 40 || it.y > zBot + 40 || sim.taken?.has(it.id) || j >= this.n) continue;
@@ -1137,7 +1142,7 @@ export class Mounds {
               age: 0,
               life: 460,
               size: rand(1.3, 2.2),
-              color: [0.85, 0.95, 1],
+              color: MOUND_SPARKLE,
               add: true,
               drag: 1,
               grow: 0,

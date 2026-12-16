@@ -27,6 +27,8 @@ const SPREAD = 240; // ms: the stain spreads out
 const LIFE = { snow: [700, 1500], fire: [1100, 1900], heap: [900, 1700] };
 const lifeOf = (s) => (s.heap ? LIFE.heap : s.fire ? LIFE.fire : LIFE.snow);
 const rand = (a, b) => a + Math.random() * (b - a); // particles (each device its own)
+// colours of the drops (shared by the particles, only read): embers, embers, snow
+const DROPS = [Object.freeze([1, 0.75, 0.2]), Object.freeze([1, 0.36, 0.04]), Object.freeze([1, 1, 1])];
 
 /** 4 irregular splats (2 × 2 atlas): white core, greyer rim (tinted per instance), drops around. */
 function splatTex() {
@@ -169,7 +171,7 @@ export class Splashes {
         age: 0,
         life: rand(380, 620),
         size: rand(1.6, 3) * (0.7 + r * 0.04),
-        color: fire ? (Math.random() < 0.5 ? [1, 0.75, 0.2] : [1, 0.36, 0.04]) : [1, 1, 1],
+        color: fire ? DROPS[Math.random() < 0.5 ? 0 : 1] : DROPS[2],
         add: fire,
         drag: 0.95,
         grow: 0,

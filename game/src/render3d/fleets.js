@@ -62,6 +62,9 @@ export function sendFirst(attr, n) {
 
 const m4 = new THREE.Matrix4();
 const local = new THREE.Matrix4();
+const ROOT = new THREE.Matrix4(); // CarFleet.update's, reused
+const BODY = new THREE.Matrix4();
+const LAMP_Z = [-13, 13]; // a pair of lamps, left and right (local z)
 const q = new THREE.Quaternion();
 const v3 = new THREE.Vector3();
 const s3 = new THREE.Vector3();
@@ -181,8 +184,8 @@ export class CarFleet {
     this.haloMat.opacity = this.kit.lampGlow.opacity;
     this.haloMat.color.copy(this.kit.lampGlow.color);
     for (const p of this.parts) p.n = 0;
-    const root = new THREE.Matrix4();
-    const body = new THREE.Matrix4();
+    const root = ROOT;
+    const body = BODY;
     const brakeP = this.parts[this.parts.length - 2];
     for (const c of cars) {
       const back = c.vx > 0 ? 0 : 1;
@@ -240,11 +243,11 @@ export class CarFleet {
       // headlight halos (were sprites): 16 wide, facing the camera
       if (halos) {
         const h = this.parts[this.parts.length - 1];
-        for (const z of [-13, 13]) h.mesh.setMatrixAt(h.n++, m4.compose(v3.set(45, 10, z).applyMatrix4(body), camera.quaternion, s3.set(16, 16, 1)));
+        for (const z of LAMP_Z) h.mesh.setMatrixAt(h.n++, m4.compose(v3.set(45, 10, z).applyMatrix4(body), camera.quaternion, s3.set(16, 16, 1)));
       }
       // brake lights: two red glows on the tail lamps, a broad one, as long as it brakes or waits
       if (c.brake && halos)
-        for (const z of [-13, 13]) brakeP.mesh.setMatrixAt(brakeP.n++, m4.compose(v3.set(-50, 11, z).applyMatrix4(body), camera.quaternion, s3.set(36, 36, 1)));
+        for (const z of LAMP_Z) brakeP.mesh.setMatrixAt(brakeP.n++, m4.compose(v3.set(-50, 11, z).applyMatrix4(body), camera.quaternion, s3.set(36, 36, 1)));
     }
     for (const p of this.parts) {
       if (warm && p.n === 0 && (!p.cone || cones) && ((p.who !== 'halo' && p.who !== 'brake') || halos)) {

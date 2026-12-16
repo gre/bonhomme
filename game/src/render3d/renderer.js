@@ -2710,6 +2710,9 @@ function stepParticle(p, dt) {
   p.vz *= k;
 }
 const P0 = () => performance.now();
+/** Colours shared by the particles of the emitters that run every frame (never changed: only read, by
+ *  #updateParticles), instead of a new array per particle. */
+const FIRE_SPARKS = [Object.freeze([1, 0.82, 0.2]), Object.freeze([1, 0.38, 0.04])];
 const AHEAD = 520; // world units built and running beyond the top edge of the view
 /** World units beyond the top edge of the view where the build jobs of the map pieces and decor start
  *  (jobs.js): finished long before they come into view, even at full speed on a belt or a roll. */
@@ -4172,8 +4175,15 @@ export class Renderer3D {
     this.time += dt;
     for (const [id, a] of this.deathAnims) this.#updateDeathAnim(id, a, dt);
     if (this.wrecks?.length || this.debris?.live) this.#stepWrecks(dt);
-    for (const p of this.fx) stepParticle(p, dt);
-    this.fx = this.fx.filter((p) => p.age < p.life);
+    // stepped and the dead ones dropped in place (no new array every frame)
+    const fx = this.fx;
+    let w = 0;
+    for (let i = 0; i < fx.length; i++) {
+      const p = fx[i];
+      stepParticle(p, dt);
+      if (p.age < p.life) fx[w++] = p;
+    }
+    fx.length = w;
     this.splashes.update(dt);
     for (const t of this.texts) {
       if (!t.sprite.visible) continue;
@@ -6075,7 +6085,7 @@ export class Renderer3D {
             age: 0,
             life: 380 + Math.random() * 300,
             size: 1.2 + Math.random() * 1.4,
-            color: Math.random() < 0.5 ? [1, 0.82, 0.2] : [1, 0.38, 0.04],
+            color: FIRE_SPARKS[Math.random() < 0.5 ? 0 : 1],
             add: true,
             drag: 0.97,
             grow: 0,

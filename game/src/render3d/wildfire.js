@@ -132,6 +132,8 @@ const FLAME = [
   [1, 0.55, 0.1],
   [1, 0.32, 0.04],
 ];
+const SMOKE = [0.3, 0.28, 0.29]; // (shared too: only read)
+const WISP = [0.42, 0.41, 0.43];
 
 /** Particles of one tree (x, z, size r: the canopy is about r × 1.9 wide, r × 3.4 tall) `age` ms after it
  *  caught, for a frame of dt ms: flames licking up the needles, dark smoke, embers; then, burnt, a few
@@ -175,7 +177,7 @@ export function treeFx(r, x, z, size, age, dt) {
         age: 0,
         life: rand(1400, 2000),
         size: rand(6, 9) * s,
-        color: [0.3, 0.28, 0.29],
+        color: SMOKE,
         add: false,
         drag: 0.99,
         grow: 2,
@@ -231,7 +233,7 @@ export function treeFx(r, x, z, size, age, dt) {
       age: 0,
       life: 1800,
       size: rand(4, 6) * s,
-      color: [0.42, 0.41, 0.43],
+      color: WISP,
       add: false,
       drag: 0.99,
       grow: 2,
