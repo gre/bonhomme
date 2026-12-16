@@ -17,6 +17,7 @@
 //   - elsewhere a stain spreads on the ground and fades: packed snow (white core, blue shadowed rim) on
 //     a road or ice, or a scorch for a fireball (glowing orange at first, then dark, then gone).
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh } from './instanced.js';
 
 const MAX = 128; // stains at once (the oldest is reused)
 const SQUASH = 130; // ms: the ball flattens
@@ -117,7 +118,7 @@ export class Splashes {
     const geo = kit.geo.plane.clone();
     this.aSplat = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aSplat', this.aSplat);
-    this.mesh = new THREE.InstancedMesh(geo, splatMaterial(), MAX);
+    this.mesh = new InstancedMesh(geo, splatMaterial(), MAX);
     this.mesh.setColorAt(0, SNOW_TINT); // creates instanceColor
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true; // darker in the shade, like the snow under it

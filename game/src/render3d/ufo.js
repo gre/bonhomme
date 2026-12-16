@@ -17,6 +17,7 @@
 // Render only: the simulation never reads any of it. Shared geometries and materials live in the kit
 // (built once); a UFO only owns its small instance buffers (dispose() when it goes away).
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh } from './instanced.js';
 import { ufoAt, ufoFires, UFO_FIRE_RULES, UFO_FIRE_LIFE } from '../sim/sim.js';
 import { mergeStatic } from './models.js';
 
@@ -272,7 +273,7 @@ export function buildUfo(kit, h) {
   v.ground.add(scorch, v.glow);
   root.add(v.ground);
   const inst = (geo, mat, max) => {
-    const m = new THREE.InstancedMesh(geo, mat, max);
+    const m = new InstancedMesh(geo, mat, max);
     m.count = 0;
     m.frustumCulled = false;
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

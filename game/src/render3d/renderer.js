@@ -20,6 +20,7 @@
 //            less on the biggest surface; the albedo grain and the trails' relief stay)
 // The look v2 (gfx2.js, flags in gfxflags.js) is the default; ?gfx=v1&trace=0 shows the v1 look.
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh, withTwin, twinOf } from './instanced.js';
 import {
   W,
   CHUNK,
@@ -678,29 +679,31 @@ function makeKit(quality) {
   snow.albedo.repeat.set(1, 1);
   const kit = {
     snowTex: snow,
-    snowMat: new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.78,
-      metalness: 0,
-      normalMap: snow.normal,
-      normalScale: new THREE.Vector2(0.35, 0.35),
-    }),
-    snowSmooth: new THREE.MeshStandardMaterial({ color: 0xf7fbff, roughness: 0.62 }),
+    snowMat: withTwin(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.78,
+        metalness: 0,
+        normalMap: snow.normal,
+        normalScale: new THREE.Vector2(0.35, 0.35),
+      }),
+    ),
+    snowSmooth: withTwin(new THREE.MeshStandardMaterial({ color: 0xf7fbff, roughness: 0.62 })),
     coal: new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.5 }),
     carrot: new THREE.MeshStandardMaterial({ color: 0xff7a12, roughness: 0.55 }),
     leaf: new THREE.MeshStandardMaterial({ color: 0x2f8f46, roughness: 0.7 }),
-    wood: new THREE.MeshStandardMaterial({ color: 0x6a4a2e, roughness: 0.9 }),
+    wood: withTwin(new THREE.MeshStandardMaterial({ color: 0x6a4a2e, roughness: 0.9 })),
     stick: new THREE.MeshStandardMaterial({ color: 0x5a3d24, roughness: 0.95 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x18202e, roughness: 0.12, metalness: 0.7 }),
-    rubber: new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85 }),
-    headlight: new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0xfff0c8, emissiveIntensity: 3 }),
-    taillight: new THREE.MeshStandardMaterial({ color: 0x8a0f16, emissive: 0xff2a2a, emissiveIntensity: 2 }),
+    glass: withTwin(new THREE.MeshStandardMaterial({ color: 0x18202e, roughness: 0.12, metalness: 0.7 })),
+    rubber: withTwin(new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85 })),
+    headlight: withTwin(new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0xfff0c8, emissiveIntensity: 3 })),
+    taillight: withTwin(new THREE.MeshStandardMaterial({ color: 0x8a0f16, emissive: 0xff2a2a, emissiveIntensity: 2 })),
     // cannons: glossy painted bodies (blue = snow, red = fire), dark gunmetal barrels, glowing cores
     snowPaint: new THREE.MeshStandardMaterial({ color: 0x2a86f0, roughness: 0.32, metalness: 0.15 }),
     firePaint: new THREE.MeshStandardMaterial({ color: 0xe0281a, roughness: 0.34, metalness: 0.15 }),
     snowTrim: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, emissive: 0x7fc8ff, emissiveIntensity: 0.25 }),
     fireTrim: new THREE.MeshStandardMaterial({ color: 0xffc21a, roughness: 0.4, emissive: 0xff9a00, emissiveIntensity: 0.35 }),
-    gunmetal: new THREE.MeshStandardMaterial({ color: 0x2e3442, roughness: 0.42, metalness: 0.55 }),
+    gunmetal: withTwin(new THREE.MeshStandardMaterial({ color: 0x2e3442, roughness: 0.42, metalness: 0.55 })),
     outline: new THREE.MeshBasicMaterial({ color: 0x14203a, side: THREE.BackSide }),
     ice: new THREE.MeshStandardMaterial({ color: 0xd8f4ff, roughness: 0.15, metalness: 0, emissive: 0x38b6ff, emissiveIntensity: 0.9 }),
     ember: new THREE.MeshStandardMaterial({ color: 0xff9a1a, emissive: 0xff6000, emissiveIntensity: 1.8 }),
@@ -710,33 +713,37 @@ function makeKit(quality) {
       m.repeat.set(2600 / 128, 1);
       return new THREE.MeshStandardMaterial({ map: m, roughness: 0.72, metalness: 0.05, color: 0xd8dfec });
     })(),
-    paint: new THREE.MeshStandardMaterial({ color: 0xf4f6fa, roughness: 0.5, emissive: 0x30343c, emissiveIntensity: 0.25 }),
-    pineA: new THREE.MeshStandardMaterial({ color: 0x1f6646, roughness: 0.9, flatShading: true }),
-    pineB: new THREE.MeshStandardMaterial({ color: 0x2c8257, roughness: 0.9, flatShading: true }),
-    blob: new THREE.MeshBasicMaterial({
-      map: radialTex([
-        [0, 'rgba(54,84,132,0.44)'],
-        [0.55, 'rgba(64,98,150,0.22)'],
-        [1, 'rgba(74,111,165,0)'],
-      ]),
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    }),
+    paint: withTwin(new THREE.MeshStandardMaterial({ color: 0xf4f6fa, roughness: 0.5, emissive: 0x30343c, emissiveIntensity: 0.25 })),
+    pineA: withTwin(new THREE.MeshStandardMaterial({ color: 0x1f6646, roughness: 0.9, flatShading: true })),
+    pineB: withTwin(new THREE.MeshStandardMaterial({ color: 0x2c8257, roughness: 0.9, flatShading: true })),
+    blob: withTwin(
+      new THREE.MeshBasicMaterial({
+        map: radialTex([
+          [0, 'rgba(54,84,132,0.44)'],
+          [0.55, 'rgba(64,98,150,0.22)'],
+          [1, 'rgba(74,111,165,0)'],
+        ]),
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+    ),
     // #83: contact shadow, right under a shape (every level, real shadows or not): small, dense, night blue
-    contact: new THREE.MeshBasicMaterial({
-      map: radialTex([
-        [0, 'rgba(20,48,96,0.52)'],
-        [0.5, 'rgba(20,48,96,0.48)'],
-        [0.75, 'rgba(20,48,96,0.2)'],
-        [1, 'rgba(20,48,96,0)'],
-      ]),
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    }),
+    contact: withTwin(
+      new THREE.MeshBasicMaterial({
+        map: radialTex([
+          [0, 'rgba(20,48,96,0.52)'],
+          [0.5, 'rgba(20,48,96,0.48)'],
+          [0.75, 'rgba(20,48,96,0.2)'],
+          [1, 'rgba(20,48,96,0)'],
+        ]),
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      }),
+    ),
     contrast: CONTRAST,
     pineShadow: new THREE.MeshBasicMaterial({
       map: winterShadowTex(),
@@ -1941,7 +1948,7 @@ function* buildZoneSteps(kit, z) {
     bed.position.set(W / 2, 0.25, cy);
     bed.receiveShadow = true;
     root.add(bed, softEdge(kit, LEN, z.y0, -1), softEdge(kit, LEN, z.y1, 1));
-    const sleepers = new THREE.InstancedMesh(g.box, kit.wood, 110);
+    const sleepers = new InstancedMesh(g.box, kit.wood, 110);
     const m4 = new THREE.Matrix4();
     for (let k = 0; k < 110; k++)
       sleepers.setMatrixAt(k, m4.compose(new THREE.Vector3(-900 + k * 20, 0.8, cy), new THREE.Quaternion(), new THREE.Vector3(7, 1.2, h - 8)));
@@ -2095,7 +2102,7 @@ function buildHazard(kit, h, opt = {}) {
       // rules ≥ 22: the piles of snow it leaves beside its lane (placed by plowPiles)
       // the ridge it pushes aside: lumps of mixed sizes, shown from where it came in to its blade
       const LUMPS = 52;
-      v.ridge = new THREE.InstancedMesh(ridgeGeo, kit.snowSmooth, LUMPS);
+      v.ridge = new InstancedMesh(ridgeGeo, kit.snowSmooth, LUMPS);
       v.ridge.castShadow = v.ridge.receiveShadow = true;
       v.ridge.frustumCulled = false;
       v.ridge.visible = false;
@@ -2114,7 +2121,7 @@ function buildHazard(kit, h, opt = {}) {
       // rules ≥ 24 (retour 29): a ridge on each side that stays, from beyond the screen's edges; the piles
       // stay too, two layers at most, in one draw call
       const SL = 120;
-      v.ridge2 = new THREE.InstancedMesh(ridgeGeo, kit.snowSmooth, SL * 2);
+      v.ridge2 = new InstancedMesh(ridgeGeo, kit.snowSmooth, SL * 2);
       v.ridge2.castShadow = v.ridge2.receiveShadow = true;
       v.ridge2.frustumCulled = false;
       v.ridge2.visible = false;
@@ -2130,7 +2137,7 @@ function buildHazard(kit, h, opt = {}) {
       });
       v.ridge2Key = '';
       root.add(v.ridge2);
-      v.stacks = new THREE.InstancedMesh(ridgeGeo, kit.snowSmooth, 6 * STACK_LUMPS.length);
+      v.stacks = new InstancedMesh(ridgeGeo, kit.snowSmooth, 6 * STACK_LUMPS.length);
       v.stacks.castShadow = v.stacks.receiveShadow = true;
       v.stacks.frustumCulled = false;
       v.stacks.visible = false;
@@ -2300,7 +2307,7 @@ function buildPickup(kit, it) {
   root.position.set(it.x, 0, it.y);
   const spin = new THREE.Group();
   root.add(spin);
-  kit.goldMat ||= new THREE.MeshStandardMaterial({ color: 0xffc94a, emissive: 0xc07a00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6 });
+  kit.goldMat ||= withTwin(new THREE.MeshStandardMaterial({ color: 0xffc94a, emissive: 0xc07a00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6 }));
   let h = 10;
   if (it.kind === 'flake') {
     for (let k = 0; k < 3; k++) {
@@ -2809,7 +2816,7 @@ export class Renderer3D {
         // blue hour: the warm lights carry the scene
         this.kit.windowMat ||= new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0xffb84a, emissiveIntensity: 2.4 });
         this.kit.windowMat2 ||= new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0xffb84a, emissiveIntensity: 2.6 });
-        this.kit.headlight.emissiveIntensity = 5;
+        twinOf(this.kit.headlight).emissiveIntensity = this.kit.headlight.emissiveIntensity = 5;
         this.kit.lampGlow.opacity = 1;
         this.night = true;
       }
@@ -3157,8 +3164,8 @@ export class Renderer3D {
     const { kit } = this;
     const g = kit.geo;
     // fences
-    this.posts = new THREE.InstancedMesh(g.cyl, kit.wood, 120);
-    this.postCaps = new THREE.InstancedMesh(g.sphereLo, kit.snowSmooth, 120);
+    this.posts = new InstancedMesh(g.cyl, kit.wood, 120);
+    this.postCaps = new InstancedMesh(g.sphereLo, kit.snowSmooth, 120);
     this.posts.castShadow = true;
     this.posts.frustumCulled = this.postCaps.frustumCulled = false;
     this.edgeRopes = new EdgeRopes(kit.wood, this.scene); // retour #45: posts that lean, rope sagging between them (bords3d.js)
@@ -3166,13 +3173,13 @@ export class Renderer3D {
     // pines: trunk + 3 foliage layers + snow, instanced
     const N = 220;
     this.pines = {
-      trunk: new THREE.InstancedMesh(g.cyl, kit.wood, N),
-      a: new THREE.InstancedMesh(g.cone7, kit.pineA, N),
-      b: new THREE.InstancedMesh(g.cone7, kit.pineB, N),
-      c: new THREE.InstancedMesh(g.cone7, kit.pineA, N),
-      s1: new THREE.InstancedMesh(g.cone7, kit.snowSmooth, N),
-      s2: new THREE.InstancedMesh(g.cone7, kit.snowSmooth, N),
-      mound: new THREE.InstancedMesh(g.sphereLo, kit.snowMat, N),
+      trunk: new InstancedMesh(g.cyl, kit.wood, N),
+      a: new InstancedMesh(g.cone7, kit.pineA, N),
+      b: new InstancedMesh(g.cone7, kit.pineB, N),
+      c: new InstancedMesh(g.cone7, kit.pineA, N),
+      s1: new InstancedMesh(g.cone7, kit.snowSmooth, N),
+      s2: new InstancedMesh(g.cone7, kit.snowSmooth, N),
+      mound: new InstancedMesh(g.sphereLo, kit.snowMat, N),
     };
     for (const m of Object.values(this.pines)) {
       m.castShadow = true;
@@ -3187,9 +3194,9 @@ export class Renderer3D {
     this.wildfire = new Wildfire();
     this.borderPines = [];
     this.charPines = {
-      trunk: new THREE.InstancedMesh(g.cyl, kit.charWood, 48),
-      burn: new THREE.InstancedMesh(g.cone7, kit.burnPine, 144),
-      char: new THREE.InstancedMesh(g.cone7, kit.charPine, 144),
+      trunk: new InstancedMesh(g.cyl, kit.charWood, 48),
+      burn: new InstancedMesh(g.cone7, kit.burnPine, 144),
+      char: new InstancedMesh(g.cone7, kit.charPine, 144),
     };
     for (const m of Object.values(this.charPines)) {
       m.castShadow = m.receiveShadow = true;
@@ -3200,7 +3207,7 @@ export class Renderer3D {
     }
     this.pineCell = null;
     this.fenceCell = null;
-    this.pineShadows = new THREE.InstancedMesh(g.plane, kit.pineShadow, 512);
+    this.pineShadows = new InstancedMesh(g.plane, kit.pineShadow, 512);
     this.pineShadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.pineShadows.frustumCulled = false;
     this.pineShadows.count = 0;
@@ -3213,23 +3220,19 @@ export class Renderer3D {
 
   #setupBalls() {
     const { kit } = this;
-    this.snowballs = new THREE.InstancedMesh(
-      this.q?.snowballLo ? kit.geo.sphereLo : kit.geo.sphere,
-      gfx('ball') ? G2.snowballMaterial(kit) : kit.snowSmooth,
-      1500,
-    );
+    this.snowballs = new InstancedMesh(this.q?.snowballLo ? kit.geo.sphereLo : kit.geo.sphere, gfx('ball') ? G2.snowballMaterial(kit) : kit.snowSmooth, 1500);
     this.snowballs.castShadow = true;
     this.snowballs.receiveShadow = true;
     this.snowballs.frustumCulled = false;
-    this.fireballs = new THREE.InstancedMesh(kit.geo.sphereLo, fireballMaterial(), 1500);
+    this.fireballs = new InstancedMesh(kit.geo.sphereLo, fireballMaterial(), 1500);
     this.fireballs.frustumCulled = false;
     this.fireGlow = new PointBuffer(1500, pointsMaterial());
     this.fireHalo = new PointBuffer(1500, pointsMaterial({ additive: true }));
     this.scene.add(this.fireHalo.points);
-    this.ballBlobs = new THREE.InstancedMesh(kit.geo.plane, kit.blob, 1500);
+    this.ballBlobs = new InstancedMesh(kit.geo.plane, kit.blob, 1500);
     this.ballBlobs.frustumCulled = false;
     // #83: contact shadows of the snowballs and the pickups (every level), one draw call
-    this.contacts = new THREE.InstancedMesh(kit.geo.plane, kit.contact, 1600);
+    this.contacts = new InstancedMesh(kit.geo.plane, kit.contact, 1600);
     this.contacts.frustumCulled = false;
     this.contacts.count = 0;
     this.contacts.visible = CONTRAST;
@@ -4516,7 +4519,7 @@ export class Renderer3D {
         top.receiveShadow = true;
         g.add(top);
         if (ys.has(r.y - ROAD_H)) {
-          const dashes = new THREE.InstancedMesh(kit.geo.box, kit.paint, 66);
+          const dashes = new InstancedMesh(kit.geo.box, kit.paint, 66);
           const m = new THREE.Matrix4();
           for (let i = 0; i < 66; i++)
             dashes.setMatrixAt(i, m.compose(new THREE.Vector3(-1000 + i * 40, 0.2, r.y), new THREE.Quaternion(), new THREE.Vector3(22, 0.3, 2.4)));
@@ -4912,7 +4915,9 @@ export class Renderer3D {
       this.pickups.delete(id);
     }
     if (flakes) {
-      this.kit.goldMat ||= new THREE.MeshStandardMaterial({ color: 0xffc94a, emissive: 0xc07a00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6 }); // as buildPickup
+      this.kit.goldMat ||= withTwin(
+        new THREE.MeshStandardMaterial({ color: 0xffc94a, emissive: 0xc07a00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6 }),
+      ); // as buildPickup
       (this.flakeFleet ||= new FlakeFleet(this.kit, this.scene, HALO.flake)).update(flakes, time, !this.warm?.done);
     }
   }
@@ -5297,7 +5302,7 @@ export class Renderer3D {
       return null;
     }
 
-    const im = new THREE.InstancedMesh(this.kit.geo.box, this.#wreckMat('#ffffff'), items.length);
+    const im = new InstancedMesh(this.kit.geo.box, this.#wreckMat('#ffffff'), items.length);
     const m = (this._m4r ||= new THREE.Matrix4());
     const q = (this._qr ||= new THREE.Quaternion());
     const eu = (this._er ||= new THREE.Euler());
@@ -5417,7 +5422,7 @@ export class Renderer3D {
     const g = new THREE.Group();
     const wall = new THREE.Mesh(this.kit.geo.box, this.#wreckMat('#b07a4a'));
     wall.castShadow = true;
-    const im = new THREE.InstancedMesh(this.kit.geo.box, this.#wreckMat('#ffffff'), 1);
+    const im = new InstancedMesh(this.kit.geo.box, this.#wreckMat('#ffffff'), 1);
     im.setMatrixAt(0, new THREE.Matrix4());
     im.setColorAt(0, new THREE.Color(1, 1, 1));
     im.castShadow = true;
@@ -5428,7 +5433,7 @@ export class Renderer3D {
   #debris(x, y, z, vx, vy, vz, color, size) {
     const N = 96;
     if (!this.debris) {
-      const mesh = new THREE.InstancedMesh(this.kit.geo.box, this.#wreckMat('#ffffff'), N);
+      const mesh = new InstancedMesh(this.kit.geo.box, this.#wreckMat('#ffffff'), N);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.castShadow = true;
       mesh.frustumCulled = false;

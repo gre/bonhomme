@@ -16,6 +16,7 @@
 // × instance colour = the car's paint), the halos face the camera like the sprites they replace.
 // Rendering only: reads the cars of the simulation's view, never changes them.
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh } from './instanced.js';
 import { car2Parts } from './models.js';
 import { crossCars } from '../sim/crossroads.js';
 
@@ -152,7 +153,7 @@ export class CarFleet {
     this.cap = cap;
     this.meshes = this.parts.map((p) => {
       const n = p.who === 'halo' || p.who === 'brake' ? cap * 2 : cap;
-      const m = new THREE.InstancedMesh(p.geo, p.mat, n);
+      const m = new InstancedMesh(p.geo, p.mat, n);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       if (p.paint) {
         m.setColorAt(0, new THREE.Color());
@@ -283,11 +284,11 @@ export class FlakeFleet {
   #grow(cap) {
     for (const m of this.meshes) (this.scene.remove(m), m.dispose());
     this.cap = cap;
-    this.arms = new THREE.InstancedMesh(this.kit.geo.box, this.kit.goldMat, cap * 3);
+    this.arms = new InstancedMesh(this.kit.geo.box, this.kit.goldMat, cap * 3);
     const geo = this.ringGeo.clone(); // own copy: the per-instance alpha lives on it
     this.alpha = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aAlpha', this.alpha);
-    this.rings = new THREE.InstancedMesh(geo, this.ringMat, cap);
+    this.rings = new InstancedMesh(geo, this.ringMat, cap);
     this.meshes = [this.arms, this.rings];
     for (const m of this.meshes) {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

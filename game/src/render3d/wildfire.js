@@ -19,6 +19,7 @@
 // of the run. The border pines are laid out for the screen (its width, the quality), so they burn as they
 // stand on that screen. The state lives for the run (a new Sim: every tree green again).
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { withTwin, twinOf } from './instanced.js';
 
 export const BURN_MS = 5000; // on fire this long, then burnt
 const EMBERS_MS = 20000; // the embers of a burnt tree, then nothing
@@ -111,15 +112,18 @@ export const flameOf = (age) => (age < 0 || age >= BURN_MS ? 0 : Math.min(1, age
 
 /** The shared materials of the burning and the burnt trees (one each, whatever the number of trees). */
 export function fireMaterials(kit) {
-  kit.charWood ||= new THREE.MeshStandardMaterial({ color: 0x241a14, roughness: 0.95 });
-  kit.charPine ||= new THREE.MeshStandardMaterial({ color: 0x1e1915, roughness: 1, flatShading: true });
-  kit.burnPine ||= new THREE.MeshStandardMaterial({ color: 0x1e140e, roughness: 0.95, flatShading: true, emissive: 0xff7410, emissiveIntensity: 0.35 });
+  kit.charWood ||= withTwin(new THREE.MeshStandardMaterial({ color: 0x241a14, roughness: 0.95 }));
+  kit.charPine ||= withTwin(new THREE.MeshStandardMaterial({ color: 0x1e1915, roughness: 1, flatShading: true }));
+  kit.burnPine ||= withTwin(
+    new THREE.MeshStandardMaterial({ color: 0x1e140e, roughness: 0.95, flatShading: true, emissive: 0xff7410, emissiveIntensity: 0.35 }),
+  );
   return kit;
 }
 
 /** Flicker of the burning needles (one material for every burning tree). */
 export function flicker(kit, time) {
-  if (kit.burnPine) kit.burnPine.emissiveIntensity = 0.32 + 0.1 * Math.sin(time * 0.017) + 0.07 * Math.sin(time * 0.041 + 1.3);
+  if (kit.burnPine)
+    twinOf(kit.burnPine).emissiveIntensity = kit.burnPine.emissiveIntensity = 0.32 + 0.1 * Math.sin(time * 0.017) + 0.07 * Math.sin(time * 0.041 + 1.3);
 }
 
 const rand = (a, b) => a + Math.random() * (b - a);

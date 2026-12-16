@@ -11,6 +11,7 @@
 // object family, each behind ?gfx=family:variant. Purely cosmetic: reads the zone/hazard data the
 // simulation already produced, never changes it. Math.random is fine here.
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh, withTwin } from './instanced.js';
 import { W, riverEdges, rngInt, hashStr, sledCenterX, sledHalfW } from '../sim/sim.js';
 import { canvasTex, noiseField, slab, std, texCopy, sledTex } from './renderer.js';
 import { gfx } from './flags.js';
@@ -374,9 +375,9 @@ export function* buildRail2Steps(kit, z, v, root) {
   // sleepers with wood grain and a dusting of snow on top (instanced)
   const N = 110;
   const woodM = std('#ffffff', { map: woodTex(), roughness: 0.9 });
-  const sl = new THREE.InstancedMesh(g.box, woodM, N);
-  const sn = new THREE.InstancedMesh(g.box, kit.snowSmooth, N);
-  const plates = new THREE.InstancedMesh(g.box, kit.gunmetal, N * 2);
+  const sl = new InstancedMesh(g.box, woodM, N);
+  const sn = new InstancedMesh(g.box, kit.snowSmooth, N);
+  const plates = new InstancedMesh(g.box, kit.gunmetal, N * 2);
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   for (let k = 0; k < N; k++) {
@@ -793,9 +794,9 @@ export class Trees2 {
     const N = 240;
     this.mix = gfx('tree') === 'b';
     const mat = swayMaterial(timeU);
-    this.meshes = [new THREE.InstancedMesh(pineGeo2(), mat, N)];
-    if (this.mix) this.meshes.push(new THREE.InstancedMesh(firGeo(), mat, N), new THREE.InstancedMesh(birchGeo(), mat, N));
-    this.mound = new THREE.InstancedMesh(kit.geo.sphereLo, kit.snowMat, N);
+    this.meshes = [new InstancedMesh(pineGeo2(), mat, N)];
+    if (this.mix) this.meshes.push(new InstancedMesh(firGeo(), mat, N), new InstancedMesh(birchGeo(), mat, N));
+    this.mound = new InstancedMesh(kit.geo.sphereLo, kit.snowMat, N);
     for (const m of [...this.meshes, this.mound]) {
       m.castShadow = m.receiveShadow = true;
       m.frustumCulled = false;
@@ -972,7 +973,7 @@ export function* buildVillage2Steps(kit, z, root, v) {
   /** Instance indexes per tag (setWrecked). */
   const tagged = (list) => list.reduce((o, it, i) => (it.at(-1) != null && (o[it.at(-1)] ||= []).push(i), o), {});
   if (icicles.length) {
-    const im = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 5).rotateX(Math.PI), kit.iceMat2, icicles.length);
+    const im = new InstancedMesh(new THREE.ConeGeometry(1, 1, 5).rotateX(Math.PI), kit.iceMat2, icicles.length);
     const m4 = new THREE.Matrix4();
     icicles.forEach(([x, y, zz, l], i) =>
       im.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y - l / 2, zz), new THREE.Quaternion(), new THREE.Vector3(0.9, l, 0.9))),
@@ -1057,7 +1058,7 @@ export function* buildVillage2Steps(kit, z, root, v) {
     for (let i = 0; i <= 8; i++) bulbs.push([m.x - 16 + i * 4, 18.5 - Math.sin((i / 8) * Math.PI) * 2.2, m.y + 9.5, BULB[i % 5], 'm:' + mi]);
   }
   if (bulbs.length) {
-    const bm = new THREE.InstancedMesh(g.sphereLo, new THREE.MeshBasicMaterial({ color: 0xffffff }), bulbs.length);
+    const bm = new InstancedMesh(g.sphereLo, new THREE.MeshBasicMaterial({ color: 0xffffff }), bulbs.length);
     const m4 = new THREE.Matrix4();
     bulbs.forEach(([x, y, zz, c], i) => {
       bm.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, zz), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1)));
@@ -1137,9 +1138,9 @@ export function car2Parts(kit) {
     const marker = new THREE.MeshStandardMaterial();
     const t = new THREE.Group();
     add(t, slab(86, 40, 14, 13, 5).translate(0, 2.5, 0), marker, 0, 0, 0, 1);
-    kit.bumper ||= std('#c9ced8', { roughness: 0.3, metalness: 0.7 });
-    kit.hubcap ||= std('#e9edf3', { roughness: 0.25, metalness: 0.8 });
-    kit.plate ||= std('#ffd60a', { roughness: 0.5 });
+    kit.bumper ||= withTwin(std('#c9ced8', { roughness: 0.3, metalness: 0.7 }));
+    kit.hubcap ||= withTwin(std('#e9edf3', { roughness: 0.25, metalness: 0.8 }));
+    kit.plate ||= withTwin(std('#ffd60a', { roughness: 0.5 }));
     for (const x of [-44, 44]) add(t, slab(4, 38, 5, 2, 1), kit.bumper, x, 3, 0, 1, 1, 1, false);
     for (const x of [-27, 27])
       for (const z of [-20, 20]) {
@@ -1152,15 +1153,17 @@ export function car2Parts(kit) {
     }
     add(t, g.box, kit.plate, 45.6, 5.5, 0, 0.6, 3.2, 9, false);
     // faint light cones in the snowy air (no pool on the ground: unshadowed patches looked fake)
-    kit.coneMat ||= new THREE.MeshBasicMaterial({
-      map: coneTex(),
-      transparent: true,
-      opacity: 0.1,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      forceSinglePass: true,
-    });
+    kit.coneMat ||= withTwin(
+      new THREE.MeshBasicMaterial({
+        map: coneTex(),
+        transparent: true,
+        opacity: 0.1,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        forceSinglePass: true,
+      }),
+    );
     const coneGeo = new THREE.ConeGeometry(1, 1, 18, 1, true).translate(0, -0.5, 0).rotateZ(Math.PI / 2);
     for (const z of [-13, 13]) {
       const cone = add(t, coneGeo, kit.coneMat, 44, 10, z, 110, 15, 15, false);
@@ -1222,7 +1225,7 @@ export function upgradeCannon(kit, v, fire) {
   const g = kit.geo;
   if (fire) {
     kit.rivet ||= std('#ffc24a', { metalness: 0.9, roughness: 0.25, emissive: 0x3a2000, emissiveIntensity: 0.3 });
-    const rv = new THREE.InstancedMesh(g.sphereLo, kit.rivet, 14);
+    const rv = new InstancedMesh(g.sphereLo, kit.rivet, 14);
     const m4 = new THREE.Matrix4();
     for (let i = 0; i < 14; i++)
       rv.setMatrixAt(

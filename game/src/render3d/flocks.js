@@ -14,6 +14,7 @@
 // All the birds are one instanced mesh (wings and head posed in the vertex shader), all the prints
 // another (they fade in the shader): two draw calls, none when no flock is in view.
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh } from './instanced.js';
 import { CHUNK, TICK_MS, rngInt } from '../sim/sim.js';
 import { flockOf, FLOCK_R } from '../sim/flocks.js';
 import { shopBox } from '../sim/items.js';
@@ -153,7 +154,7 @@ export class Flocks {
     this.aBird = new THREE.InstancedBufferAttribute(new Float32Array(MAX_BIRDS * 4), 4).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aBird', this.aBird);
     const mat = posed(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8, flatShading: true }), pal);
-    this.birds = new THREE.InstancedMesh(geo, mat, MAX_BIRDS);
+    this.birds = new InstancedMesh(geo, mat, MAX_BIRDS);
     this.birds.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.birds.customDepthMaterial = posed(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), null);
     this.birds.customDistanceMaterial = posed(new THREE.MeshDistanceMaterial(), null);
@@ -186,7 +187,7 @@ export class Flocks {
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.a *= vFade;');
     };
     pmat.customProgramCacheKey = () => 'bonhomme-bird-prints';
-    this.prints = new THREE.InstancedMesh(pgeo, pmat, MAX_PRINTS);
+    this.prints = new InstancedMesh(pgeo, pmat, MAX_PRINTS);
     this.prints.frustumCulled = false;
     this.prints.count = 0;
     this.prints.visible = false;
