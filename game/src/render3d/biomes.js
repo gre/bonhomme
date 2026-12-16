@@ -13,6 +13,7 @@
 // No point light and no painted pool of light: the lava and the bulbs are emissive (bloom does the glow).
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { InstancedMesh, withTwin } from './instanced.js';
+import { sendFirst } from './fleets.js';
 import { W, rngInt, hashStr, beltAt } from '../sim/sim.js';
 import { canvasTex, std, texCopy } from './renderer.js';
 import { mergeStaticSteps, drain, mergeColored, puff, seededRand } from './models.js';
@@ -1146,7 +1147,8 @@ export class Mounds {
     }
     this.heap.count = k;
     this.shovel.count = j;
-    this.heap.instanceMatrix.needsUpdate = this.shovel.instanceMatrix.needsUpdate = true;
+    sendFirst(this.heap.instanceMatrix, k);
+    sendFirst(this.shovel.instanceMatrix, j);
   }
 }
 
@@ -1486,7 +1488,7 @@ export class FogBanks {
           this.ph.array[k++] = b.ph;
         }
     this.mesh.count = k;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.ph.needsUpdate = true;
+    sendFirst(this.mesh.instanceMatrix, k);
+    sendFirst(this.ph, k);
   }
 }

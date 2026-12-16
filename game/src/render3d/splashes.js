@@ -18,6 +18,7 @@
 //     a road or ice, or a scorch for a fireball (glowing orange at first, then dark, then gone).
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { InstancedMesh } from './instanced.js';
+import { sendFirst } from './fleets.js';
 
 const MAX = 128; // stains at once (the oldest is reused)
 const SQUASH = 130; // ms: the ball flattens
@@ -208,11 +209,10 @@ export class Splashes {
       aSplat.setXYZW(i, alpha, heat, (s.cell % 2) * 0.5, s.cell < 2 ? 0 : 0.5);
     }
     mesh.count = n;
-    if (n) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor.needsUpdate = true;
-      aSplat.needsUpdate = true;
-    }
+    // only the stains in use go to the GPU
+    sendFirst(mesh.instanceMatrix, n);
+    sendFirst(mesh.instanceColor, n);
+    sendFirst(aSplat, n);
   }
 
   /** The balls flattening on the ground (the first frames), and the heaps of snow: calls

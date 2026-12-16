@@ -2491,10 +2491,12 @@ class PointBuffer {
     this.rgba[i * 4 + 2] = b;
     this.rgba[i * 4 + 3] = a;
   }
-  commit(count) {
+  /** `keep`: stays in the frame with no point (the shader warm-up: its program compiles), otherwise out of it. */
+  commit(count, keep = false) {
     const was = this.count;
     this.count = count;
     this.geo.setDrawRange(0, count);
+    this.points.visible = count > 0 || keep; // nothing to draw: three would still set up its program
     if (!count && !was) return; // nothing drawn, nothing to send
     // only the points in use go to the GPU (fire glows: 1500 slots, 48 kB, usually a few dozen in use)
     for (const k of ['position', 'size', 'rgba']) sendFirst(this.geo.attributes[k], count);
@@ -4439,6 +4441,11 @@ export class Renderer3D {
     this.crowd.update(wt, zTop, zBot, view.me && !sim.p.dead && sim.tick > 0 ? sim.p : null, this.q.crowdDensity ?? 1, this.fires);
     this.mounds.update(this, chunks, sim, zPre, zBot, wt);
     this.fogBanks.update(sim.seed, chunks, zPre, zBot, this.q.fogBanks ?? this.quality !== 'low');
+    {
+      // empty: out of the frame, except during the shader warm-up (as the balls, #updateBalls)
+      const warm = !this.warm?.done;
+      for (const m of [this.mounds.heap, this.mounds.shovel, this.fogBanks.mesh]) m.visible = m.count > 0 || warm;
+    }
     // snowstorm: over the map piece the view is centred on
     let stormT = 0;
     const midZ = (zTop + zBot) / 2;
@@ -4470,6 +4477,7 @@ export class Renderer3D {
     this.#updateHazards(chunks, sim, zPre, zBot, wt);
     this.#updateCars(chunks, sim, zPre, zBot);
     this.#updateBalls(sim, zPre, zBot);
+    this.splashes.mesh.visible = this.splashes.mesh.count > 0 || !this.warm?.done; // (as the balls)
     this.#updateMarkers(view, zTop, zBot);
     this.#updateCarrots(view.carrots || [], zTop, zBot, sim.seed, zPre);
     this.sign.set(view.village || '', view.village && view.village !== 'Course !' ? villageAltitude(view.village) : 0); // altitude from the name: the same for everybody
@@ -5534,6 +5542,7 @@ export class Renderer3D {
     }
     D.mesh.count = D.list.length; // the dead ones are scaled to nothing
     D.mesh.instanceMatrix.needsUpdate = true;
+    D.mesh.visible = n > 0; // all of them scaled to nothing: nothing to draw
     D.live = n > 0 ? 1 : 0;
   }
 
@@ -6117,16 +6126,25 @@ export class Renderer3D {
         this.fireHalo.set(nf++, x, y, z, sxz * 2.0, 0.55, 0.22, 0.02, 0.5);
       } else if (ns < 1500) this.snowballs.setMatrixAt(ns++, m.compose(v3.set(x, y, z), q, s3.set(sxz, sy, sxz)));
     });
+    // an empty one is left out of the frame (three would still set up its program, in each pass), except
+    // during the shader warm-up (its program compiles then); only the instances in use go to the GPU
+    const warm = !this.warm?.done;
     this.snowballs.count = ns;
     this.fireballs.count = nf;
     this.ballBlobs.count = nb;
+    this.snowballs.visible = ns > 0 || warm;
+    this.fireballs.visible = nf > 0 || warm;
+    this.ballBlobs.visible = this.blobs && (nb > 0 || warm);
     if (CONTRAST) {
       this.contacts.count = nc;
-      this.contacts.instanceMatrix.needsUpdate = true;
+      this.contacts.visible = nc > 0 || warm;
+      sendFirst(this.contacts.instanceMatrix, nc);
     }
-    this.snowballs.instanceMatrix.needsUpdate = this.fireballs.instanceMatrix.needsUpdate = this.ballBlobs.instanceMatrix.needsUpdate = true;
-    this.fireGlow.commit(nf);
-    this.fireHalo.commit(nf);
+    sendFirst(this.snowballs.instanceMatrix, ns);
+    sendFirst(this.fireballs.instanceMatrix, nf);
+    sendFirst(this.ballBlobs.instanceMatrix, nb);
+    this.fireGlow.commit(nf, warm);
+    this.fireHalo.commit(nf, warm);
     // the nearest fireballs light the snow (skip work when all fire lights are hidden, e.g. low quality)
     let anyLight = false;
     for (let i = 0; i < this.fireLights.length; i++) {
@@ -6776,8 +6794,9 @@ export class Renderer3D {
         if (s < 600) this.sparks.set(s++, p.x, p.y, p.z, size, r, g, b, (1 - k) * p.alpha);
       } else if (a < 900) this.puffs.set(a++, p.x, p.y, p.z, size, r, g, b, (1 - k) * p.alpha);
     }
-    this.puffs.commit(a);
-    this.sparks.commit(s);
+    const warm = !this.warm?.done;
+    this.puffs.commit(a, warm);
+    this.sparks.commit(s, warm);
     // snowfall around the camera, with depth (near flakes big and soft)
     const g = this.gust || 0;
     const n = Math.min(this.flakeData.length, Math.round(this.q.flakes * (1 + 0.6 * g)));
@@ -6794,7 +6813,7 @@ export class Renderer3D {
       const z = focusZ + (f.z - 0.55) * 1500;
       this.flakes.set(i, x, fy * cam.y * 0.95, z, f.s * (1 + 0.25 * g), 1, 1, 1, 0.85);
     }
-    this.flakes.commit(n);
+    this.flakes.commit(n, warm);
   }
 }
 
