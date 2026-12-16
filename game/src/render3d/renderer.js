@@ -78,6 +78,7 @@ import { Splashes } from './splashes.js';
 import { emoteSprite } from '../ui/emote-art.js';
 import { EMOTE_MS } from '../backend/protocol.js';
 import { Wildfire, BURN_MS, fireMaterials, flicker, treeFx, catchFx } from './wildfire.js';
+import { STUDY } from './study.js';
 // the grounds that are not snow (a snowball leaves a stain there, not a heap: #snowAt)
 const HARD_ZONES = new Set(['lake', 'river', 'train', 'lava', 'workshop', 'carrefour']);
 // shared time for the v2 shaders (wind in the pines, river flow)
@@ -175,10 +176,15 @@ const Q = {
   high: { pixel: 2, shadows: 2048, fireLights: 0, carLights: 0, carShadows: 1, glints: true, bloom: true, light: 'full', flakes: 420, aa: true },
 };
 Q.ultra = { ...Q.high, msaa: 4 };
+/** The settings of a level: Q[level], with the fields of ?qx= on top (perf study, study.js). */
+const presetOf = (level) => (STUDY.qx ? { ...Q[level], ...STUDY.qx } : Q[level]);
 // #83 contrast white on white (every level): a cold contact shadow under the snowman, the snowballs and
 // the pickups, an ice-blue gradient at the bottom of the snowballs and the snowman, a darker off-piste.
-// Built once (materials, shaders).
-const CONTRAST = Q.high.contrast !== 0;
+// Built once (materials, shaders): ?qx=contrast:0 shows the look before it.
+const CONTRAST = presetOf('high').contrast !== 0;
+// ?banc=N (perf study): the scene is drawn N times per frame, the last one shown, so that a GPU held back by
+// the screen's refresh rate shows the cost of a change in the frame time (frame time / N ≈ GPU per picture)
+const BANC = STUDY.banc;
 
 /** Light effects (lumiere.js); 'reve' (Rêveur) is the game's fixed look. */
 export const LIGHT_LOOKS = [
@@ -2716,7 +2722,7 @@ export class Renderer3D {
     this.canvas = canvas;
     this.kind = '3d';
     this.quality = Q[quality] ? quality : 'medium';
-    this.q = Q[this.quality];
+    this.q = presetOf(this.quality);
     this._plowLo = Boolean(this.q.plowLo);
     this._snowballLo = Boolean(this.q.snowballLo);
     this.lightLook = LIGHT_LOOKS.some((l) => l.id === lightLook) ? lightLook : 'reve';
@@ -2764,6 +2770,8 @@ export class Renderer3D {
     this.markers = new Map();
     this.resize();
     this.setQuality(quality, true);
+    // ?profil=1 (perf study): draw calls, programs and times of every frame, reported every 2.5 s (profiler.js)
+    if (STUDY.profil) import('./profiler.js').then((m) => m.attachProfiler(this, STUDY)).catch((e) => console.warn('profiler', e));
   }
 
   // ── setup ──
@@ -3244,7 +3252,7 @@ export class Renderer3D {
     if (!Q[level]) level = 'medium';
     if (level === this.quality && !force) return;
     this.quality = level;
-    const q = Q[level];
+    const q = presetOf(level);
     this.q = q;
     this.gl.shadowMap.enabled = q.shadows > 0;
     this.sun.castShadow = q.shadows > 0;
@@ -4480,8 +4488,10 @@ export class Renderer3D {
     this.#updateLooks(view);
     if (this.q.unshare && this.frameN % 30 === 0) this.#unshareInstanced();
     const touched = this.#uploadBegin();
-    if (this.composer) this.composer.render();
-    else this.gl.render(this.scene, this.camera);
+    for (let b = 0; b < BANC; b++) {
+      if (this.composer) this.composer.render();
+      else this.gl.render(this.scene, this.camera);
+    }
     if (touched) for (const o of touched) o.frustumCulled = true;
     // build jobs: a little every frame (more in the menus, less after a slow frame), the rest in the
     // idle time between frames (jobs.js)

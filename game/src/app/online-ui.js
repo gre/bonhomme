@@ -16,6 +16,7 @@ import { $, esc, fmt, clockText, toast } from './dom.js';
 import { periodWords, PERIOD_NAMES, previousKey, villageOf } from '../local/period.js';
 import { cleanName, nameShape, CODE_RE } from '../backend/protocol.js';
 import { t } from '../i18n/i18n.js';
+import { STUDY_KEYS } from '../render3d/study.js';
 
 const rankBadge = (i) => `<span class="rk rk${i < 3 ? i + 1 : 'n'}">${i + 1}</span>`;
 const localRow = (r, i, mine) =>
@@ -261,6 +262,7 @@ export function bindOnlineUI({ renderHome, renderDead, onPeriod }) {
   function roomLink(code) {
     const u = new URL(location.href);
     u.searchParams.delete('lang'); // a friend gets the link in his own language
+    for (const k of STUDY_KEYS) u.searchParams.delete(k); // a perf study's flags (study.js) stay on this device
     if (code) (u.searchParams.set('room', code), u.searchParams.set('period', be.period()));
     else (u.searchParams.delete('room'), u.searchParams.delete('period'));
     return u;

@@ -21,6 +21,9 @@ import { feelEvent } from './run-events.js';
 import { menuSim } from './menu-bg.js';
 import { show, renderDead, renderHome } from './screens.js';
 import { t } from '../i18n/i18n.js';
+import { STUDY } from '../render3d/study.js';
+
+const FIGE = STUDY.fige; // ?fige=N (perf study, loop.js): Infinity without it
 
 const RESUME_TICKS = 180; // 3 s countdown after a pause
 
@@ -215,7 +218,7 @@ export function resumeCountdown() {
 
 /** Back to the home screen (a run left halfway still counts, as far as he went). */
 export function toMenu() {
-  if (inRunMode()) record();
+  if (inRunMode() && app.sim.tick < FIGE) record(); // (a run frozen by ?fige=, perf study: never kept nor sent)
   app.mode = 'menu';
   app.village = ctx.backend.village();
   setPlaying(false);

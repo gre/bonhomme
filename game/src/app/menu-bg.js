@@ -23,6 +23,7 @@ import { defaultQuality } from '../render3d/renderer.js';
 import { app, ctx } from './state.js';
 import { manualLevel, highish, stepDown } from './quality.js';
 import { trimmedMean } from '../render3d/adapt.js';
+import { STUDY } from '../render3d/study.js';
 
 export const BG_FPS = { live: 30, still: 10 };
 /** The camera's way: from START_Y (the start line) up, CAM_SPEED world units a second (10 units = 1 m). */
@@ -76,7 +77,7 @@ export function bgWait(now = performance.now()) {
 /** Interval of the drawn live frames over 4 s (trimmed mean); too slow: first the painting goes, then the level,
  *  then the bot. @returns true when the quality changed (settings to redraw) */
 export function bgMeasure(ms, kind) {
-  if (document.hidden) return false;
+  if (document.hidden || STUDY.hold) return false; // ?banc= (perf study): the background being measured stays
   const now = performance.now();
   if (ms > 500) return (bgWait(now), false); // a stall (back from a hidden tab...): a warm-up again
   if (now < bg.quietUntil) return false;

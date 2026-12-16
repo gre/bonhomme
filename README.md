@@ -72,7 +72,11 @@ pnpm dev:server:node   # http://localhost:8787, like the Worker (node server/nod
 
 A site can also run it inside its own process: `createHost()` of `server/node/host.js` answers the read routes (`api()`) and takes the sockets the site accepted (`connect()`); the site may name the player itself, and is told of each verified run (`onRun`). `ghosts` keeps the trace of the best run of each of the first players, and the game shows them all.
 
-A page that hosts the game sets `window.BONHOMME_HOST` (an object, or a promise of one) before the game's modules load, see `game/src/app/host.js`: where its server is, the player's name, which ways to play it offers, and screens of its own, reached from the home screen. Without it, the game is the public one.
+A page that hosts the game sets `window.BONHOMME_HOST` (an object, or a promise of one) before the game's modules load, see `game/src/app/host.js`: where its server is, the player's name, which ways to play it offers, and screens of its own, reached from the home screen, and a `telemetry` hook (told of the picture's quality changes). Without it, the game is the public one.
+
+### Measuring the renderer
+
+`?profil=1` prints draw calls, programs and frame times every 2.5 s (console and a small panel); `?banc=N`, `?qx=`, `?fige=` and `?q=` are for A/B measures on real devices. See [docs/PERF.md](docs/PERF.md).
 
 ### Tests
 
