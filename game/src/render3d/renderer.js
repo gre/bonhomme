@@ -1350,6 +1350,30 @@ function buildCannon(kit, fire, count) {
   root.add(blob);
   return { root, head, barrels, core, blob };
 }
+/** One mesh per material inside each part that moves as one: the body (base and dome, their two
+ *  outlines), and under the turning head the barrels that never move on their own, flattened into the
+ *  head (all of them when the cannon never recoils: only barrel 0 does, and only for a fast cannon,
+ *  #updateCannons). The merged geometries are shared by every cannon of the same build (`cache`):
+ *  nothing to dispose. Called once the cannon is upgraded (its crystals, rivets and glow are in). */
+function mergeCannon(v, recoils, cache) {
+  const keep = recoils ? 1 : 0;
+  for (let j = keep; j < v.barrels.length; j++) {
+    const inner = v.barrels[j];
+    const b = inner.parent;
+    b.updateMatrix();
+    inner.updateMatrix();
+    for (const m of [...inner.children]) {
+      m.updateMatrix();
+      m.matrix.premultiply(inner.matrix).premultiply(b.matrix);
+      m.matrix.decompose(m.position, m.quaternion, m.scale);
+      v.head.add(m);
+    }
+    v.head.remove(b);
+  }
+  v.barrels.length = keep;
+  G2.mergePivot(v.root, 'ownGeo', cache);
+  G2.mergePivot(v.head, 'ownGeo', cache);
+}
 
 // ── barriers: orange snow fence (slats between wooden posts) or hay bale, snow on top ──
 function slatTex() {
@@ -2809,6 +2833,7 @@ export class Renderer3D {
     this.#setupParticles();
     this.roads = new Map();
     this.cannons = new Map();
+    this.cannonGeo = new Map(); // the cannons' merged geometries, shared by every cannon (mergeCannon)
     this.cars = new Map();
     this.carPool = [];
     this.men = new Map(); // id -> snowman view
@@ -5932,6 +5957,7 @@ export class Renderer3D {
         if (!v) {
           v = buildCannon(this.kit, s.kind === 'fire', s.count);
           if (gfx('cannon')) G2.upgradeCannon(this.kit, v, s.kind === 'fire');
+          mergeCannon(v, s.speed > 70, this.cannonGeo);
           v.root.position.set(s.x, 0, s.y);
           v.root.scale.setScalar(cannonScale(s));
           v.blob.visible = this.blobs;
