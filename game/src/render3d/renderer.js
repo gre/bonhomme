@@ -1101,24 +1101,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
     G2.mergeStatic(body, new Set([...arms, tail]));
     // the moving parts keep their pivot: inside each, the pieces with the same material and shadow
     // flag become one (fringe of the scarf tail, twig fingers, mitten and thumb)
-    for (const pivot of [...arms, tail]) {
-      const groups = new Map();
-      for (const o of pivot.children) {
-        if (!o.isMesh || !o.visible || o.children.length) continue;
-        const k = o.material.uuid + o.castShadow;
-        groups.set(k, [...(groups.get(k) || []), o]);
-      }
-      for (const list of groups.values()) {
-        if (list.length < 2) continue;
-        const parts = list.map((o) => (o.updateMatrix(), [o.geometry, o.matrix.clone()]));
-        const m = new THREE.Mesh(G2.mergeGeos(parts), list[0].material);
-        m.castShadow = list[0].castShadow;
-        m.receiveShadow = list[0].receiveShadow;
-        m.userData.ownGeo = true;
-        for (const o of list) pivot.remove(o);
-        pivot.add(m);
-      }
-    }
+    for (const pivot of [...arms, tail]) G2.mergePivot(pivot);
   }
   let mats2 = mats;
   if (echo && lite) {
