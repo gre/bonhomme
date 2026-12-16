@@ -29,6 +29,7 @@ const FIELD_CAT = {
   crossPosts: 'crossroads',
   decor: 'decor',
   roads: 'roads',
+  roadsAll: 'roads',
   cars: 'cars',
   carPool: 'cars',
   carFleet: 'cars',

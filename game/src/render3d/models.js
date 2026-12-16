@@ -11,6 +11,7 @@
 // object family, each behind ?gfx=family:variant. Purely cosmetic: reads the zone/hazard data the
 // simulation already produced, never changes it. Math.random is fine here.
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh, withTwin } from './instanced.js';
 import { W, riverEdges, rngInt, hashStr, sledCenterX, sledHalfW } from '../sim/sim.js';
 import { canvasTex, noiseField, slab, std, texCopy, sledTex } from './renderer.js';
 import { gfx } from './flags.js';
@@ -18,6 +19,12 @@ import { gfx } from './flags.js';
 const TAU = Math.PI * 2;
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 const rand = (a, b) => a + Math.random() * (b - a); // particles (each device its own)
+// colours shared by the particles of the emitters that run every frame (only read: Renderer3D's particles)
+const STEAM = Object.freeze([0.92, 0.94, 0.97]);
+const CANNON_SMOKE = Object.freeze([0.36, 0.34, 0.36]);
+const CANNON_EMBERS = [Object.freeze([1, 0.75, 0.2]), Object.freeze([1, 0.4, 0.05])];
+const FROST = Object.freeze([0.85, 0.95, 1]);
+const POWDER = Object.freeze([1, 1, 1]);
 /** Build-time details (lumps of snow, icicles…): seeded by what is built, so that every device builds
  *  the same thing. (a, b) → a number in [a, b). */
 export function seededRand(key) {
@@ -105,6 +112,47 @@ export function* mergeStaticSteps(root, skip = new Set()) {
       at += n;
     }
     root.add(m);
+    out.push(m);
+  }
+  return out;
+}
+/** Inside a part that moves as one (a pivot: an arm, a head, a leg…), its direct child meshes that draw
+ *  alike (same material, shadow flags, render order and layers) become one mesh in the pivot's space: one
+ *  draw call (and one shadow caster) instead of several, and the pivot still moves them together. Meshes
+ *  with children of their own, hidden, instanced or mirrored ones (their triangles would turn inside out)
+ *  stay as they are. The new meshes get userData[tag] (their geometry is theirs to dispose), or, given a
+ *  `cache` (a Map kept with the shared geometries), share the geometry merged from the very same parts
+ *  (same geometries, same matrices) by an earlier build: no merge, nothing to dispose. */
+export function mergePivot(pivot, tag = 'ownGeo', cache = null) {
+  const groups = new Map();
+  for (const o of pivot.children) {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || !o.visible || o.children.length) continue;
+    if (o.customDepthMaterial || o.customDistanceMaterial || o.geometry.morphAttributes.position) continue;
+    if (o.geometry.drawRange.start !== 0 || o.geometry.drawRange.count !== Infinity) continue;
+    o.updateMatrix();
+    if (o.matrix.determinant() <= 0) continue;
+    const k = `${o.material.uuid}|${o.castShadow}|${o.receiveShadow}|${o.renderOrder}|${o.layers.mask}|${o.frustumCulled}`;
+    groups.set(k, [...(groups.get(k) || []), o]);
+  }
+  const out = [];
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const o = list[0];
+    const key = cache && list.map((p) => p.geometry.uuid + ':' + p.matrix.elements.join(',')).join(';');
+    let geo = cache?.get(key);
+    if (!geo) {
+      geo = mergeGeos(list.map((p) => [p.geometry, p.matrix.clone()]));
+      cache?.set(key, geo);
+    }
+    const m = new THREE.Mesh(geo, o.material);
+    m.castShadow = o.castShadow;
+    m.receiveShadow = o.receiveShadow;
+    m.renderOrder = o.renderOrder;
+    m.layers.mask = o.layers.mask;
+    m.frustumCulled = o.frustumCulled;
+    if (!cache) m.userData[tag] = true;
+    for (const p of list) pivot.remove(p);
+    pivot.add(m);
     out.push(m);
   }
   return out;
@@ -349,7 +397,7 @@ export function puff(r, x, y, z, o = {}) {
     age: 0,
     life: o.life ?? 1200,
     size: o.size ?? 6,
-    color: o.color ?? [0.92, 0.94, 0.97],
+    color: o.color ?? STEAM,
     add: Boolean(o.add),
     drag: o.drag ?? 0.985,
     grow: o.grow ?? 1.6,
@@ -374,9 +422,9 @@ export function* buildRail2Steps(kit, z, v, root) {
   // sleepers with wood grain and a dusting of snow on top (instanced)
   const N = 110;
   const woodM = std('#ffffff', { map: woodTex(), roughness: 0.9 });
-  const sl = new THREE.InstancedMesh(g.box, woodM, N);
-  const sn = new THREE.InstancedMesh(g.box, kit.snowSmooth, N);
-  const plates = new THREE.InstancedMesh(g.box, kit.gunmetal, N * 2);
+  const sl = new InstancedMesh(g.box, woodM, N);
+  const sn = new InstancedMesh(g.box, kit.snowSmooth, N);
+  const plates = new InstancedMesh(g.box, kit.gunmetal, N * 2);
   const m4 = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   for (let k = 0; k < N; k++) {
@@ -793,9 +841,9 @@ export class Trees2 {
     const N = 240;
     this.mix = gfx('tree') === 'b';
     const mat = swayMaterial(timeU);
-    this.meshes = [new THREE.InstancedMesh(pineGeo2(), mat, N)];
-    if (this.mix) this.meshes.push(new THREE.InstancedMesh(firGeo(), mat, N), new THREE.InstancedMesh(birchGeo(), mat, N));
-    this.mound = new THREE.InstancedMesh(kit.geo.sphereLo, kit.snowMat, N);
+    this.meshes = [new InstancedMesh(pineGeo2(), mat, N)];
+    if (this.mix) this.meshes.push(new InstancedMesh(firGeo(), mat, N), new InstancedMesh(birchGeo(), mat, N));
+    this.mound = new InstancedMesh(kit.geo.sphereLo, kit.snowMat, N);
     for (const m of [...this.meshes, this.mound]) {
       m.castShadow = m.receiveShadow = true;
       m.frustumCulled = false;
@@ -972,7 +1020,7 @@ export function* buildVillage2Steps(kit, z, root, v) {
   /** Instance indexes per tag (setWrecked). */
   const tagged = (list) => list.reduce((o, it, i) => (it.at(-1) != null && (o[it.at(-1)] ||= []).push(i), o), {});
   if (icicles.length) {
-    const im = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 5).rotateX(Math.PI), kit.iceMat2, icicles.length);
+    const im = new InstancedMesh(new THREE.ConeGeometry(1, 1, 5).rotateX(Math.PI), kit.iceMat2, icicles.length);
     const m4 = new THREE.Matrix4();
     icicles.forEach(([x, y, zz, l], i) =>
       im.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y - l / 2, zz), new THREE.Quaternion(), new THREE.Vector3(0.9, l, 0.9))),
@@ -1057,7 +1105,7 @@ export function* buildVillage2Steps(kit, z, root, v) {
     for (let i = 0; i <= 8; i++) bulbs.push([m.x - 16 + i * 4, 18.5 - Math.sin((i / 8) * Math.PI) * 2.2, m.y + 9.5, BULB[i % 5], 'm:' + mi]);
   }
   if (bulbs.length) {
-    const bm = new THREE.InstancedMesh(g.sphereLo, new THREE.MeshBasicMaterial({ color: 0xffffff }), bulbs.length);
+    const bm = new InstancedMesh(g.sphereLo, new THREE.MeshBasicMaterial({ color: 0xffffff }), bulbs.length);
     const m4 = new THREE.Matrix4();
     bulbs.forEach(([x, y, zz, c], i) => {
       bm.setMatrixAt(i, m4.compose(new THREE.Vector3(x, y, zz), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1)));
@@ -1137,9 +1185,9 @@ export function car2Parts(kit) {
     const marker = new THREE.MeshStandardMaterial();
     const t = new THREE.Group();
     add(t, slab(86, 40, 14, 13, 5).translate(0, 2.5, 0), marker, 0, 0, 0, 1);
-    kit.bumper ||= std('#c9ced8', { roughness: 0.3, metalness: 0.7 });
-    kit.hubcap ||= std('#e9edf3', { roughness: 0.25, metalness: 0.8 });
-    kit.plate ||= std('#ffd60a', { roughness: 0.5 });
+    kit.bumper ||= withTwin(std('#c9ced8', { roughness: 0.3, metalness: 0.7 }));
+    kit.hubcap ||= withTwin(std('#e9edf3', { roughness: 0.25, metalness: 0.8 }));
+    kit.plate ||= withTwin(std('#ffd60a', { roughness: 0.5 }));
     for (const x of [-44, 44]) add(t, slab(4, 38, 5, 2, 1), kit.bumper, x, 3, 0, 1, 1, 1, false);
     for (const x of [-27, 27])
       for (const z of [-20, 20]) {
@@ -1152,15 +1200,17 @@ export function car2Parts(kit) {
     }
     add(t, g.box, kit.plate, 45.6, 5.5, 0, 0.6, 3.2, 9, false);
     // faint light cones in the snowy air (no pool on the ground: unshadowed patches looked fake)
-    kit.coneMat ||= new THREE.MeshBasicMaterial({
-      map: coneTex(),
-      transparent: true,
-      opacity: 0.1,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide,
-      forceSinglePass: true,
-    });
+    kit.coneMat ||= withTwin(
+      new THREE.MeshBasicMaterial({
+        map: coneTex(),
+        transparent: true,
+        opacity: 0.1,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        forceSinglePass: true,
+      }),
+    );
     const coneGeo = new THREE.ConeGeometry(1, 1, 18, 1, true).translate(0, -0.5, 0).rotateZ(Math.PI / 2);
     for (const z of [-13, 13]) {
       const cone = add(t, coneGeo, kit.coneMat, 44, 10, z, 110, 15, 15, false);
@@ -1222,7 +1272,7 @@ export function upgradeCannon(kit, v, fire) {
   const g = kit.geo;
   if (fire) {
     kit.rivet ||= std('#ffc24a', { metalness: 0.9, roughness: 0.25, emissive: 0x3a2000, emissiveIntensity: 0.3 });
-    const rv = new THREE.InstancedMesh(g.sphereLo, kit.rivet, 14);
+    const rv = new InstancedMesh(g.sphereLo, kit.rivet, 14);
     const m4 = new THREE.Matrix4();
     for (let i = 0; i < 14; i++)
       rv.setMatrixAt(
@@ -1248,7 +1298,7 @@ export function upgradeCannon(kit, v, fire) {
           grow: 2.2,
           life: 1400,
           alpha: 0.35,
-          color: [0.36, 0.34, 0.36],
+          color: CANNON_SMOKE,
         });
       if (Math.random() < 0.18)
         puff(r, p.x + rand(-6, 6) * k, 18 * k, p.z + rand(-6, 6) * k, {
@@ -1258,7 +1308,7 @@ export function upgradeCannon(kit, v, fire) {
           life: 700,
           alpha: 1,
           add: true,
-          color: Math.random() < 0.5 ? [1, 0.75, 0.2] : [1, 0.4, 0.05],
+          color: CANNON_EMBERS[Math.random() < 0.5 ? 0 : 1],
         });
     };
   } else {
@@ -1293,7 +1343,7 @@ export function upgradeCannon(kit, v, fire) {
           grow: 1.5,
           life: 1200,
           alpha: 0.22,
-          color: [0.85, 0.95, 1],
+          color: FROST,
         });
     };
   }
@@ -1302,7 +1352,7 @@ export function upgradeCannon(kit, v, fire) {
 // ── BALLS: powder behind snowballs; fireballs fly clean (no smoke trail: the steam comes when they
 // touch the snow or the snowman, see Renderer3D) ─────────────
 export function ballFx(r, b, fire) {
-  if (!fire && Math.random() < 0.08) puff(r, b.x, 3, b.y, { vy: 0.01, size: rand(2, 3.5), grow: 1.2, life: 420, alpha: 0.6, color: [1, 1, 1] });
+  if (!fire && Math.random() < 0.08) puff(r, b.x, 3, b.y, { vy: 0.01, size: rand(2, 3.5), grow: 1.2, life: 420, alpha: 0.6, color: POWDER });
 }
 /** A fireball dies on the snow: a hiss of steam and a few embers. */
 export function fireFizzle(r, x, z, s) {
@@ -1978,6 +2028,22 @@ function netTex() {
     }
   }));
 }
+/** The hay bale's cylinder: the cylinder's own vertices and triangles, its two ends in one group (they
+ *  share a material, and come one after the other in the index): one draw call for both ends, the same
+ *  triangles drawn in the same order. */
+function baleGeo(kit) {
+  if (kit.baleGeo) return kit.baleGeo;
+  const geo = kit.geo.cyl.clone();
+  const [side, ...ends] = geo.groups;
+  geo.clearGroups();
+  geo.addGroup(side.start, side.count, 0);
+  geo.addGroup(
+    ends[0].start,
+    ends.reduce((n, e) => n + e.count, 0),
+    1,
+  );
+  return (kit.baleGeo = geo);
+}
 export function buildBarrier2(kit, b) {
   const g = kit.geo;
   const root = new THREE.Group();
@@ -2011,9 +2077,11 @@ export function buildBarrier2(kit, b) {
       1,
     );
     void net;
+    // one material for every post (they were one each, all alike): the posts of a fence merge into one draw call
+    kit.fencePost ||= std('#ffffff', { map: woodTex(), roughness: 0.9 });
     for (let i = 0; i < posts; i++) {
       const x = -b.w / 2 + i * span;
-      add(root, g.cyl, std('#ffffff', { map: woodTex(), roughness: 0.9 }), x, 14, 0, 2.2, 28, 2.2);
+      add(root, g.cyl, kit.fencePost, x, 14, 0, 2.2, 28, 2.2);
       add(root, g.sphereLo, kit.snowSmooth, x, 28.6, 0, 3, 2.2, 3, false);
     }
     // snow piled against the bottom and lying on the top edge
@@ -2057,7 +2125,7 @@ export function buildBarrier2(kit, b) {
     for (let i = 0; i < n; i++) {
       const x = -b.w / 2 + bw * (i + 0.5);
       const r = Math.min(b.h, 30) / 2;
-      const bale = new THREE.Mesh(g.cyl, [kit.straw, kit.strawEnd, kit.strawEnd]);
+      const bale = new THREE.Mesh(baleGeo(kit), [kit.straw, kit.strawEnd]);
       bale.rotation.x = Math.PI / 2;
       bale.scale.set(r * 1.15, b.h, r * 1.15);
       bale.position.set(x, r * 1.15, 0);

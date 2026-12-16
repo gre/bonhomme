@@ -15,6 +15,7 @@
 // Render only: the simulation never reads any of it.
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { GRIZ_REAR } from '../sim/sim.js';
+import { mergePivot } from './models.js';
 
 const SWIPE_MS = 380; // the swipe of the front paw after a maul
 const REAR_ANGLE = 1.12; // standing up on his hind legs (radians of the body around the hips)
@@ -154,6 +155,10 @@ export function buildGrizzly(kit, h) {
   });
   bear.add(hips);
   bear.traverse((o) => o.isMesh && (o.castShadow = true));
+  // inside each part that moves as one (the den, the body, the head, the jaw, each leg), one mesh per
+  // material: 23 draw calls instead of 41, the same picture (merged once, shared by the next grizzlies)
+  const merged = (kit.grizMerged ||= new Map());
+  for (const p of [den, hips, head, jaw, ...front, ...hind]) mergePivot(p, 'ownGeo', merged);
   bear.scale.setScalar(SIZE);
   bear.position.set(h.x + side * BACK, 0, h.y);
   bear.rotation.y = side < 0 ? 0 : Math.PI; // asleep, his back to the den

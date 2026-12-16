@@ -18,6 +18,7 @@
 // Purely visual. Static parts are merged per material (shared materials cached in the kit); the
 // canvas faces own their material and texture (userData.own: disposed with the chunk).
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh } from './instanced.js';
 import { hashStr } from '../sim/sim.js';
 import { layoutName, fitSize } from '../sim/placards.js';
 import { std } from './renderer.js';
@@ -1000,7 +1001,7 @@ function* decoAmpoules(kit, txt) {
   kit.panBulbGeo ||= new THREE.SphereGeometry(1, 8, 6);
   shared(kit).bulb = kit.panBulbGeo;
   kit.panBulbMat ||= new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const bulbs = new THREE.InstancedMesh(kit.panBulbGeo, kit.panBulbMat, pts.length);
+  const bulbs = new InstancedMesh(kit.panBulbGeo, kit.panBulbMat, pts.length);
   const m4 = new THREE.Matrix4(),
     col = new THREE.Color();
   pts.forEach(

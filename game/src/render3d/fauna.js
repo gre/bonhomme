@@ -14,26 +14,43 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { CHUNK, riverEdges } from '../sim/sim.js';
 import { fauneOf } from '../sim/fauna.js';
 import { elfParts } from './biomes.js';
+import { mergePivot } from './models.js';
 import { audio } from '../audio/audio.js';
 
 function std(color, opts = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...opts });
 }
 
-function buildElfGroup(suit, scale = 0.72) {
+/** An elf (its parts are new geometries, its own: userData.ownGeo, disposed with its chunk). One material
+ *  per colour, shared by every elf (all alike: the same colour and roughness), so that parts of one colour
+ *  merge into one draw call (mergePivot, by whoever places the elf). */
+function buildElfGroup(kit, suit, scale = 0.72) {
   const g = new THREE.Group();
-  const matCache = new Map();
+  const mats = (kit.elfStd ||= new Map());
   for (const pt of elfParts(0, 0, 0, 0, suit)) {
-    let mat = matCache.get(pt.color);
+    let mat = mats.get(pt.color);
     if (!mat) {
       mat = std(pt.color, { roughness: 0.7 });
-      matCache.set(pt.color, mat);
+      mats.set(pt.color, mat);
     }
     const mesh = new THREE.Mesh(pt.geo, mat);
+    mesh.userData.ownGeo = true;
     g.add(mesh);
   }
   g.scale.setScalar(scale);
   return g;
+}
+/** The meshes of `group` (a child of `pivot`, static in it) moved up into `pivot`, their transforms
+ *  composed with the group's: mergePivot(pivot) then merges them with the pivot's other parts. */
+function liftInto(pivot, group) {
+  group.updateMatrix();
+  for (const m of [...group.children]) {
+    m.updateMatrix();
+    m.matrix.premultiply(group.matrix);
+    m.matrix.decompose(m.position, m.quaternion, m.scale);
+    pivot.add(m);
+  }
+  pivot.remove(group);
 }
 
 // Ducks are drawn 1.5x bigger than the original model (#187); the lake's open-water
@@ -150,6 +167,7 @@ export class Faune {
       trunk: new THREE.CylinderGeometry(2.4, 3.2, 10, 6),
       pine: new THREE.ConeGeometry(13, 28, 7),
     };
+    k.fauneMerged = new Map(); // merged parts of the animals (mergePivot), shared by all of them
     k.fauneMat = {
       birdBack: std('#3c6e91', { roughness: 0.7 }),
       birdBelly: std('#f4d35e', { roughness: 0.7 }),
@@ -195,6 +213,7 @@ export class Faune {
   }
 
   #buildFox() {
+    const k = this.kit;
     const g = this.kit.fauneGeo;
     const m = this.kit.fauneMat;
     const root = new THREE.Group();
@@ -213,6 +232,7 @@ export class Faune {
     const earR = new THREE.Mesh(g.foxEar, m.foxFur);
     earR.position.set(1.5, 2.8, 0.2);
     headGrp.add(head, snout, earL, earR);
+    mergePivot(headGrp, 'own', k.fauneMerged); // head and ears: one draw call
     const tailGrp = new THREE.Group();
     tailGrp.position.set(0, 6.4, -5.6);
     const tail = new THREE.Mesh(g.foxTail, m.foxFur);
@@ -239,6 +259,7 @@ export class Faune {
   }
 
   #buildCat(coat) {
+    const k = this.kit;
     const g = this.kit.fauneGeo;
     const m = this.kit.fauneMat;
     const mat = m.cats[coat % m.cats.length];
@@ -253,6 +274,7 @@ export class Faune {
     const earR = new THREE.Mesh(g.catEar, mat);
     earR.position.set(1.3, 2.2, 0);
     headGrp.add(head, earL, earR);
+    mergePivot(headGrp, 'own', k.fauneMerged); // one draw call
     const tail = new THREE.Mesh(g.catTail, mat);
     tail.position.set(0, 3.2, -3.0);
     tail.rotation.x = -0.65;
@@ -261,6 +283,7 @@ export class Faune {
   }
 
   #buildDuck(male) {
+    const k = this.kit;
     const g = this.kit.fauneGeo;
     const m = this.kit.fauneMat;
     const root = new THREE.Group();
@@ -272,6 +295,7 @@ export class Faune {
     const beak = new THREE.Mesh(g.duckBeak, m.beak);
     beak.position.set(0, 3.3, 4.6);
     root.add(body, head, beak);
+    mergePivot(root, 'own', k.fauneMerged); // a female's body and head: one draw call
     root.scale.setScalar(DUCK_SCALE);
     return { root };
   }
@@ -334,10 +358,10 @@ export class Faune {
       rec.parts.ducks = ducks;
     } else if (spec.kind === 'lutins_cadeau') {
       const pair = new THREE.Group();
-      const elfA = buildElfGroup(spec.extra?.suitA || '#2f9e44', 0.68);
+      const elfA = buildElfGroup(this.kit, spec.extra?.suitA || '#2f9e44', 0.68);
       elfA.position.set(-8, 0, 0);
       elfA.rotation.y = Math.PI / 2;
-      const elfB = buildElfGroup(spec.extra?.suitB || '#d62828', 0.68);
+      const elfB = buildElfGroup(this.kit, spec.extra?.suitB || '#d62828', 0.68);
       elfB.position.set(8, 0, 0);
       elfB.rotation.y = -Math.PI / 2;
       const gift = new THREE.Mesh(g.gift, m.giftBox);
@@ -348,6 +372,10 @@ export class Faune {
       r2.rotation.y = Math.PI / 2;
       r2.position.set(0, 7.5, 0);
       pair.add(elfA, elfB, gift, r1, r2);
+      // the pair walks as one: both elves, the gift and its ribbons merged per material (27 draw calls to 10)
+      liftInto(pair, elfA);
+      liftInto(pair, elfB);
+      mergePivot(pair);
       grp.add(pair);
       rec.parts.pair = pair;
     } else if (spec.kind === 'lutin_sapin') {
@@ -355,7 +383,8 @@ export class Faune {
       trunk.position.y = 5;
       const pine = new THREE.Mesh(g.pine, m.pine);
       pine.position.y = 20;
-      const elf = buildElfGroup(spec.extra?.suit || '#2f9e44', 0.68);
+      const elf = buildElfGroup(this.kit, spec.extra?.suit || '#2f9e44', 0.68);
+      mergePivot(elf); // 12 draw calls to 8
       elf.position.set(0, 0, -6);
       elf.rotation.y = spec.side < 0 ? -Math.PI / 2 : Math.PI / 2;
       grp.add(trunk, pine, elf);
@@ -398,6 +427,7 @@ export class Faune {
     for (const [k, ch] of this.chunks) {
       if (!want.has(k)) {
         this.scene.remove(ch.root);
+        ch.root.traverse((o) => o.userData.ownGeo && o.geometry.dispose()); // the elves' own and merged geometries
         this.chunks.delete(k);
       } else {
         ch.root.visible = true;

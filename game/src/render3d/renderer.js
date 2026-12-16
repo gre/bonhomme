@@ -20,6 +20,7 @@
 //            less on the biggest surface; the albedo grain and the trails' relief stay)
 // The look v2 (gfx2.js, flags in gfxflags.js) is the default; ?gfx=v1&trace=0 shows the v1 look.
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh, withTwin, twinOf } from './instanced.js';
 import {
   W,
   CHUNK,
@@ -678,29 +679,31 @@ function makeKit(quality) {
   snow.albedo.repeat.set(1, 1);
   const kit = {
     snowTex: snow,
-    snowMat: new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.78,
-      metalness: 0,
-      normalMap: snow.normal,
-      normalScale: new THREE.Vector2(0.35, 0.35),
-    }),
-    snowSmooth: new THREE.MeshStandardMaterial({ color: 0xf7fbff, roughness: 0.62 }),
+    snowMat: withTwin(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.78,
+        metalness: 0,
+        normalMap: snow.normal,
+        normalScale: new THREE.Vector2(0.35, 0.35),
+      }),
+    ),
+    snowSmooth: withTwin(new THREE.MeshStandardMaterial({ color: 0xf7fbff, roughness: 0.62 })),
     coal: new THREE.MeshStandardMaterial({ color: 0x14161c, roughness: 0.5 }),
     carrot: new THREE.MeshStandardMaterial({ color: 0xff7a12, roughness: 0.55 }),
     leaf: new THREE.MeshStandardMaterial({ color: 0x2f8f46, roughness: 0.7 }),
-    wood: new THREE.MeshStandardMaterial({ color: 0x6a4a2e, roughness: 0.9 }),
+    wood: withTwin(new THREE.MeshStandardMaterial({ color: 0x6a4a2e, roughness: 0.9 })),
     stick: new THREE.MeshStandardMaterial({ color: 0x5a3d24, roughness: 0.95 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0x18202e, roughness: 0.12, metalness: 0.7 }),
-    rubber: new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85 }),
-    headlight: new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0xfff0c8, emissiveIntensity: 3 }),
-    taillight: new THREE.MeshStandardMaterial({ color: 0x8a0f16, emissive: 0xff2a2a, emissiveIntensity: 2 }),
+    glass: withTwin(new THREE.MeshStandardMaterial({ color: 0x18202e, roughness: 0.12, metalness: 0.7 })),
+    rubber: withTwin(new THREE.MeshStandardMaterial({ color: 0x15161a, roughness: 0.85 })),
+    headlight: withTwin(new THREE.MeshStandardMaterial({ color: 0xfff6dc, emissive: 0xfff0c8, emissiveIntensity: 3 })),
+    taillight: withTwin(new THREE.MeshStandardMaterial({ color: 0x8a0f16, emissive: 0xff2a2a, emissiveIntensity: 2 })),
     // cannons: glossy painted bodies (blue = snow, red = fire), dark gunmetal barrels, glowing cores
     snowPaint: new THREE.MeshStandardMaterial({ color: 0x2a86f0, roughness: 0.32, metalness: 0.15 }),
     firePaint: new THREE.MeshStandardMaterial({ color: 0xe0281a, roughness: 0.34, metalness: 0.15 }),
     snowTrim: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, emissive: 0x7fc8ff, emissiveIntensity: 0.25 }),
     fireTrim: new THREE.MeshStandardMaterial({ color: 0xffc21a, roughness: 0.4, emissive: 0xff9a00, emissiveIntensity: 0.35 }),
-    gunmetal: new THREE.MeshStandardMaterial({ color: 0x2e3442, roughness: 0.42, metalness: 0.55 }),
+    gunmetal: withTwin(new THREE.MeshStandardMaterial({ color: 0x2e3442, roughness: 0.42, metalness: 0.55 })),
     outline: new THREE.MeshBasicMaterial({ color: 0x14203a, side: THREE.BackSide }),
     ice: new THREE.MeshStandardMaterial({ color: 0xd8f4ff, roughness: 0.15, metalness: 0, emissive: 0x38b6ff, emissiveIntensity: 0.9 }),
     ember: new THREE.MeshStandardMaterial({ color: 0xff9a1a, emissive: 0xff6000, emissiveIntensity: 1.8 }),
@@ -710,33 +713,37 @@ function makeKit(quality) {
       m.repeat.set(2600 / 128, 1);
       return new THREE.MeshStandardMaterial({ map: m, roughness: 0.72, metalness: 0.05, color: 0xd8dfec });
     })(),
-    paint: new THREE.MeshStandardMaterial({ color: 0xf4f6fa, roughness: 0.5, emissive: 0x30343c, emissiveIntensity: 0.25 }),
-    pineA: new THREE.MeshStandardMaterial({ color: 0x1f6646, roughness: 0.9, flatShading: true }),
-    pineB: new THREE.MeshStandardMaterial({ color: 0x2c8257, roughness: 0.9, flatShading: true }),
-    blob: new THREE.MeshBasicMaterial({
-      map: radialTex([
-        [0, 'rgba(54,84,132,0.44)'],
-        [0.55, 'rgba(64,98,150,0.22)'],
-        [1, 'rgba(74,111,165,0)'],
-      ]),
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-    }),
+    paint: withTwin(new THREE.MeshStandardMaterial({ color: 0xf4f6fa, roughness: 0.5, emissive: 0x30343c, emissiveIntensity: 0.25 })),
+    pineA: withTwin(new THREE.MeshStandardMaterial({ color: 0x1f6646, roughness: 0.9, flatShading: true })),
+    pineB: withTwin(new THREE.MeshStandardMaterial({ color: 0x2c8257, roughness: 0.9, flatShading: true })),
+    blob: withTwin(
+      new THREE.MeshBasicMaterial({
+        map: radialTex([
+          [0, 'rgba(54,84,132,0.44)'],
+          [0.55, 'rgba(64,98,150,0.22)'],
+          [1, 'rgba(74,111,165,0)'],
+        ]),
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      }),
+    ),
     // #83: contact shadow, right under a shape (every level, real shadows or not): small, dense, night blue
-    contact: new THREE.MeshBasicMaterial({
-      map: radialTex([
-        [0, 'rgba(20,48,96,0.52)'],
-        [0.5, 'rgba(20,48,96,0.48)'],
-        [0.75, 'rgba(20,48,96,0.2)'],
-        [1, 'rgba(20,48,96,0)'],
-      ]),
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    }),
+    contact: withTwin(
+      new THREE.MeshBasicMaterial({
+        map: radialTex([
+          [0, 'rgba(20,48,96,0.52)'],
+          [0.5, 'rgba(20,48,96,0.48)'],
+          [0.75, 'rgba(20,48,96,0.2)'],
+          [1, 'rgba(20,48,96,0)'],
+        ]),
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      }),
+    ),
     contrast: CONTRAST,
     pineShadow: new THREE.MeshBasicMaterial({
       map: winterShadowTex(),
@@ -806,6 +813,45 @@ function buildLantern(kit, frame, glass) {
   add(g.cone, frame, 0, 0.22, 0, 0.15, 0.14, 0.15);
   add(g.box, frame, 0, 0.4, 0, 0.03, 0.18, 0.03);
   return lamp;
+}
+const IDENTITY = new THREE.Matrix4();
+/** A mesh whose depth copy can share a buffer: whole plain float positions, no instances, no morphs. */
+function plainPositions(o) {
+  const g = o.geometry;
+  const P = g.attributes.position;
+  return (
+    !o.isInstancedMesh &&
+    !g.morphAttributes.position &&
+    g.drawRange.start === 0 &&
+    g.drawRange.count === Infinity &&
+    !P.isInterleavedBufferAttribute &&
+    P.array instanceof Float32Array
+  );
+}
+/** The positions of these geometries end to end, bit for bit, and their triangles in the same order. */
+function concatPositions(geos) {
+  let nv = 0;
+  let ni = 0;
+  for (const g of geos) {
+    nv += g.attributes.position.count;
+    ni += g.index ? g.index.count : g.attributes.position.count;
+  }
+  const pos = new Float32Array(nv * 3);
+  const idx = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+  let at = 0;
+  let oi = 0;
+  for (const g of geos) {
+    const P = g.attributes.position;
+    pos.set(P.array.subarray(0, P.count * 3), at * 3);
+    if (g.index) for (let k = 0; k < g.index.count; k++) idx[oi++] = at + g.index.getX(k);
+    else for (let k = 0; k < P.count; k++) idx[oi++] = at + k;
+    at += P.count;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setIndex(new THREE.BufferAttribute(idx, 1));
+  out.computeBoundingSphere();
+  return out;
 }
 /** `merge` (the snowmen of the run, not the previews nor the giant, which pick parts by name): the
  *  still parts are merged per material (~38 meshes → ~12; a ghost's own translucent copies are shared
@@ -1101,24 +1147,7 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
     G2.mergeStatic(body, new Set([...arms, tail]));
     // the moving parts keep their pivot: inside each, the pieces with the same material and shadow
     // flag become one (fringe of the scarf tail, twig fingers, mitten and thumb)
-    for (const pivot of [...arms, tail]) {
-      const groups = new Map();
-      for (const o of pivot.children) {
-        if (!o.isMesh || !o.visible || o.children.length) continue;
-        const k = o.material.uuid + o.castShadow;
-        groups.set(k, [...(groups.get(k) || []), o]);
-      }
-      for (const list of groups.values()) {
-        if (list.length < 2) continue;
-        const parts = list.map((o) => (o.updateMatrix(), [o.geometry, o.matrix.clone()]));
-        const m = new THREE.Mesh(G2.mergeGeos(parts), list[0].material);
-        m.castShadow = list[0].castShadow;
-        m.receiveShadow = list[0].receiveShadow;
-        m.userData.ownGeo = true;
-        for (const o of list) pivot.remove(o);
-        pivot.add(m);
-      }
-    }
+    for (const pivot of [...arms, tail]) G2.mergePivot(pivot);
   }
   let mats2 = mats;
   if (echo && lite) {
@@ -1165,22 +1194,34 @@ function buildSnowman(kit, skinId, echo = false, merge = false, lite = false, fa
   if (echo) {
     // Whole-object transparency: a depth-only copy is drawn at the end of the opaque pass, then
     // the translucent colours only keep the front surface (no inner parts seen through).
-    const twins = [];
+    // One copy per part that moves as one (the body, each arm, the scarf tail) for its meshes placed in
+    // it with no transform of their own (the merged ones, the tail itself): their vertices copied as they
+    // are, drawn with the same matrix, so the copy writes exactly the depths their colours are tested
+    // against. Any other mesh keeps its own copy.
+    const depthOnly = (kit.depthOnly ||= new THREE.MeshBasicMaterial({ colorWrite: false }));
+    const frames = new Map([body, ...arms, tail].map((f) => [f, []]));
+    const own = [];
     body.traverse((o) => {
       if (!o.isMesh) return;
-      const t = new THREE.Mesh(o.geometry, kit.depthOnly || (kit.depthOnly = new THREE.MeshBasicMaterial({ colorWrite: false })));
-      t.renderOrder = 10;
       o.renderOrder = 11;
-      twins.push([o, t]);
+      const f = o === tail ? tail : o.parent;
+      if (frames.has(f) && o.visible && (o === tail || (o.updateMatrix(), o.matrix.equals(IDENTITY))) && plainPositions(o)) frames.get(f).push(o);
+      else own.push(o);
     });
-    for (const [o, t] of twins) {
-      t.position.copy(o.position);
-      t.rotation.copy(o.rotation);
-      t.scale.copy(o.scale);
+    for (const [f, list] of frames) {
+      if (list.length < 2) {
+        own.push(...list);
+        continue;
+      }
+      const t = new THREE.Mesh(concatPositions(list.map((o) => o.geometry)), depthOnly);
+      t.renderOrder = 10;
+      t.userData.ownGeo = true;
+      f.add(t);
+    }
+    for (const o of own) {
+      const t = new THREE.Mesh(o.geometry, depthOnly);
+      t.renderOrder = 10;
       o.add(t);
-      t.position.set(0, 0, 0);
-      t.rotation.set(0, 0, 0);
-      t.scale.set(1, 1, 1);
     }
   }
   body.rotation.order = 'YXZ'; // yaw (facing) first, then the roll around its own side axis
@@ -1309,6 +1350,30 @@ function buildCannon(kit, fire, count) {
   root.add(blob);
   return { root, head, barrels, core, blob };
 }
+/** One mesh per material inside each part that moves as one: the body (base and dome, their two
+ *  outlines), and under the turning head the barrels that never move on their own, flattened into the
+ *  head (all of them when the cannon never recoils: only barrel 0 does, and only for a fast cannon,
+ *  #updateCannons). The merged geometries are shared by every cannon of the same build (`cache`):
+ *  nothing to dispose. Called once the cannon is upgraded (its crystals, rivets and glow are in). */
+function mergeCannon(v, recoils, cache) {
+  const keep = recoils ? 1 : 0;
+  for (let j = keep; j < v.barrels.length; j++) {
+    const inner = v.barrels[j];
+    const b = inner.parent;
+    b.updateMatrix();
+    inner.updateMatrix();
+    for (const m of [...inner.children]) {
+      m.updateMatrix();
+      m.matrix.premultiply(inner.matrix).premultiply(b.matrix);
+      m.matrix.decompose(m.position, m.quaternion, m.scale);
+      v.head.add(m);
+    }
+    v.head.remove(b);
+  }
+  v.barrels.length = keep;
+  G2.mergePivot(v.root, 'ownGeo', cache);
+  G2.mergePivot(v.head, 'ownGeo', cache);
+}
 
 // ── barriers: orange snow fence (slats between wooden posts) or hay bale, snow on top ──
 function slatTex() {
@@ -1423,6 +1488,7 @@ function flatBale(kit, v, st, id) {
     m.castShadow = !snow;
     flat.add(m);
   }
+  G2.mergePivot(flat); // one mesh per material (its geometries go with the barrier's merged ones)
   v.root.add(flat);
   return flat;
 }
@@ -1941,7 +2007,7 @@ function* buildZoneSteps(kit, z) {
     bed.position.set(W / 2, 0.25, cy);
     bed.receiveShadow = true;
     root.add(bed, softEdge(kit, LEN, z.y0, -1), softEdge(kit, LEN, z.y1, 1));
-    const sleepers = new THREE.InstancedMesh(g.box, kit.wood, 110);
+    const sleepers = new InstancedMesh(g.box, kit.wood, 110);
     const m4 = new THREE.Matrix4();
     for (let k = 0; k < 110; k++)
       sleepers.setMatrixAt(k, m4.compose(new THREE.Vector3(-900 + k * 20, 0.8, cy), new THREE.Quaternion(), new THREE.Vector3(7, 1.2, h - 8)));
@@ -2095,7 +2161,7 @@ function buildHazard(kit, h, opt = {}) {
       // rules ≥ 22: the piles of snow it leaves beside its lane (placed by plowPiles)
       // the ridge it pushes aside: lumps of mixed sizes, shown from where it came in to its blade
       const LUMPS = 52;
-      v.ridge = new THREE.InstancedMesh(ridgeGeo, kit.snowSmooth, LUMPS);
+      v.ridge = new InstancedMesh(ridgeGeo, kit.snowSmooth, LUMPS);
       v.ridge.castShadow = v.ridge.receiveShadow = true;
       v.ridge.frustumCulled = false;
       v.ridge.visible = false;
@@ -2114,7 +2180,7 @@ function buildHazard(kit, h, opt = {}) {
       // rules ≥ 24 (retour 29): a ridge on each side that stays, from beyond the screen's edges; the piles
       // stay too, two layers at most, in one draw call
       const SL = 120;
-      v.ridge2 = new THREE.InstancedMesh(ridgeGeo, kit.snowSmooth, SL * 2);
+      v.ridge2 = new InstancedMesh(ridgeGeo, kit.snowSmooth, SL * 2);
       v.ridge2.castShadow = v.ridge2.receiveShadow = true;
       v.ridge2.frustumCulled = false;
       v.ridge2.visible = false;
@@ -2130,7 +2196,7 @@ function buildHazard(kit, h, opt = {}) {
       });
       v.ridge2Key = '';
       root.add(v.ridge2);
-      v.stacks = new THREE.InstancedMesh(ridgeGeo, kit.snowSmooth, 6 * STACK_LUMPS.length);
+      v.stacks = new InstancedMesh(ridgeGeo, kit.snowSmooth, 6 * STACK_LUMPS.length);
       v.stacks.castShadow = v.stacks.receiveShadow = true;
       v.stacks.frustumCulled = false;
       v.stacks.visible = false;
@@ -2300,7 +2366,7 @@ function buildPickup(kit, it) {
   root.position.set(it.x, 0, it.y);
   const spin = new THREE.Group();
   root.add(spin);
-  kit.goldMat ||= new THREE.MeshStandardMaterial({ color: 0xffc94a, emissive: 0xc07a00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6 });
+  kit.goldMat ||= withTwin(new THREE.MeshStandardMaterial({ color: 0xffc94a, emissive: 0xc07a00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6 }));
   let h = 10;
   if (it.kind === 'flake') {
     for (let k = 0; k < 3; k++) {
@@ -2484,10 +2550,12 @@ class PointBuffer {
     this.rgba[i * 4 + 2] = b;
     this.rgba[i * 4 + 3] = a;
   }
-  commit(count) {
+  /** `keep`: stays in the frame with no point (the shader warm-up: its program compiles), otherwise out of it. */
+  commit(count, keep = false) {
     const was = this.count;
     this.count = count;
     this.geo.setDrawRange(0, count);
+    this.points.visible = count > 0 || keep; // nothing to draw: three would still set up its program
     if (!count && !was) return; // nothing drawn, nothing to send
     // only the points in use go to the GPU (fire glows: 1500 slots, 48 kB, usually a few dozen in use)
     for (const k of ['position', 'size', 'rgba']) sendFirst(this.geo.attributes[k], count);
@@ -2701,6 +2769,9 @@ function stepParticle(p, dt) {
   p.vz *= k;
 }
 const P0 = () => performance.now();
+/** Colours shared by the particles of the emitters that run every frame (never changed: only read, by
+ *  #updateParticles), instead of a new array per particle. */
+const FIRE_SPARKS = [Object.freeze([1, 0.82, 0.2]), Object.freeze([1, 0.38, 0.04])];
 const AHEAD = 520; // world units built and running beyond the top edge of the view
 /** World units beyond the top edge of the view where the build jobs of the map pieces and decor start
  *  (jobs.js): finished long before they come into view, even at full speed on a belt or a roll. */
@@ -2763,6 +2834,7 @@ export class Renderer3D {
     this.#setupParticles();
     this.roads = new Map();
     this.cannons = new Map();
+    this.cannonGeo = new Map(); // the cannons' merged geometries, shared by every cannon (mergeCannon)
     this.cars = new Map();
     this.carPool = [];
     this.men = new Map(); // id -> snowman view
@@ -2809,7 +2881,7 @@ export class Renderer3D {
         // blue hour: the warm lights carry the scene
         this.kit.windowMat ||= new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0xffb84a, emissiveIntensity: 2.4 });
         this.kit.windowMat2 ||= new THREE.MeshStandardMaterial({ color: 0xffe9a8, emissive: 0xffb84a, emissiveIntensity: 2.6 });
-        this.kit.headlight.emissiveIntensity = 5;
+        twinOf(this.kit.headlight).emissiveIntensity = this.kit.headlight.emissiveIntensity = 5;
         this.kit.lampGlow.opacity = 1;
         this.night = true;
       }
@@ -2974,6 +3046,11 @@ export class Renderer3D {
     blob.scale.set(BW + 50, 1, 150);
     blob.position.set(0, 0.35, -60);
     root.add(blob);
+    // one mesh per material inside each part that moves as one (the board leans as one, the whole easel
+    // is placed, turned and scaled as one): the snow on top and its drips, the legs and the strut, the
+    // two mounds (12 draw calls to 6 with the blob shadow, 8 shadow casters to 3)
+    G2.mergePivot(tilt);
+    G2.mergePivot(root);
     root.visible = false;
     return { root, face, blob, key: null, w: BW };
   }
@@ -3157,8 +3234,8 @@ export class Renderer3D {
     const { kit } = this;
     const g = kit.geo;
     // fences
-    this.posts = new THREE.InstancedMesh(g.cyl, kit.wood, 120);
-    this.postCaps = new THREE.InstancedMesh(g.sphereLo, kit.snowSmooth, 120);
+    this.posts = new InstancedMesh(g.cyl, kit.wood, 120);
+    this.postCaps = new InstancedMesh(g.sphereLo, kit.snowSmooth, 120);
     this.posts.castShadow = true;
     this.posts.frustumCulled = this.postCaps.frustumCulled = false;
     this.edgeRopes = new EdgeRopes(kit.wood, this.scene); // retour #45: posts that lean, rope sagging between them (bords3d.js)
@@ -3166,13 +3243,13 @@ export class Renderer3D {
     // pines: trunk + 3 foliage layers + snow, instanced
     const N = 220;
     this.pines = {
-      trunk: new THREE.InstancedMesh(g.cyl, kit.wood, N),
-      a: new THREE.InstancedMesh(g.cone7, kit.pineA, N),
-      b: new THREE.InstancedMesh(g.cone7, kit.pineB, N),
-      c: new THREE.InstancedMesh(g.cone7, kit.pineA, N),
-      s1: new THREE.InstancedMesh(g.cone7, kit.snowSmooth, N),
-      s2: new THREE.InstancedMesh(g.cone7, kit.snowSmooth, N),
-      mound: new THREE.InstancedMesh(g.sphereLo, kit.snowMat, N),
+      trunk: new InstancedMesh(g.cyl, kit.wood, N),
+      a: new InstancedMesh(g.cone7, kit.pineA, N),
+      b: new InstancedMesh(g.cone7, kit.pineB, N),
+      c: new InstancedMesh(g.cone7, kit.pineA, N),
+      s1: new InstancedMesh(g.cone7, kit.snowSmooth, N),
+      s2: new InstancedMesh(g.cone7, kit.snowSmooth, N),
+      mound: new InstancedMesh(g.sphereLo, kit.snowMat, N),
     };
     for (const m of Object.values(this.pines)) {
       m.castShadow = true;
@@ -3187,9 +3264,9 @@ export class Renderer3D {
     this.wildfire = new Wildfire();
     this.borderPines = [];
     this.charPines = {
-      trunk: new THREE.InstancedMesh(g.cyl, kit.charWood, 48),
-      burn: new THREE.InstancedMesh(g.cone7, kit.burnPine, 144),
-      char: new THREE.InstancedMesh(g.cone7, kit.charPine, 144),
+      trunk: new InstancedMesh(g.cyl, kit.charWood, 48),
+      burn: new InstancedMesh(g.cone7, kit.burnPine, 144),
+      char: new InstancedMesh(g.cone7, kit.charPine, 144),
     };
     for (const m of Object.values(this.charPines)) {
       m.castShadow = m.receiveShadow = true;
@@ -3200,7 +3277,7 @@ export class Renderer3D {
     }
     this.pineCell = null;
     this.fenceCell = null;
-    this.pineShadows = new THREE.InstancedMesh(g.plane, kit.pineShadow, 512);
+    this.pineShadows = new InstancedMesh(g.plane, kit.pineShadow, 512);
     this.pineShadows.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.pineShadows.frustumCulled = false;
     this.pineShadows.count = 0;
@@ -3213,23 +3290,19 @@ export class Renderer3D {
 
   #setupBalls() {
     const { kit } = this;
-    this.snowballs = new THREE.InstancedMesh(
-      this.q?.snowballLo ? kit.geo.sphereLo : kit.geo.sphere,
-      gfx('ball') ? G2.snowballMaterial(kit) : kit.snowSmooth,
-      1500,
-    );
+    this.snowballs = new InstancedMesh(this.q?.snowballLo ? kit.geo.sphereLo : kit.geo.sphere, gfx('ball') ? G2.snowballMaterial(kit) : kit.snowSmooth, 1500);
     this.snowballs.castShadow = true;
     this.snowballs.receiveShadow = true;
     this.snowballs.frustumCulled = false;
-    this.fireballs = new THREE.InstancedMesh(kit.geo.sphereLo, fireballMaterial(), 1500);
+    this.fireballs = new InstancedMesh(kit.geo.sphereLo, fireballMaterial(), 1500);
     this.fireballs.frustumCulled = false;
     this.fireGlow = new PointBuffer(1500, pointsMaterial());
     this.fireHalo = new PointBuffer(1500, pointsMaterial({ additive: true }));
     this.scene.add(this.fireHalo.points);
-    this.ballBlobs = new THREE.InstancedMesh(kit.geo.plane, kit.blob, 1500);
+    this.ballBlobs = new InstancedMesh(kit.geo.plane, kit.blob, 1500);
     this.ballBlobs.frustumCulled = false;
     // #83: contact shadows of the snowballs and the pickups (every level), one draw call
-    this.contacts = new THREE.InstancedMesh(kit.geo.plane, kit.contact, 1600);
+    this.contacts = new InstancedMesh(kit.geo.plane, kit.contact, 1600);
     this.contacts.frustumCulled = false;
     this.contacts.count = 0;
     this.contacts.visible = CONTRAST;
@@ -4167,8 +4240,15 @@ export class Renderer3D {
     this.time += dt;
     for (const [id, a] of this.deathAnims) this.#updateDeathAnim(id, a, dt);
     if (this.wrecks?.length || this.debris?.live) this.#stepWrecks(dt);
-    for (const p of this.fx) stepParticle(p, dt);
-    this.fx = this.fx.filter((p) => p.age < p.life);
+    // stepped and the dead ones dropped in place (no new array every frame)
+    const fx = this.fx;
+    let w = 0;
+    for (let i = 0; i < fx.length; i++) {
+      const p = fx[i];
+      stepParticle(p, dt);
+      if (p.age < p.life) fx[w++] = p;
+    }
+    fx.length = w;
     this.splashes.update(dt);
     for (const t of this.texts) {
       if (!t.sprite.visible) continue;
@@ -4436,6 +4516,13 @@ export class Renderer3D {
     this.crowd.update(wt, zTop, zBot, view.me && !sim.p.dead && sim.tick > 0 ? sim.p : null, this.q.crowdDensity ?? 1, this.fires);
     this.mounds.update(this, chunks, sim, zPre, zBot, wt);
     this.fogBanks.update(sim.seed, chunks, zPre, zBot, this.q.fogBanks ?? this.quality !== 'low');
+    {
+      // empty: out of the frame, except during the shader warm-up (as the balls, #updateBalls)
+      const warm = !this.warm?.done;
+      this.mounds.heap.visible = this.mounds.heap.count > 0 || warm;
+      this.mounds.shovel.visible = this.mounds.shovel.count > 0 || warm;
+      this.fogBanks.mesh.visible = this.fogBanks.mesh.count > 0 || warm;
+    }
     // snowstorm: over the map piece the view is centred on
     let stormT = 0;
     const midZ = (zTop + zBot) / 2;
@@ -4467,6 +4554,7 @@ export class Renderer3D {
     this.#updateHazards(chunks, sim, zPre, zBot, wt);
     this.#updateCars(chunks, sim, zPre, zBot);
     this.#updateBalls(sim, zPre, zBot);
+    this.splashes.mesh.visible = this.splashes.mesh.count > 0 || !this.warm?.done; // (as the balls)
     this.#updateMarkers(view, zTop, zBot);
     this.#updateCarrots(view.carrots || [], zTop, zBot, sim.seed, zPre);
     this.sign.set(view.village || '', view.village && view.village !== 'Course !' ? villageAltitude(view.village) : 0); // altitude from the name: the same for everybody
@@ -4502,37 +4590,19 @@ export class Renderer3D {
   #updateRoads(chunks, zTop, zBot) {
     const { kit } = this;
     const want = new Set();
+    let changed = false;
     for (const c of chunks) {
       const ys = new Set(c.roads.map((r) => r.y));
       for (const r of c.roads) {
         if (r.y > zBot + 100 || r.y + ROAD_H < zTop - 100) continue;
         want.add(r.id);
         if (this.roads.has(r.id)) continue;
+        changed = true;
         const g = new THREE.Group();
         const LEN = 2600;
-        const top = new THREE.Mesh(kit.geo.box, kit.roadAsphalt);
-        top.scale.set(LEN, 1, ROAD_H);
-        top.position.set(W / 2, -0.45, r.y + ROAD_H / 2);
-        top.receiveShadow = true;
-        g.add(top);
-        if (ys.has(r.y - ROAD_H)) {
-          const dashes = new THREE.InstancedMesh(kit.geo.box, kit.paint, 66);
-          const m = new THREE.Matrix4();
-          for (let i = 0; i < 66; i++)
-            dashes.setMatrixAt(i, m.compose(new THREE.Vector3(-1000 + i * 40, 0.2, r.y), new THREE.Quaternion(), new THREE.Vector3(22, 0.3, 2.4)));
-          dashes.receiveShadow = true;
-          g.add(dashes);
-        }
-        // the snowmen's trails stay visible on the asphalt, a little melted (trails.js, roadTrailMaterial)
-        if (this.trails) {
-          (kit.roadTrailMat ||= roadTrailMaterial(this.trails)).visible = (this.q?.roadTrail ?? 1) !== 0;
-          const tl = new THREE.Mesh(kit.geo.plane, kit.roadTrailMat);
-          tl.scale.set(W + 400, 1, ROAD_H);
-          tl.position.set(W / 2, 0.4, r.y + ROAD_H / 2);
-          tl.receiveShadow = true;
-          tl.renderOrder = 1;
-          g.add(tl);
-        }
+        // its asphalt top, lane dashes (a road right above it) and trail overlay: merged with those of the
+        // other roads in range (#mergeRoads); its shoulders stay here
+        g.userData.road = { y: r.y, dashes: ys.has(r.y - ROAD_H) };
         for (const [edge, side] of [
           [r.y, -1],
           [r.y + ROAD_H, 1],
@@ -4564,6 +4634,7 @@ export class Renderer3D {
     }
     for (const [id, g] of this.roads) {
       if (want.has(id)) continue;
+      changed = true;
       this.scene.remove(g);
       g.traverse((o) => {
         if (o.isInstancedMesh) o.dispose();
@@ -4585,6 +4656,50 @@ export class Renderer3D {
         }
       });
       this.roads.delete(id);
+    }
+    if (changed) this.#mergeRoads();
+  }
+
+  /** The asphalt tops, the lane dashes and the trail overlays of all the roads in range: one draw call
+   *  each instead of one per road (roads never move, and share these materials), built again when the set
+   *  of roads changes (a few times per km: a few boxes and planes). The tops and the overlays are merged in
+   *  world space, from the matrices the separate meshes had; the dashes stay instances, with the same
+   *  instance matrices. The tops nearest the camera first: the order three drew the separate tops in (same
+   *  material: sorted near to far). The overlays never overlap one another. The shoulders stay one mesh
+   *  each (see-through: three sorts them one by one against the other see-through things). */
+  #mergeRoads() {
+    const { kit } = this;
+    const all = (this.roadsAll ||= new THREE.Group());
+    if (!all.parent) this.scene.add(all);
+    for (const o of [...all.children]) {
+      all.remove(o);
+      if (o.isInstancedMesh) o.dispose();
+      else o.geometry.dispose();
+    }
+    const list = [...this.roads.values()].map((g) => g.userData.road).sort((a, b) => b.y - a.y);
+    if (!list.length) return;
+    const q0 = new THREE.Quaternion();
+    const at = (x, y, z, sx, sy, sz) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q0, new THREE.Vector3(sx, sy, sz));
+    const top = new THREE.Mesh(G2.mergeGeos(list.map((r) => [kit.geo.box, at(W / 2, -0.45, r.y + ROAD_H / 2, 2600, 1, ROAD_H)])), kit.roadAsphalt);
+    top.receiveShadow = true;
+    all.add(top);
+    const dashed = list.filter((r) => r.dashes);
+    if (dashed.length) {
+      const dashes = new InstancedMesh(kit.geo.box, kit.paint, 66 * dashed.length);
+      const m = new THREE.Matrix4();
+      let k = 0;
+      for (const r of dashed)
+        for (let i = 0; i < 66; i++) dashes.setMatrixAt(k++, m.compose(new THREE.Vector3(-1000 + i * 40, 0.2, r.y), q0, new THREE.Vector3(22, 0.3, 2.4)));
+      dashes.receiveShadow = true;
+      all.add(dashes);
+    }
+    // the snowmen's trails stay visible on the asphalt, a little melted (trails.js, roadTrailMaterial)
+    if (this.trails) {
+      (kit.roadTrailMat ||= roadTrailMaterial(this.trails)).visible = (this.q?.roadTrail ?? 1) !== 0;
+      const tl = new THREE.Mesh(G2.mergeGeos(list.map((r) => [kit.geo.plane, at(W / 2, 0.4, r.y + ROAD_H / 2, W + 400, 1, ROAD_H)])), kit.roadTrailMat);
+      tl.receiveShadow = true;
+      tl.renderOrder = 1;
+      all.add(tl);
     }
   }
 
@@ -4912,7 +5027,9 @@ export class Renderer3D {
       this.pickups.delete(id);
     }
     if (flakes) {
-      this.kit.goldMat ||= new THREE.MeshStandardMaterial({ color: 0xffc94a, emissive: 0xc07a00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6 }); // as buildPickup
+      this.kit.goldMat ||= withTwin(
+        new THREE.MeshStandardMaterial({ color: 0xffc94a, emissive: 0xc07a00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.6 }),
+      ); // as buildPickup
       (this.flakeFleet ||= new FlakeFleet(this.kit, this.scene, HALO.flake)).update(flakes, time, !this.warm?.done);
     }
   }
@@ -5297,7 +5414,7 @@ export class Renderer3D {
       return null;
     }
 
-    const im = new THREE.InstancedMesh(this.kit.geo.box, this.#wreckMat('#ffffff'), items.length);
+    const im = new InstancedMesh(this.kit.geo.box, this.#wreckMat('#ffffff'), items.length);
     const m = (this._m4r ||= new THREE.Matrix4());
     const q = (this._qr ||= new THREE.Quaternion());
     const eu = (this._er ||= new THREE.Euler());
@@ -5417,7 +5534,7 @@ export class Renderer3D {
     const g = new THREE.Group();
     const wall = new THREE.Mesh(this.kit.geo.box, this.#wreckMat('#b07a4a'));
     wall.castShadow = true;
-    const im = new THREE.InstancedMesh(this.kit.geo.box, this.#wreckMat('#ffffff'), 1);
+    const im = new InstancedMesh(this.kit.geo.box, this.#wreckMat('#ffffff'), 1);
     im.setMatrixAt(0, new THREE.Matrix4());
     im.setColorAt(0, new THREE.Color(1, 1, 1));
     im.castShadow = true;
@@ -5428,7 +5545,7 @@ export class Renderer3D {
   #debris(x, y, z, vx, vy, vz, color, size) {
     const N = 96;
     if (!this.debris) {
-      const mesh = new THREE.InstancedMesh(this.kit.geo.box, this.#wreckMat('#ffffff'), N);
+      const mesh = new InstancedMesh(this.kit.geo.box, this.#wreckMat('#ffffff'), N);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.castShadow = true;
       mesh.frustumCulled = false;
@@ -5529,6 +5646,7 @@ export class Renderer3D {
     }
     D.mesh.count = D.list.length; // the dead ones are scaled to nothing
     D.mesh.instanceMatrix.needsUpdate = true;
+    D.mesh.visible = n > 0; // all of them scaled to nothing: nothing to draw
     D.live = n > 0 ? 1 : 0;
   }
 
@@ -5872,6 +5990,7 @@ export class Renderer3D {
         if (!v) {
           v = buildCannon(this.kit, s.kind === 'fire', s.count);
           if (gfx('cannon')) G2.upgradeCannon(this.kit, v, s.kind === 'fire');
+          mergeCannon(v, s.speed > 70, this.cannonGeo);
           v.root.position.set(s.x, 0, s.y);
           v.root.scale.setScalar(cannonScale(s));
           v.blob.visible = this.blobs;
@@ -5958,10 +6077,13 @@ export class Renderer3D {
       }
       v.root.position.set(c.x, 0, c.y);
     }
-    // spot lights: the cars nearest the snowman (in front of the field first)
+    // spot lights: the cars nearest the snowman (in front of the field first); none shown on any level
+    // (q.carLights 0): no cars to sort then
+    let lit = false;
+    for (const s of this.carLights) lit ||= s.visible;
     const p = sim.p;
-    const near = list.filter((c) => c.x > -260 && c.x < W + 260 && c.y > zTop && c.y < zBot);
-    near.sort((a, b) => Math.abs(a.y - p.y) + Math.abs(a.x - W / 2) * 0.3 - (Math.abs(b.y - p.y) + Math.abs(b.x - W / 2) * 0.3));
+    const near = lit ? list.filter((c) => c.x > -260 && c.x < W + 260 && c.y > zTop && c.y < zBot) : [];
+    if (lit) near.sort((a, b) => Math.abs(a.y - p.y) + Math.abs(a.x - W / 2) * 0.3 - (Math.abs(b.y - p.y) + Math.abs(b.x - W / 2) * 0.3));
     this.carLights.forEach((s, i) => {
       const c = near[i];
       if (!c || !s.visible) return void (s.intensity = 0);
@@ -6058,7 +6180,7 @@ export class Renderer3D {
             age: 0,
             life: 380 + Math.random() * 300,
             size: 1.2 + Math.random() * 1.4,
-            color: Math.random() < 0.5 ? [1, 0.82, 0.2] : [1, 0.38, 0.04],
+            color: FIRE_SPARKS[Math.random() < 0.5 ? 0 : 1],
             add: true,
             drag: 0.97,
             grow: 0,
@@ -6112,16 +6234,25 @@ export class Renderer3D {
         this.fireHalo.set(nf++, x, y, z, sxz * 2.0, 0.55, 0.22, 0.02, 0.5);
       } else if (ns < 1500) this.snowballs.setMatrixAt(ns++, m.compose(v3.set(x, y, z), q, s3.set(sxz, sy, sxz)));
     });
+    // an empty one is left out of the frame (three would still set up its program, in each pass), except
+    // during the shader warm-up (its program compiles then); only the instances in use go to the GPU
+    const warm = !this.warm?.done;
     this.snowballs.count = ns;
     this.fireballs.count = nf;
     this.ballBlobs.count = nb;
+    this.snowballs.visible = ns > 0 || warm;
+    this.fireballs.visible = nf > 0 || warm;
+    this.ballBlobs.visible = this.blobs && (nb > 0 || warm);
     if (CONTRAST) {
       this.contacts.count = nc;
-      this.contacts.instanceMatrix.needsUpdate = true;
+      this.contacts.visible = nc > 0 || warm;
+      sendFirst(this.contacts.instanceMatrix, nc);
     }
-    this.snowballs.instanceMatrix.needsUpdate = this.fireballs.instanceMatrix.needsUpdate = this.ballBlobs.instanceMatrix.needsUpdate = true;
-    this.fireGlow.commit(nf);
-    this.fireHalo.commit(nf);
+    sendFirst(this.snowballs.instanceMatrix, ns);
+    sendFirst(this.fireballs.instanceMatrix, nf);
+    sendFirst(this.ballBlobs.instanceMatrix, nb);
+    this.fireGlow.commit(nf, warm);
+    this.fireHalo.commit(nf, warm);
     // the nearest fireballs light the snow (skip work when all fire lights are hidden, e.g. low quality)
     let anyLight = false;
     for (let i = 0; i < this.fireLights.length; i++) {
@@ -6771,8 +6902,9 @@ export class Renderer3D {
         if (s < 600) this.sparks.set(s++, p.x, p.y, p.z, size, r, g, b, (1 - k) * p.alpha);
       } else if (a < 900) this.puffs.set(a++, p.x, p.y, p.z, size, r, g, b, (1 - k) * p.alpha);
     }
-    this.puffs.commit(a);
-    this.sparks.commit(s);
+    const warm = !this.warm?.done;
+    this.puffs.commit(a, warm);
+    this.sparks.commit(s, warm);
     // snowfall around the camera, with depth (near flakes big and soft)
     const g = this.gust || 0;
     const n = Math.min(this.flakeData.length, Math.round(this.q.flakes * (1 + 0.6 * g)));
@@ -6789,7 +6921,7 @@ export class Renderer3D {
       const z = focusZ + (f.z - 0.55) * 1500;
       this.flakes.set(i, x, fy * cam.y * 0.95, z, f.s * (1 + 0.25 * g), 1, 1, 1, 0.85);
     }
-    this.flakes.commit(n);
+    this.flakes.commit(n, warm);
   }
 }
 

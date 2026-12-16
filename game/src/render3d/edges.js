@@ -12,6 +12,7 @@
 // everybody, every frame); the rope sags between the real posts, one instanced curved piece per span.
 // Purely visual: the simulation knows nothing about these posts.
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh } from './instanced.js';
 
 const hash = (a, b, k) => {
   let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(k, 2246822519);
@@ -73,7 +74,7 @@ function sagGeo(sag = 1.8, r = 0.6, seg = 10, rad = 6) {
 /** The ropes between the edge posts: one instance per span. */
 export class EdgeRopes {
   constructor(mat, scene, max = 120) {
-    this.mesh = new THREE.InstancedMesh(sagGeo(), mat, max);
+    this.mesh = new InstancedMesh(sagGeo(), mat, max);
     this.mesh.castShadow = true;
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;

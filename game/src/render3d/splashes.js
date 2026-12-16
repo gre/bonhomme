@@ -17,6 +17,8 @@
 //   - elsewhere a stain spreads on the ground and fades: packed snow (white core, blue shadowed rim) on
 //     a road or ice, or a scorch for a fireball (glowing orange at first, then dark, then gone).
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh } from './instanced.js';
+import { sendFirst } from './fleets.js';
 
 const MAX = 128; // stains at once (the oldest is reused)
 const SQUASH = 130; // ms: the ball flattens
@@ -25,6 +27,8 @@ const SPREAD = 240; // ms: the stain spreads out
 const LIFE = { snow: [700, 1500], fire: [1100, 1900], heap: [900, 1700] };
 const lifeOf = (s) => (s.heap ? LIFE.heap : s.fire ? LIFE.fire : LIFE.snow);
 const rand = (a, b) => a + Math.random() * (b - a); // particles (each device its own)
+// colours of the drops (shared by the particles, only read): embers, embers, snow
+const DROPS = [Object.freeze([1, 0.75, 0.2]), Object.freeze([1, 0.36, 0.04]), Object.freeze([1, 1, 1])];
 
 /** 4 irregular splats (2 × 2 atlas): white core, greyer rim (tinted per instance), drops around. */
 function splatTex() {
@@ -117,7 +121,7 @@ export class Splashes {
     const geo = kit.geo.plane.clone();
     this.aSplat = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aSplat', this.aSplat);
-    this.mesh = new THREE.InstancedMesh(geo, splatMaterial(), MAX);
+    this.mesh = new InstancedMesh(geo, splatMaterial(), MAX);
     this.mesh.setColorAt(0, SNOW_TINT); // creates instanceColor
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true; // darker in the shade, like the snow under it
@@ -167,7 +171,7 @@ export class Splashes {
         age: 0,
         life: rand(380, 620),
         size: rand(1.6, 3) * (0.7 + r * 0.04),
-        color: fire ? (Math.random() < 0.5 ? [1, 0.75, 0.2] : [1, 0.36, 0.04]) : [1, 1, 1],
+        color: fire ? DROPS[Math.random() < 0.5 ? 0 : 1] : DROPS[2],
         add: fire,
         drag: 0.95,
         grow: 0,
@@ -207,11 +211,10 @@ export class Splashes {
       aSplat.setXYZW(i, alpha, heat, (s.cell % 2) * 0.5, s.cell < 2 ? 0 : 0.5);
     }
     mesh.count = n;
-    if (n) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor.needsUpdate = true;
-      aSplat.needsUpdate = true;
-    }
+    // only the stains in use go to the GPU
+    sendFirst(mesh.instanceMatrix, n);
+    sendFirst(mesh.instanceColor, n);
+    sendFirst(aSplat, n);
   }
 
   /** The balls flattening on the ground (the first frames), and the heaps of snow: calls

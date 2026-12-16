@@ -11,6 +11,7 @@
 // Built once, the first time the bottom of the start area comes near the view.
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { W, START_GATE } from '../sim/sim.js';
+import { mergePivot } from './models.js';
 
 const add = (parent, geo, mat, x, y, z, sx, sy = sx, sz = sx, shadow = true) => {
   const m = new THREE.Mesh(geo, mat);
@@ -49,6 +50,7 @@ export class StartFence {
     if (near && !this.root) {
       this.root = new THREE.Group();
       lowFence(this.kit, this.root, -9, W + 9, START_GATE.y);
+      mergePivot(this.root); // one mesh per material: 3 draw calls instead of 32
       this.scene.add(this.root);
     }
     if (this.root) this.root.visible = near;

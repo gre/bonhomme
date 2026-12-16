@@ -17,6 +17,7 @@
 // colours (props + wires), one merged glowing mesh (stars, lanterns) and one InstancedMesh of bulbs
 // that twinkle slowly in the shader (no per-frame CPU work, no real light).
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh } from './instanced.js';
 import { W, CHUNK, ROAD_H, rngInt, hashStr, FENCE_X } from '../sim/sim.js';
 import { mergeColored, bridgeSpan } from './models.js';
 import { gfx } from './flags.js';
@@ -218,7 +219,7 @@ class Pieces {
   *buildSteps(kit, root) {
     const out = { bulbs: null, wires: null, tears: this.tears, snaps: this.snaps };
     if (this.twires.length) {
-      const im = new THREE.InstancedMesh(T.wire, kit.decorWire, this.twires.length);
+      const im = new InstancedMesh(T.wire, kit.decorWire, this.twires.length);
       this.twires.forEach(([a, b], i) => im.setMatrixAt(i, segMatrix(a[0], a[1], a[2], b[0], b[1], b[2], 0.4)));
       im.computeBoundingSphere();
       root.add((out.wires = im));
@@ -238,7 +239,7 @@ class Pieces {
     }
     if (this.bulbs.length) {
       yield 'fusion';
-      const im = new THREE.InstancedMesh(T.bulb, kit.decorBulbs, this.bulbs.length);
+      const im = new InstancedMesh(T.bulb, kit.decorBulbs, this.bulbs.length);
       const c = new THREE.Color();
       this.bulbs.forEach(([x, y, z, col, s, gain = 2.2], i) => {
         im.setMatrixAt(i, m4.compose(v3.set(x, y, z), q.identity(), s3.set(s, s, s)));
@@ -1573,8 +1574,8 @@ class Rope {
     this.rest = new Float32Array(ROPE_N - 1);
     // no twinkle here: its phase comes from the position, a moving bulb would flicker
     kit.decorBulbsMoving ||= new THREE.MeshBasicMaterial({ color: 0xffffff });
-    this.bulbs = new THREE.InstancedMesh(T.bulb, kit.decorBulbsMoving, ROPE_BULBS);
-    this.wires = new THREE.InstancedMesh(T.wire, kit.decorWire, ROPE_N - 1);
+    this.bulbs = new InstancedMesh(T.bulb, kit.decorBulbsMoving, ROPE_BULBS);
+    this.wires = new InstancedMesh(T.wire, kit.decorWire, ROPE_N - 1);
     this.bulbs.frustumCulled = this.wires.frustumCulled = false;
     this.wires.castShadow = true;
     this.bulbs.setColorAt(0, new THREE.Color(1, 1, 1));

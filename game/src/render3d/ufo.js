@@ -17,6 +17,7 @@
 // Render only: the simulation never reads any of it. Shared geometries and materials live in the kit
 // (built once); a UFO only owns its small instance buffers (dispose() when it goes away).
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh } from './instanced.js';
 import { ufoAt, ufoFires, UFO_FIRE_RULES, UFO_FIRE_LIFE } from '../sim/sim.js';
 import { mergeStatic } from './models.js';
 
@@ -272,7 +273,7 @@ export function buildUfo(kit, h) {
   v.ground.add(scorch, v.glow);
   root.add(v.ground);
   const inst = (geo, mat, max) => {
-    const m = new THREE.InstancedMesh(geo, mat, max);
+    const m = new InstancedMesh(geo, mat, max);
     m.count = 0;
     m.frustumCulled = false;
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -297,6 +298,14 @@ const E = new THREE.Euler();
 const P3 = new THREE.Vector3();
 const S3 = new THREE.Vector3();
 
+// colours shared by its particles (every frame: only read, by Renderer3D's particles)
+const UFO_COL = {
+  flame: [Object.freeze([1, 0.45, 0.08]), Object.freeze([1, 0.88, 0.32])],
+  smoke: Object.freeze([0.3, 0.28, 0.28]),
+  fire: [Object.freeze([1, 0.5, 0.08]), Object.freeze([1, 0.8, 0.25])],
+  ash: Object.freeze([0.32, 0.3, 0.3]),
+  dust: [Object.freeze([0.28, 0.27, 0.29]), Object.freeze([0.75, 0.78, 0.84])],
+};
 function updateUfo(kit, v, h, sim, time, fx, low) {
   const t = sim.t;
   const u = ufoAt(h, t);
@@ -365,7 +374,7 @@ function updateUfo(kit, v, h, sim, time, fx, low) {
         age: 0,
         life: 340 + Math.random() * 320,
         size: 2.6 + Math.random() * 2.6,
-        color: Math.random() < 0.5 ? [1, 0.45, 0.08] : [1, 0.88, 0.32],
+        color: UFO_COL.flame[Math.random() < 0.5 ? 0 : 1],
         add: true,
         drag: 0.95,
         grow: 0.15,
@@ -385,7 +394,7 @@ function updateUfo(kit, v, h, sim, time, fx, low) {
         age: 0,
         life: 950,
         size: 6 + Math.random() * 4,
-        color: [0.3, 0.28, 0.28],
+        color: UFO_COL.smoke,
         add: false,
         drag: 0.98,
         grow: 1.15,
@@ -429,7 +438,7 @@ function updateUfo(kit, v, h, sim, time, fx, low) {
         age: 0,
         life: 500 + Math.random() * 400,
         size: 1.4 + Math.random() * 1.6,
-        color: Math.random() < 0.5 ? [1, 0.5, 0.08] : [1, 0.8, 0.25],
+        color: UFO_COL.fire[Math.random() < 0.5 ? 0 : 1],
         add: true,
         drag: 0.97,
         grow: 0,
@@ -448,7 +457,7 @@ function updateUfo(kit, v, h, sim, time, fx, low) {
         age: 0,
         life: 900,
         size: 5 + Math.random() * 4,
-        color: [0.32, 0.3, 0.3],
+        color: UFO_COL.ash,
         add: false,
         drag: 0.98,
         grow: 1.1,
@@ -469,7 +478,7 @@ function updateUfo(kit, v, h, sim, time, fx, low) {
         age: 0,
         life: 850 + Math.random() * 350,
         size: 6 + Math.random() * 5,
-        color: Math.random() < 0.65 ? [0.28, 0.27, 0.29] : [0.75, 0.78, 0.84],
+        color: UFO_COL.dust[Math.random() < 0.65 ? 0 : 1],
         add: false,
         drag: 0.98,
         grow: 1.25,

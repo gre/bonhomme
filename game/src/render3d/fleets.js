@@ -16,6 +16,7 @@
 // × instance colour = the car's paint), the halos face the camera like the sprites they replace.
 // Rendering only: reads the cars of the simulation's view, never changes them.
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh } from './instanced.js';
 import { car2Parts } from './models.js';
 import { crossCars } from '../sim/crossroads.js';
 
@@ -61,6 +62,9 @@ export function sendFirst(attr, n) {
 
 const m4 = new THREE.Matrix4();
 const local = new THREE.Matrix4();
+const ROOT = new THREE.Matrix4(); // CarFleet.update's, reused
+const BODY = new THREE.Matrix4();
+const LAMP_Z = [-13, 13]; // a pair of lamps, left and right (local z)
 const q = new THREE.Quaternion();
 const v3 = new THREE.Vector3();
 const s3 = new THREE.Vector3();
@@ -152,7 +156,7 @@ export class CarFleet {
     this.cap = cap;
     this.meshes = this.parts.map((p) => {
       const n = p.who === 'halo' || p.who === 'brake' ? cap * 2 : cap;
-      const m = new THREE.InstancedMesh(p.geo, p.mat, n);
+      const m = new InstancedMesh(p.geo, p.mat, n);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       if (p.paint) {
         m.setColorAt(0, new THREE.Color());
@@ -180,8 +184,8 @@ export class CarFleet {
     this.haloMat.opacity = this.kit.lampGlow.opacity;
     this.haloMat.color.copy(this.kit.lampGlow.color);
     for (const p of this.parts) p.n = 0;
-    const root = new THREE.Matrix4();
-    const body = new THREE.Matrix4();
+    const root = ROOT;
+    const body = BODY;
     const brakeP = this.parts[this.parts.length - 2];
     for (const c of cars) {
       const back = c.vx > 0 ? 0 : 1;
@@ -191,11 +195,15 @@ export class CarFleet {
       sphere.center.set(c.x + fx * 30, 15, c.y + fy * 30 + 20);
       sphere.radius = REACH;
       if (!frustum.intersectsSphere(sphere)) continue;
-      // Deterministic visual style & optional roof snow from car key (pure rendering, feedback #68)
-      let hv = 0;
-      const ks = String(c.key || '');
-      for (let i = 0; i < ks.length; i++) hv = (hv * 31 + ks.charCodeAt(i)) | 0;
-      hv = Math.abs(hv);
+      // Deterministic visual style & optional roof snow from car key (pure rendering, feedback #68); the
+      // hash kept on the car's look (the renderer keeps one look per car key while the car is around)
+      let hv = c.look.hv;
+      if (hv === undefined) {
+        hv = 0;
+        const ks = String(c.key || '');
+        for (let i = 0; i < ks.length; i++) hv = (hv * 31 + ks.charCodeAt(i)) | 0;
+        c.look.hv = hv = Math.abs(hv);
+      }
       const style = c.look.van ? (hv % 2 === 0 ? 'truck' : 'van') : hv % 5 === 0 ? 'compact' : 'car';
       const hasSnow = hv % 3 === 0; // only ~1/3 of vehicles carry roof snow
       const rotQ = c.cross ? turn.setFromAxisAngle(UP, -Math.atan2(fy, fx)) : ROT[back];
@@ -235,11 +243,11 @@ export class CarFleet {
       // headlight halos (were sprites): 16 wide, facing the camera
       if (halos) {
         const h = this.parts[this.parts.length - 1];
-        for (const z of [-13, 13]) h.mesh.setMatrixAt(h.n++, m4.compose(v3.set(45, 10, z).applyMatrix4(body), camera.quaternion, s3.set(16, 16, 1)));
+        for (const z of LAMP_Z) h.mesh.setMatrixAt(h.n++, m4.compose(v3.set(45, 10, z).applyMatrix4(body), camera.quaternion, s3.set(16, 16, 1)));
       }
       // brake lights: two red glows on the tail lamps, a broad one, as long as it brakes or waits
       if (c.brake && halos)
-        for (const z of [-13, 13]) brakeP.mesh.setMatrixAt(brakeP.n++, m4.compose(v3.set(-50, 11, z).applyMatrix4(body), camera.quaternion, s3.set(36, 36, 1)));
+        for (const z of LAMP_Z) brakeP.mesh.setMatrixAt(brakeP.n++, m4.compose(v3.set(-50, 11, z).applyMatrix4(body), camera.quaternion, s3.set(36, 36, 1)));
     }
     for (const p of this.parts) {
       if (warm && p.n === 0 && (!p.cone || cones) && ((p.who !== 'halo' && p.who !== 'brake') || halos)) {
@@ -283,11 +291,11 @@ export class FlakeFleet {
   #grow(cap) {
     for (const m of this.meshes) (this.scene.remove(m), m.dispose());
     this.cap = cap;
-    this.arms = new THREE.InstancedMesh(this.kit.geo.box, this.kit.goldMat, cap * 3);
+    this.arms = new InstancedMesh(this.kit.geo.box, this.kit.goldMat, cap * 3);
     const geo = this.ringGeo.clone(); // own copy: the per-instance alpha lives on it
     this.alpha = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1).setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aAlpha', this.alpha);
-    this.rings = new THREE.InstancedMesh(geo, this.ringMat, cap);
+    this.rings = new InstancedMesh(geo, this.ringMat, cap);
     this.meshes = [this.arms, this.rings];
     for (const m of this.meshes) {
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);

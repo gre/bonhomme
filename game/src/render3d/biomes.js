@@ -12,6 +12,8 @@
 // « Bienvenue à … » arch. Everything static is merged per material; moving things are instanced.
 // No point light and no painted pool of light: the lava and the bulbs are emissive (bloom does the glow).
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { InstancedMesh, withTwin } from './instanced.js';
+import { sendFirst } from './fleets.js';
 import { W, rngInt, hashStr, beltAt } from '../sim/sim.js';
 import { canvasTex, std, texCopy } from './renderer.js';
 import { mergeStaticSteps, drain, mergeColored, puff, seededRand } from './models.js';
@@ -35,6 +37,11 @@ const q0 = new THREE.Quaternion();
 const s3 = new THREE.Vector3();
 const m4 = new THREE.Matrix4();
 const UP = new THREE.Vector3(0, 1, 0);
+// colours shared by the particles of the emitters that run every frame (only read: Renderer3D's particles)
+const LAVA_EMBERS = [Object.freeze([1, 0.7, 0.2]), Object.freeze([1, 0.35, 0.05])];
+const VENT_SMOKE = Object.freeze([0.32, 0.3, 0.3]);
+const LAVA_STEAM = Object.freeze([0.92, 0.94, 0.97]);
+const MOUND_SPARKLE = Object.freeze([0.85, 0.95, 1]);
 const elfV = new THREE.Vector3(); // scratch (the workshop tick runs every frame, and 180 times when built ahead)
 const elfM = new THREE.Matrix4();
 const RUN_GIFTS = new WeakMap(); // Sim (one per run) → piece id → riding gift → its hit (crushed / knocked off)
@@ -148,8 +155,8 @@ function giftMeshes(kit, n) {
     emissiveIntensity: 0.4,
     vertexColors: true,
   });
-  const body = new THREE.InstancedMesh(kit.giftBodyGeo, kit.giftMat, n);
-  const ribbon = new THREE.InstancedMesh(kit.giftRibbonGeo, kit.ribbonMat, n);
+  const body = new InstancedMesh(kit.giftBodyGeo, kit.giftMat, n);
+  const ribbon = new InstancedMesh(kit.giftRibbonGeo, kit.ribbonMat, n);
   for (let i = 0; i < n; i++) body.setColorAt(i, new THREE.Color(GIFT_COLORS[i % GIFT_COLORS.length]));
   body.castShadow = ribbon.castShadow = true;
   body.receiveShadow = true;
@@ -678,14 +685,14 @@ export function* buildWorkshopSteps(kit, z, root, v, timeU) {
     if (i % 2) yield;
   }
   yield;
-  kit.elfMat ||= new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, vertexColors: true });
+  kit.elfMat ||= withTwin(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, vertexColors: true }));
   const elfMesh = new THREE.Mesh(mergeColored(parts), kit.elfMat);
   elfMesh.castShadow = true;
   elfMesh.receiveShadow = true;
   elfMesh.userData.ownGeo = true;
   root.add(elfMesh);
   kit.hammerGeo ||= hammerGeo();
-  const arms = new THREE.InstancedMesh(kit.hammerGeo, kit.elfMat, elves.length);
+  const arms = new InstancedMesh(kit.hammerGeo, kit.elfMat, elves.length);
   arms.castShadow = true;
   arms.frustumCulled = false;
   root.add(arms);
@@ -719,8 +726,8 @@ export function* buildWorkshopSteps(kit, z, root, v, timeU) {
     kit.crushMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0, vertexColors: true });
   }
   const crushed = {
-    body: new THREE.InstancedMesh(kit.crushGeo.body, kit.crushMat, riding.length),
-    ribbon: new THREE.InstancedMesh(kit.crushGeo.ribbon, kit.ribbonMat, riding.length),
+    body: new InstancedMesh(kit.crushGeo.body, kit.crushMat, riding.length),
+    ribbon: new InstancedMesh(kit.crushGeo.ribbon, kit.ribbonMat, riding.length),
   };
   for (let i = 0; i < riding.length; i++) crushed.body.setColorAt(i, new THREE.Color(GIFT_COLORS[i % GIFT_COLORS.length]));
   crushed.body.castShadow = crushed.ribbon.castShadow = crushed.body.receiveShadow = true;
@@ -998,7 +1005,7 @@ export function* buildLavaSteps(kit, z, root, v, timeU) {
           age: 0,
           life: rand(700, 1400),
           size: rand(0.8, 1.6),
-          color: Math.random() < 0.5 ? [1, 0.7, 0.2] : [1, 0.35, 0.05],
+          color: LAVA_EMBERS[Math.random() < 0.5 ? 0 : 1],
           add: true,
           drag: 0.99,
           grow: 0,
@@ -1015,7 +1022,7 @@ export function* buildLavaSteps(kit, z, root, v, timeU) {
           grow: 2.4,
           life: 1900,
           alpha: 0.4,
-          color: [0.32, 0.3, 0.3],
+          color: VENT_SMOKE,
         });
     if (Math.random() < 0.25 * k) {
       const top = Math.random() < 0.5;
@@ -1025,7 +1032,7 @@ export function* buildLavaSteps(kit, z, root, v, timeU) {
         grow: 2,
         life: 1500,
         alpha: 0.3,
-        color: [0.92, 0.94, 0.97],
+        color: LAVA_STEAM,
       });
     }
   };
@@ -1055,15 +1062,17 @@ function shovelGeo() {
 }
 /** One small snow mound as a plain group (menu thumbnails, see drawObjet3D). */
 export function moundGroup(kit) {
-  kit.moundMat ||= new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.5,
-    normalMap: kit.snowTex.normal,
-    normalScale: new THREE.Vector2(0.7, 0.7),
-    emissive: 0xaad0ff,
-    emissiveIntensity: 0.28,
-  });
-  kit.shovelMat ||= new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, vertexColors: true });
+  kit.moundMat ||= withTwin(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.5,
+      normalMap: kit.snowTex.normal,
+      normalScale: new THREE.Vector2(0.7, 0.7),
+      emissive: 0xaad0ff,
+      emissiveIntensity: 0.28,
+    }),
+  );
+  kit.shovelMat ||= withTwin(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, vertexColors: true }));
   const g = new THREE.Group();
   const heap = moundGeo();
   for (const [x, z, a, sx, sy, sz] of [
@@ -1086,17 +1095,19 @@ export function moundGroup(kit) {
 }
 export class Mounds {
   constructor(kit, scene, n = 24) {
-    kit.moundMat ||= new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.5,
-      normalMap: kit.snowTex.normal,
-      normalScale: new THREE.Vector2(0.7, 0.7),
-      emissive: 0xaad0ff,
-      emissiveIntensity: 0.28,
-    });
-    kit.shovelMat ||= new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, vertexColors: true });
-    this.heap = new THREE.InstancedMesh(moundGeo(), kit.moundMat, n * 3);
-    this.shovel = new THREE.InstancedMesh(shovelGeo(), kit.shovelMat, n);
+    kit.moundMat ||= withTwin(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.5,
+        normalMap: kit.snowTex.normal,
+        normalScale: new THREE.Vector2(0.7, 0.7),
+        emissive: 0xaad0ff,
+        emissiveIntensity: 0.28,
+      }),
+    );
+    kit.shovelMat ||= withTwin(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, vertexColors: true }));
+    this.heap = new InstancedMesh(moundGeo(), kit.moundMat, n * 3);
+    this.shovel = new InstancedMesh(shovelGeo(), kit.shovelMat, n);
     for (const m of [this.heap, this.shovel]) {
       m.castShadow = true;
       m.receiveShadow = true;
@@ -1109,7 +1120,7 @@ export class Mounds {
   update(r, chunks, sim, zTop, zBot, time) {
     let k = 0;
     let j = 0;
-    const e = new THREE.Euler();
+    const e = (this._e ||= new THREE.Euler());
     for (const c of chunks) {
       for (const it of c.pickups || []) {
         if (it.kind !== 'mound' || it.y < zTop - 40 || it.y > zBot + 40 || sim.taken?.has(it.id) || j >= this.n) continue;
@@ -1131,7 +1142,7 @@ export class Mounds {
               age: 0,
               life: 460,
               size: rand(1.3, 2.2),
-              color: [0.85, 0.95, 1],
+              color: MOUND_SPARKLE,
               add: true,
               drag: 1,
               grow: 0,
@@ -1141,7 +1152,8 @@ export class Mounds {
     }
     this.heap.count = k;
     this.shovel.count = j;
-    this.heap.instanceMatrix.needsUpdate = this.shovel.instanceMatrix.needsUpdate = true;
+    sendFirst(this.heap.instanceMatrix, k);
+    sendFirst(this.shovel.instanceMatrix, j);
   }
 }
 
@@ -1237,7 +1249,7 @@ export class Crowd {
     kit.crowdMat ||= new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.7, vertexColors: true });
     kit.crowdMatC ||= new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, vertexColors: true });
     const inst = (geo, mat, n, colored) => {
-      const m = new THREE.InstancedMesh(geo, mat, Math.max(1, n));
+      const m = new InstancedMesh(geo, mat, Math.max(1, n));
       m.castShadow = true;
       m.receiveShadow = true;
       m.frustumCulled = false;
@@ -1464,7 +1476,7 @@ export class FogBanks {
     this.geo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
     this.ph = new THREE.InstancedBufferAttribute(new Float32Array(n), 1);
     this.geo.setAttribute('aPh', this.ph);
-    this.mesh = new THREE.InstancedMesh(this.geo, this.mat, n);
+    this.mesh = new InstancedMesh(this.geo, this.mat, n);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 5;
     this.mesh.count = 0;
@@ -1481,7 +1493,7 @@ export class FogBanks {
           this.ph.array[k++] = b.ph;
         }
     this.mesh.count = k;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.ph.needsUpdate = true;
+    sendFirst(this.mesh.instanceMatrix, k);
+    sendFirst(this.ph, k);
   }
 }
