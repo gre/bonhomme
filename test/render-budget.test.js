@@ -23,9 +23,7 @@ const headroom = (n) => n + Math.max(1, Math.ceil(n * 0.1));
 // ?qx= sets (docs/PERF.md), off by default. Any other key read must exist in Q (render3d/renderer.js).
 const QX_ONLY = ['bloomPass', 'carCones', 'carHalos', 'carMaxX', 'farClip', 'fogBanks', 'gfTrail', 'trailEvery', 'unshare'];
 // Read, but defined by no level: known bugs, each with its fix. Drop an entry when its fix lands.
-const KNOWN_MISSING = {
-  low: 'renderer.js #updateCarrots reads this.q.low, never defined (the longer lead of the fall markers at low never applies): fixed on branch render-safe-falls (Q.low.fallLead)',
-};
+const KNOWN_MISSING = {};
 
 const ADVICE = [
   'What to do (AGENTS.md « Performance »): merge the meshes of each rigid part, one per material (mergePivot, render3d/models.js);',
