@@ -118,8 +118,8 @@ situation or a run can be added in `test/lib/render-bench.js` (`SITUATIONS`), th
 The test counts; the cost of a count comes from real devices (lab runner, `?profil=1`, 2 passes):
 
 - Mali-T830 tablet (Android 10, Chrome 138), the slowest of the family, the reference: at low it draws only
-  0.1 Mpx yet spends ~14 ms a frame in `render()` for ~95 draw calls, ~150 µs of JS per draw call. CPU-bound:
-  every draw call and every program switch counts.
+  0.1 Mpx, yet before the first lot below it spent ~14 ms a frame in `render()` for ~95 draw calls, ~150 µs of
+  JS per draw call. CPU-bound: every draw call and every program switch counts.
 - Adreno 619 phone: medium / high at ~14 fps (more pixels, the composer, shadows).
 - The first lot of this work (material twins so that three stops re-selecting programs, empty instanced
   meshes hidden, partial buffer uploads, less garbage) took `render()` on the Mali from 14.2–15.2 ms to

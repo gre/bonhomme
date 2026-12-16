@@ -20,9 +20,9 @@ Read `README.md` for the layout.
 ## Performance
 
 Every feature keeps or improves rendering performance. The reference is the slowest device of the family, a
-Mali-T830 tablet (Android 10, Chrome 138): at low it draws only 0.1 Mpx, yet spends ~14 ms a frame in three's
-`render()` for ~95 draw calls, ~150 µs of JS per draw call. It is CPU-bound: every draw call and every program
-switch counts.
+Mali-T830 tablet (Android 10, Chrome 138): at low it draws only 0.1 Mpx, yet before the December 2026 perf work
+it spent ~14 ms a frame in three's `render()` for ~95 draw calls, ~150 µs of JS per draw call (10.4–11.3 ms
+since its first lot, docs/PERF.md). It is CPU-bound: every draw call and every program switch counts.
 
 - Inside each rigid part, one mesh per material: `mergePivot` (`render3d/models.js`). Repeated things: one `InstancedMesh` (`render3d/instanced.js`). Never the same material on a `Mesh` and an `InstancedMesh` (`withTwin`): three re-selects the program every frame.
 - `castShadow` only where the shadow shows. Hide a mesh while it is empty (instance count 0, empty draw range). Keep what is off screen out of both passes.
