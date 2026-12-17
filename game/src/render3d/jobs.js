@@ -27,6 +27,15 @@ export class Jobs {
     this.frame = 0;
     this.idleOn = false;
     this.idleUntil = 0; // ms budget left to the idle callback of this frame
+    // perf study hooks (docs/PERF.md « Study branch only »), each one test when off
+    this.noIdle = false; // qx=noIdle: the jobs stepped inside the frames only
+    this.onStep = null; // qx=hitch: (job, ms) after each step
+  }
+
+  /** Perf study (qx=noIdle): no step from the idle time between frames while on. */
+  setNoIdle(on) {
+    this.noIdle = Boolean(on);
+    if (!on && this.#next()) this.#idle();
   }
 
   /** The job of `key` (made with `make()` on first ask), asked for this frame. `y`: where its piece
@@ -64,7 +73,9 @@ export class Jobs {
         j.done = true;
         j.value = made;
         j.steps++;
-        j.ms += now() - t;
+        const ms = now() - t;
+        j.ms += ms;
+        if (this.onStep !== null) this.onStep(j, ms);
         return;
       }
       j.it = made;
@@ -75,7 +86,9 @@ export class Jobs {
       j.done = true;
       j.value = r.value;
     }
-    j.ms += now() - t;
+    const ms = now() - t;
+    j.ms += ms;
+    if (this.onStep !== null) this.onStep(j, ms);
   }
 
   /** The job to step next: not done, nearest to the view. */
@@ -113,10 +126,11 @@ export class Jobs {
   /** Idle time between frames: steps the nearest jobs while the browser has time left (at most 8 ms
    *  at once), then asks again as long as there is work. */
   #idle() {
-    if (this.idleOn || typeof requestIdleCallback !== 'function') return;
+    if (this.idleOn || this.noIdle || typeof requestIdleCallback !== 'function') return;
     this.idleOn = true;
     requestIdleCallback((d) => {
       this.idleOn = false;
+      if (this.noIdle) return; // (turned on since this callback was asked for)
       const end = now() + Math.min(8, d.timeRemaining() - 1);
       let j;
       while (now() < end && (j = this.#next())) this.#step(j);

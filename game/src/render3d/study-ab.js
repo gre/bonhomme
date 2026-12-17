@@ -78,6 +78,11 @@ function presetToggle(r, name) {
   });
 }
 
+/** What follows the profiler's windows (app/study-run.js: [perf-pre], [perf-hitch]): { report(s, log), start() },
+ *  `report` right after a window's [perf] line (`s`: its fields), `start` when the next window starts (after
+ *  the frames left out). Without the profiler nobody calls them: their owner keeps its own clock. */
+export const windowHooks = [];
+
 export const stateLabel = (v) => (v === false ? '0' : v === true ? '1' : String(v));
 
 /** The alternation of `spec` (STUDY.ab: { name, values }) on renderer `r`: `state` (the label of the

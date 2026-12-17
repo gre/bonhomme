@@ -21,8 +21,9 @@
 // and the same in a small panel, top left (<pre id="perf">).
 // Study branch only (docs/PERF.md « Study branch only »): the category walk only with &cat=1; `gap`, `tk`, `n`;
 // one [perf-caps] line at the start (study-calib.js); qx=ab:<toggle> flips a runtime toggle at each window
-// (study-ab.js), `v` its state, the frames after a flip left out of the window; `fin` (qx=finish).
-import { makeAb, refreshToggles, registerToggle } from './study-ab.js';
+// (study-ab.js), `v` its state, the frames after a flip left out of the window; `fin` (qx=finish); the lines
+// that follow its windows ([perf-pre], app/study-run.js).
+import { makeAb, refreshToggles, registerToggle, windowHooks } from './study-ab.js';
 
 const WINDOW_MS = 2500;
 const LINE_MAX = 300;
@@ -475,6 +476,7 @@ export function attachProfiler(
     tagMs = 0;
     winStart = t;
     stale = catOn;
+    for (const w of windowHooks) w.start();
   }
 
   function report(t) {
@@ -526,6 +528,7 @@ export function attachProfiler(
     // an alternated window's line (with v) leaves out what its other fields give or what does not move with
     // a toggle (mpx: from buf; textures and geometries alive): room for v, n, gap, tk, fin within 300 characters
     log(perfLine(ab ? { ...s, mpx: undefined, tex: undefined, geo: undefined } : s));
+    for (const w of windowHooks) w.report(s, log); // [perf-pre] (qx=preSplit), a word in [perf-hitch] (qx=hitch)
     if (catOn) {
       // tag: ms of this window's tagging walks (idle time between frames, or in a frame on a device with none)
       for (const l of fitLines('[perf-cat]', { pass: 'main' }, tagMs >= 0.05 ? { tag: r1(tagMs), ...m } : m)) log(l);

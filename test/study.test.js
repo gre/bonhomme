@@ -2,8 +2,13 @@
 // flag everything has its neutral value, and every console line fits what the jeux test lab keeps (300 chars).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseQx, parseStudy, takeAb, STUDY, STUDY_KEYS } from '../game/src/render3d/study.js';
-import { registerToggle, setToggle, getToggle, refreshToggles, makeAb, stateLabel } from '../game/src/render3d/study-ab.js';
+import { parseQx, parseStudy, parseRejoue, takeAb, STUDY, STUDY_KEYS } from '../game/src/render3d/study.js';
+import { registerToggle, setToggle, getToggle, refreshToggles, makeAb, stateLabel, windowHooks } from '../game/src/render3d/study-ab.js';
+import { Jobs } from '../game/src/render3d/jobs.js';
+import { SH, PRE, onFrame, onFrameEnd } from '../game/src/app/study-hooks.js';
+import { installRunStudy } from '../game/src/app/study-run.js';
+import { RUNS as REPLAY_RUNS } from '../game/src/app/study-replay-data.js';
+import { decodeRle, RULES } from '../game/src/sim/sim.js';
 import {
   attachProfiler,
   quantile,
@@ -18,7 +23,7 @@ import {
 } from '../game/src/render3d/profiler.js';
 
 test('no flag: neutral values', () => {
-  const none = { profil: false, glcount: false, banc: 1, hold: false, qx: null, fige: Infinity, q: null, cat: false, ab: null };
+  const none = { profil: false, glcount: false, banc: 1, hold: false, qx: null, fige: Infinity, q: null, cat: false, ab: null, rejoue: null };
   assert.deepEqual(parseStudy(''), none);
   assert.deepEqual(parseStudy('?online=localhost:8787&room=ABCD&lang=en'), none);
   assert.deepEqual({ ...STUDY }, none); // node: no location
@@ -48,7 +53,7 @@ test('qx: numbers, booleans, strings, empty values', () => {
 
 test('flags', () => {
   const s = parseStudy('?profil=1&glcount=1&banc=4&fige=600&q=high&qx=shadows:0');
-  assert.deepEqual(s, { profil: true, glcount: true, banc: 4, hold: true, qx: { shadows: 0 }, fige: 600, q: 'high', cat: false, ab: null });
+  assert.deepEqual(s, { profil: true, glcount: true, banc: 4, hold: true, qx: { shadows: 0 }, fige: 600, q: 'high', cat: false, ab: null, rejoue: null });
   assert.equal(parseStudy('?glcount=1').glcount, false); // only with profil
   assert.equal(parseStudy('?profil=0').profil, false);
   assert.equal(parseStudy('?profil').profil, false);
@@ -391,3 +396,239 @@ test('profiler: no category walk without cat; gap, tk and n; an alternated windo
   for (const p of perf) assert.equal(p.js[1], p.fin ? -1.5 : 0); // (this clock stands still during a frame: only the part taken out shows)
   for (const l of lines) assert.ok(l.length <= 300);
 });
+
+test('rejoue: a run, a run from a tick, a range of ticks', () => {
+  assert.equal(parseRejoue(''), null);
+  assert.equal(parseRejoue(null), null);
+  for (const bad of ['1', 'C', 'a', 'A:', 'A:x', 'A:10-', 'A:20-10', 'A:10-10', 'AB', 'A:123456', '__proto__']) assert.equal(parseRejoue(bad), null, bad);
+  assert.deepEqual(parseRejoue('A'), { run: 'A', from: null, to: null });
+  assert.deepEqual(parseRejoue('B:1800'), { run: 'B', from: 1800, to: null });
+  assert.deepEqual(parseRejoue('A:2200-2380'), { run: 'A', from: 2200, to: 2380 });
+  const s = parseStudy('?profil=1&q=low&rejoue=A:2200-2380&fige=2300&qx=ab:hide,hide:cannons|zones,noHud:all,preSplit:1,hitch:1,falls:60');
+  assert.deepEqual(s.rejoue, { run: 'A', from: 2200, to: 2380 });
+  assert.equal(s.fige, 2300);
+  assert.deepEqual(s.ab, { name: 'hide', values: ['cannons', 'zones'] });
+  assert.deepEqual(s.qx, { noHud: 'all', preSplit: 1, hitch: 1, falls: 60 });
+  // a replay does not hold the quality by itself (?q= or ?banc= do), and is left out of a shared link with the rest
+  assert.equal(parseStudy('?rejoue=A').hold, false);
+  assert.ok(STUDY_KEYS.includes('rejoue'));
+  const u = new URL('https://example.org/bonhomme/?profil=1&rejoue=B:100-200&fige=150&qx=noHud:all,hitch:1,ab:noIdle&room=ABCD&period=daily');
+  for (const k of STUDY_KEYS) u.searchParams.delete(k);
+  assert.equal(u.search, '?room=ABCD&period=daily');
+});
+
+test("rejoue: the recorded runs are the bench's, played to the end", async () => {
+  const { botRun } = await import('./lib/determinism.js');
+  const { RUNS } = await import('./lib/bench-runs.js');
+  assert.deepEqual(Object.keys(REPLAY_RUNS), Object.keys(RUNS));
+  for (const [id, run] of Object.entries(RUNS)) {
+    const rec = REPLAY_RUNS[id];
+    assert.deepEqual([rec.seed, rec.startTick, rec.rules], [run.seed, run.startTick, RULES], `${id}: generate again (node test/study/gen-replay.mjs)`);
+    const inputs = decodeRle(rec.rle, [], rec.ticks);
+    assert.equal(inputs.length, rec.ticks);
+    // what the bench feeds its situations (it records up to the last tick it draws: 2380, 1960) is the start of it
+    const bench = botRun(run.seed, { ...run, ticks: 2400, record: true });
+    assert.deepEqual(inputs.slice(0, bench.inputs.length), bench.inputs, `${id}: not the bench's inputs: node test/study/gen-replay.mjs`);
+    assert.ok(rec.dead && rec.ticks > 2400, `${id}: ${rec.ticks} ticks`);
+  }
+  assert.match(REPLAY_RUNS.A.seed, /^jour:\d{10}$/); // an hourly village (study-replay.js replayBackend)
+  assert.match(REPLAY_RUNS.B.seed, /^jour:\d{10}$/);
+});
+
+test('the run-side hooks: all off by default, chained in order', () => {
+  assert.deepEqual(SH, { frame: null, frameEnd: null, replay: null, noHud: 0, pre: null, note: null });
+  const said = [];
+  onFrame((now) => said.push(['a', now]));
+  onFrame((now) => said.push(['b', now]));
+  onFrameEnd(() => said.push('end'));
+  SH.frame(7);
+  SH.frameEnd();
+  assert.deepEqual(said, [['a', 7], ['b', 7], 'end']);
+  SH.frame = SH.frameEnd = null;
+  assert.equal(new Set(Object.values(PRE)).size, Object.keys(PRE).length);
+});
+
+test('jobs: noIdle keeps the steps inside the frames, onStep tells each step', () => {
+  const idle = [];
+  globalThis.requestIdleCallback = (f) => idle.push(f);
+  try {
+    const jobs = new Jobs();
+    assert.equal(jobs.noIdle, false);
+    assert.equal(jobs.onStep, null);
+    const make = () =>
+      (function* () {
+        yield;
+        yield;
+        return 'piece';
+      })();
+    const steps = [];
+    jobs.onStep = (j, ms) => steps.push([j.label, typeof ms]);
+    const a = jobs.want('a', 0, 'decor', make);
+    assert.equal(idle.length, 1); // a new job asks for idle time
+    idle.shift()({ timeRemaining: () => 5 });
+    assert.ok(a.steps >= 1 && steps.length === a.steps && steps.every(([l, t]) => l === 'decor' && t === 'number'));
+    // noIdle: nothing asked, and a callback asked before does nothing
+    jobs.clear();
+    idle.length = 0;
+    const b = jobs.want('b', 0, 'zone-lake', make);
+    assert.equal(idle.length, 1);
+    jobs.setNoIdle(true);
+    idle.shift()({ timeRemaining: () => 5 });
+    assert.equal(b.steps, 0);
+    jobs.want('c', 1, 'decor', make);
+    assert.equal(idle.length, 0);
+    jobs.run(5); // the frame's own budget still steps them
+    assert.ok(b.steps + jobs.map.get('c').steps > 0);
+    // off again with work left: idle time asked at once
+    jobs.clear();
+    jobs.want('d', 0, 'decor', make);
+    assert.equal(idle.length, 0);
+    jobs.setNoIdle(false);
+    assert.equal(idle.length, 1);
+  } finally {
+    delete globalThis.requestIdleCallback;
+  }
+});
+
+test('preSplit and hitch: well-formed lines within 300 characters, 60 hitch lines at most', () => {
+  // a renderer reduced to what the two toggles touch, a clock moved by hand
+  const realNow = performance.now;
+  let clock = 1000;
+  performance.now = () => clock;
+  const info = { render: { calls: 0 }, memory: { textures: 3, geometries: 10 }, programs: [1, 2] };
+  const ctx = { bufferData() {}, bufferSubData() {}, texImage2D() {}, linkProgram() {} };
+  const glBase = { ...ctx };
+  const three = { info, getContext: () => ctx, render: () => void (clock += 1.5) };
+  const jobs = new Jobs();
+  const canvas = { toDataURL: () => '' };
+  const work = { job: null };
+  const r = {
+    gl: three,
+    jobs,
+    canvas,
+    // the frame's draw: 2 ms, of which 1.5 in three's render; buffers sent, a texture, a program, 2 geometries
+    draw() {
+      ctx.bufferData(0, new Float32Array(1024), 0);
+      ctx.bufferSubData(0, 0, new Float32Array(4096), 0, 512);
+      ctx.texImage2D();
+      ctx.linkProgram({});
+      three.render();
+      info.programs.push(3);
+      info.memory.geometries += 2;
+      if (work.job) (jobs.want(work.job, 0, work.job, () => 1), jobs.run(1));
+      clock += 0.5;
+    },
+  };
+  const baseDraw = r.draw;
+  const lines = [];
+  const app = { mode: 'playing', sim: { tick: 100 } };
+  const hitches = () => lines.filter((l) => l.startsWith('[perf-hitch] ')).map((l) => JSON.parse(l.slice(13)));
+  try {
+    installRunStudy(r, { qx: { preSplit: 1, hitch: 1 }, profil: true }, { mode: () => app.mode, sim: () => app.sim, log: (l) => lines.push(l) });
+    assert.equal(getToggle('noHud').value, false);
+    assert.equal(SH.noHud, 0);
+    assert.ok(SH.pre && SH.frame && SH.frameEnd && SH.note);
+    assert.notEqual(r.draw, baseDraw);
+    assert.match(lines[0], /^\[perf-pre\] \{"clock":/);
+    // one frame, `late` ms after the end of the one before: part i takes (i + 1) × `unit` ms, 3 ticks
+    const frame = (late = 0, unit = 0.01) => {
+      clock += late;
+      SH.frame(clock);
+      const P = SH.pre;
+      const part = (i) => ((clock += (i + 1) * unit), P.mark(i));
+      part(PRE.head);
+      for (let k = 0; k < 3; k++) {
+        for (const i of [PRE.in, PRE.sim, PRE.net, PRE.dom, PRE.ev, PRE.fx, PRE.hint, PRE.rest]) part(i);
+        app.sim.tick++;
+      }
+      for (const i of [PRE.loop, PRE.cos, PRE.snd, PRE.upd, PRE.hud, PRE.cam, PRE.view]) part(i);
+      r.draw({});
+      P.mark(PRE.draw);
+      part(PRE.post);
+      SH.frameEnd();
+    };
+    for (let i = 0; i < 4; i++) frame();
+    for (const w of windowHooks) w.report({ t: 12.5, v: 'nodraw' }, (l) => lines.push(l));
+    assert.deepEqual(JSON.parse(lines.at(-1).slice('[perf-pre] '.length)), {
+      t: 12.5,
+      v: 'nodraw',
+      n: 4,
+      tk: 3,
+      f: { head: 0.01, loop: 0.02, cos: 0.03, snd: 0.04, upd: 0.05, hud: 0.06, cam: 0.07, view: 0.08, post: 0.1 },
+      k: { in: 0.11, sim: 0.12, net: 0.13, dom: 0.14, ev: 0.15, fx: 0.16, hint: 0.17, rest: 0.18 },
+    });
+    for (const w of windowHooks) w.start();
+    assert.equal(hitches().length, 0); // frames 6 ms apart
+
+    // a frame 80 ms late: the line tells the frame before it (its JS, its ticks, what it made) and the gap
+    frame(80);
+    // (at "win": the window reported above ended in that frame)
+    assert.deepEqual(hitches(), [
+      {
+        t: r1((clock - 5.94) / 1000),
+        dt: 85.9,
+        m: 'playing',
+        tick: 112,
+        tk: 3,
+        js: [3.8, 0.5, 1.5, 0.1, 5.9],
+        gap: 80,
+        new: [1, 2, 0],
+        gl: [4, 2, 1, 1],
+        at: 'win',
+      },
+    ]);
+    // what fell in the span: a build job in the frame's budget (f), finished on a deadline (d), in idle time (i);
+    // a profiler window; the canvas read back; a word from a frame-start hook (the replay's start)
+    work.job = 'decor';
+    SH.note('start'); // (for the frame about to start)
+    frame();
+    work.job = null;
+    for (const w of windowHooks) w.report({ t: 1 }, () => {});
+    canvas.toDataURL();
+    jobs.finish(jobs.want('zone-lake-of-the-long-name', 0, 'zone-lake-of-the-long-name', () => 1));
+    jobs.want('chute', 0, 'chute', () => 1);
+    jobs.run(1);
+    frame(70);
+    const h = hitches().at(-1);
+    assert.deepEqual(h.jobs.map(([label, n, , where]) => [label, n, where]).sort(), [
+      ['chute', 1, 'i'],
+      ['decor', 1, 'f'],
+      ['zone-lake-of-the', 1, 'd'],
+    ]);
+    assert.equal(h.at, 'start+win+shot');
+    SH.note('ahead', false); // (for the frame going on)
+    frame(70);
+    assert.equal(hitches().at(-1).at, 'ahead');
+    // the menu's frames say nothing; 60 lines at most, none over 300 characters even with big numbers
+    app.mode = 'menu';
+    frame();
+    frame(200);
+    assert.equal(hitches().length, 3);
+    app.mode = 'dead';
+    for (let i = 0; i < 80; i++) frame(123456.7, 12345.678 / 18);
+    assert.equal(hitches().length, 60);
+    for (const l of lines) assert.ok(l.length <= 300, `${l.length} characters: ${l}`);
+    for (const w of windowHooks) w.report({ t: 12345.6, v: 'particles+balls+splashes+cannons' }, (l) => lines.push(l));
+    assert.ok(lines.at(-1).startsWith('[perf-pre] ') && lines.at(-1).length <= 300, `${lines.at(-1).length} characters`);
+    assert.equal(Object.keys(JSON.parse(lines.at(-1).slice(11)).k).length, 8);
+
+    // off: everything the toggles wrapped is put back, the hooks are off again
+    setToggle('hitch', false);
+    setToggle('preSplit', false);
+    setToggle('noHud', 'all');
+    assert.equal(SH.noHud, 2);
+    setToggle('noHud', 1);
+    assert.equal(SH.noHud, 1);
+    setToggle('noHud', false);
+    assert.deepEqual([SH.noHud, SH.pre, SH.note, jobs.onStep], [0, null, null, null]);
+    assert.equal(r.draw, baseDraw);
+    for (const k of Object.keys(glBase)) assert.equal(ctx[k], glBase[k], k);
+    assert.equal(canvas.toDataURL.name, 'toDataURL');
+  } finally {
+    performance.now = realNow;
+    SH.frame = SH.frameEnd = null;
+    windowHooks.length = 0;
+  }
+});
+
+const r1 = (x) => Math.round(x * 10) / 10;

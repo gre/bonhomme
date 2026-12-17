@@ -29,6 +29,11 @@ import { menuSim } from './menu-bg.js';
 import { bindControls, ECHO_KEY } from './controls.js';
 import { bindEmotes } from './emotes.js';
 import { startLoop, villageChanged } from './loop.js';
+import { STUDY } from '../render3d/study.js';
+
+// perf study hooks (study branch only, docs/PERF.md « Study branch only »): nothing loaded without the flags
+// ?rejoue=A|B: the page plays a recorded run by itself, on a backend that keeps nothing (study-replay.js)
+const replay = STUDY.rejoue ? await import('./study-replay.js') : null;
 
 const LIGHT_LOOK = 'reve'; // the game's fixed light look (render3d/light.js)
 
@@ -61,7 +66,7 @@ function boot() {
     return;
   }
   ctx.renderer = renderer;
-  ctx.backend = createBackend(undefined, undefined, host);
+  ctx.backend = replay ? replay.replayBackend() : createBackend(undefined, undefined, host);
   ctx.input = new Input(canvas);
   ctx.pockets = new Pockets({ hud: $('hud'), audio, kind: () => app.lastInputKind });
   ctx.objets = createObjets({ renderer, picture: drawObjet3D });
@@ -76,6 +81,12 @@ function boot() {
   show('home');
   warmPictures();
   startLoop();
+  replay?.installReplay();
+  // ?qx=: the run-side toggles and lines (study-run.js: noHud, preSplit, hitch)
+  if (STUDY.qx)
+    import('./study-run.js')
+      .then((m) => m.installRunStudy(renderer, STUDY, { mode: () => app.mode, sim: () => app.sim }))
+      .catch((e) => console.warn('study', e));
 }
 
 boot();

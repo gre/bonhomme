@@ -21,6 +21,8 @@
 //   nullgl:<set>       WebGL calls replaced by no-ops (study-nullgl.js): all | draw | uniform | buffer | state
 //   flat               one MeshBasicMaterial per kind of mesh (study-flat.js)
 //   hide:<cat>+<cat>   the objects of profiler categories out of the frame (study-flat.js)
+//   noIdle             the build jobs stepped inside the frames only, never from requestIdleCallback (jobs.js)
+// (the run-side ones, noHud, preSplit, hitch, falls: app/study-run.js)
 import { refreshToggles, registerToggle } from './study-ab.js';
 import { installNullgl } from './study-nullgl.js';
 import { installFlat, installHide } from './study-flat.js';
@@ -92,6 +94,7 @@ export function installStudyTools(r, study) {
   installNullgl(r, qx);
   installFlat(r, qx, study.ab?.name === 'flat');
   installHide(r, qx);
+  registerToggle({ name: 'noIdle', set: (v) => r.jobs.setNoIdle(v !== false) }, qx);
   // without the profiler (its windows refresh the toggles): flat and hide take in new objects every 2.5 s
   if (!study.profil && (qx.flat || qx.hide)) setInterval(() => refreshToggles(), 2500)?.unref?.();
 }

@@ -22,6 +22,7 @@ import { menuSim } from './menu-bg.js';
 import { show, renderDead, renderHome } from './screens.js';
 import { t } from '../i18n/i18n.js';
 import { STUDY } from '../render3d/study.js';
+import { SH, PRE } from './study-hooks.js'; // perf study hooks: each one test when off
 
 const FIGE = STUDY.fige; // ?fige=N (perf study, loop.js): Infinity without it
 
@@ -82,16 +83,25 @@ export function stepRun() {
   const dash = input.takeDash();
   const jump = input.takeJump();
   const act = pockets.takeAction(sim);
-  const d = frozen ? PAUSE : input.dir() | (dash ? DASH : 0) | (jump && sim.rules >= 3 ? JUMP : 0) | act;
+  const P = SH.pre; // perf study (qx=preSplit): the parts of this tick timed; null when off
+  // perf study (?rejoue=): the recorded input of this tick, whatever the player does
+  const d = SH.replay !== null ? SH.replay.input(sim) : frozen ? PAUSE : input.dir() | (dash ? DASH : 0) | (jump && sim.rules >= 3 ? JUMP : 0) | act;
+  if (P !== null) P.mark(PRE.in);
   sim.step(d);
+  if (P !== null) P.mark(PRE.sim);
   app.run.inputs.push(d);
   ctx.backend.onTick(sim, d);
+  if (P !== null) P.mark(PRE.net);
   const p = sim.p;
   app.framePath.push(p.x, p.y, p.w, p.life);
   app.frameDash.push(p.dash > 0 ? 1 : 0);
-  $('btn-dash').classList.toggle('cool', p.dashCd > 0);
-  $('btn-dash').classList.toggle('too-small', p.life <= dashMin(sim.rules));
-  $('btn-jump').classList.toggle('cool', p.air > 0 || p.jumpCd > 0);
+  const hud = SH.noHud < 2; // perf study (qx=noHud:all): the tick's writes on the page left out
+  if (hud) {
+    $('btn-dash').classList.toggle('cool', p.dashCd > 0);
+    $('btn-dash').classList.toggle('too-small', p.life <= dashMin(sim.rules));
+    $('btn-jump').classList.toggle('cool', p.air > 0 || p.jumpCd > 0);
+  }
+  if (P !== null) P.mark(PRE.dom);
   for (const e of sim.events) {
     pockets.onEvent(e); // purchases, objects used, cars and trains broken on a stone
     feelEvent(e, sim);
@@ -100,13 +110,18 @@ export function stepRun() {
       ctx.objets.picked(e, { flakes: $('hud-flakes'), gold: $('hud-gold'), power: $('hud-power'), size: document.querySelector('.hud-size') });
     }
   }
+  if (P !== null) P.mark(PRE.ev);
   ctx.renderer.onEvents(sim.events, sim);
+  if (P !== null) P.mark(PRE.fx);
   if (sim.tick >= MAX_TICKS && !p.dead) return finish(false);
   if (p.dead) return onDeath();
 
   const score = sim.score;
-  updateHint(score);
-  if (!frozen) (coachTick(jump, dash), stuckHint(sim, d));
+  if (hud) {
+    updateHint(score);
+    if (!frozen) (coachTick(jump, dash), stuckHint(sim, d));
+  }
+  if (P !== null) P.mark(PRE.hint);
   const m = Math.floor(score / 100);
   if (m > app.milestone) {
     app.milestone = m;
@@ -118,6 +133,7 @@ export function stepRun() {
     banner(t('hud.best', { of: periodWords(app.run.village?.period).of }), 'gold');
     audio.play('record');
   }
+  if (P !== null) P.mark(PRE.rest);
 }
 
 /** « Too big to pass? Roll », once per browser session: when his size has held him back for 2.5 s. */
@@ -186,6 +202,7 @@ function finish() {
 
 export function pause() {
   if (app.mode !== 'playing' && app.mode !== 'resuming') return;
+  if (SH.replay !== null) return; // perf study (?rejoue=): a replayed run goes on (its inputs are per tick of the run)
   app.mode = 'paused';
   setPlaying(false);
   show('pause');

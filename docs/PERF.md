@@ -133,6 +133,118 @@ node test/study/ab-check.mjs --list
 node test/study/calib.mjs               # the JS calibration workload of [perf-caps], in node
 ```
 
+### The replay and the run-side tools
+
+Also of the study branch, in `game/src/app/study-*.js` (loaded only with their flags; their hooks in `loop.js`,
+`run.js`, `main.js`, `jobs.js`, `local/storage.js` are one test each when off, see `app/study-hooks.js`).
+
+| Flag                    | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `?rejoue=A` \| `B`      | the page plays by itself a recorded run of the render bench (below, « Budget »: A = `jour:2026121303`, the village, the forest and its grizzly; B = `jour:2026121215`, the merchant and the lava), from the bench's seed, start tick and inputs, one input a tick (`app/study-replay.js`). No click, no gamepad: the home screen shows the run's village, the run starts 3 s after the 3D view is ready (`body.playing`), and 2 s after the snowman melts (A: tick 3368, 56 s; B: tick 5738, 96 s) the same run starts again, with no end screen. `[perf]` says `"m":"run"` and the run's `tick` |
+| `?rejoue=A:<from>-<to>` | only these ticks, in a loop: the ticks before `<from>` are stepped at once and not drawn (as the bench does), at `<to>` the next pass starts. `A:2200-2380` is the bench's `grizzly` situation (3 s a pass), `B:1800-1960` its `merchant`. `A:<from>` alone: from that tick to the end                                                                                                                                                                                                                                                                                                           |
+| `?rejoue=A&fige=N`      | the replay frozen at tick N: it starts 120 ticks before N (or at `<from>`), draws them, then stands still as with `fige` alone, and never starts again. `rejoue=A&fige=2300`: the village and its grizzly; `rejoue=B&fige=1900`: the merchant's stall. The same picture in every job                                                                                                                                                                                                                                                                                                             |
+| `qx=falls:<n>`          | with `rejoue`: the bench's fall markers of other players along the way (the bench has 60; a bare `falls` is 60). Off: none, as a device mostly has. A toggle (`qx=ab:falls`)                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `qx=noHud`              | the frame's writes on the HUD left out: the loot and emote chips, the pockets (`pockets.render`), the joystick, `updateHud`. `qx=noHud:all`: and the tick's (`stepRun`): the three class toggles of the touch buttons, the controls help, the coach, the roll hint. The run goes on; the HUD shows what it showed. Cycle: `qx=ab:noHud,noHud:1\|all`                                                                                                                                                                                                                                             |
+| `qx=noIdle`             | the build jobs stepped inside the frames only (the frame's budget, the deadlines), never from `requestIdleCallback`                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `qx=preSplit:1`         | `[perf-pre]`, one line per profiler window (below)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `qx=hitch:1`            | `[perf-hitch]`, one line per late frame of a run (below)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+
+A replay page keeps nothing and talks to nobody: its backend is the local one whatever the hosting page says
+(no server, no room, no ranking), on the run's village, and it records no run, no score, no echo, no choice;
+`local/storage.js` writes nothing on such a page. What the world shows besides the run is the bench's: no
+other player, no echo, no board, no best line, no crowd placards, the bare snowman. `[perf-rejoue]
+{"t","run","pass","from","to","tick","ms","ahead"}` at each start (`ms`: the ticks before `<from>`, stepped at
+once; `ahead`: that was done between two frames of the pass before, as a loop `<from>-<to>` does) and `{"t","run","pass","end":"dead"|"to","tick"}` at each end; `t` is the page's clock, as in `[perf]`.
+The recorded inputs are `game/src/app/study-replay-data.js`, generated from the bench's own runs
+(`test/lib/bench-runs.js`): `node test/study/gen-replay.mjs` (again after a change of the rules or of the bot;
+`--check` tells whether it is stale, and so does `test/study.test.js`).
+
+Without `rejoue`, `?period=daily` (not a study flag: `backend/index.js`, the same key a private room's link
+carries) makes the page use the village of the day, for this page only and without saving the choice: one map
+for a whole UTC day, where the default may be the player's saved « hourly ». The world's clock still runs
+(cars, cannons), and the run is whatever the steering makes it.
+
+`[perf-pre] {"t":25.2,"n":45,"tk":2.1,"f":{"head":…,"loop":…,"cos":…,"snd":…,"upd":…,"hud":…,"cam":…,"view":…,"post":…},"k":{"in":…,"sim":…,"net":…,"dom":…,"ev":…,"fx":…,"hint":…,"rest":…}}`
+(`qx=preSplit:1`): the frame callback's JS split in its parts, over the profiler's window (`t`, `v`, `n` as its
+`[perf]` line; a window of its own, 2.5 s, without the profiler).
+
+| Part   | ms per frame (`f`)                                                                   |
+| ------ | ------------------------------------------------------------------------------------ |
+| `head` | quality adaptation, the home screen's clock, the menu's world, the world clock       |
+| `loop` | the tick loop without its ticks (and the 3-2-1 after a pause)                        |
+| `cos`  | facing, walk cycle, footprints                                                       |
+| `snd`  | music, wind, cars, the train bell                                                    |
+| `upd`  | `renderer.update` (particles, shakes)                                                |
+| `hud`  | the loot and emote chips (every 6th frame), the pockets                              |
+| `cam`  | `renderer.follow`                                                                    |
+| `view` | what the draw is given: echoes, the other players, carrots, board, best line, danger |
+| `post` | after the draw: the joystick, `updateHud`                                            |
+
+| Part   | ms per tick of the run (`k`; × `tk` for a frame)                                     |
+| ------ | ------------------------------------------------------------------------------------ |
+| `in`   | the inputs of the tick (keys, pad, touch, pockets; with `rejoue`: the record)        |
+| `sim`  | `sim.step`                                                                           |
+| `net`  | the input kept, `backend.onTick`                                                     |
+| `dom`  | the frame's path, the three class toggles of the touch buttons                       |
+| `ev`   | the tick's events: pockets, sounds and feedback (`run-events.js`), the loot's flight |
+| `fx`   | `renderer.onEvents`                                                                  |
+| `hint` | the controls help, the coach, the roll hint                                          |
+| `rest` | milestones, records, the end of the run                                              |
+
+`[perf].js[0]` ≈ `head + loop + cos + snd + upd + hud + cam + view + tk × (in + … + rest)`. A first
+`[perf-pre] {"clock":0.1,…}` line gives the smallest step `performance.now()` shows on the device (0.1 ms in
+Chrome unless the page is cross-origin isolated): each part is timed with that clock, so only its mean over a
+window means something. The timers are one `performance.now()` per part (26 a frame at 2 ticks), only while
+the toggle is on; `qx=ab:preSplit` measures them.
+
+`[perf-hitch] {"t":18.2,"dt":93.3,"m":"playing","tick":804,"tk":2,"js":[1.4,1.1,0.2,0.1,2.9],"gap":90.4,"jobs":[["decor",4,31.2,"fd"]],"new":[0,1,0],"gl":[0,129,0,0],"at":"win"}`
+(`qx=hitch:1`): one line for each frame of a run (playing, paused, melting) that started more than 50 ms
+after the one before; 60 lines a page at most. It tells the frame before the late one and the time after it:
+
+| Field       | Meaning                                                                                                                                                                                                                                                                                                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `t`, `dt`   | when the late frame started (s, the page's clock) and how long after the one before (ms)                                                                                                                                                                                                                                                                           |
+| `m`, `tick` | the app's mode and the run's tick at the end of the frame before                                                                                                                                                                                                                                                                                                   |
+| `tk`        | sim ticks stepped in the frame before (a frame after a late one catches up: many ticks)                                                                                                                                                                                                                                                                            |
+| `js`        | ms of the frame before: before the draw, the draw without three's render calls, the render calls (scene, trails, post passes), after the draw, the whole callback                                                                                                                                                                                                  |
+| `gap`       | `dt` minus the whole callback: spent outside it (idle jobs, garbage collection, the browser, other pages)                                                                                                                                                                                                                                                          |
+| `jobs`      | build jobs stepped (`jobs.js`), the three longest: `[label, steps, ms, where]`; labels `decor`, `zone-<kind>`, `chute`, `chute-lot`; where: `f` in the frame's budget, `d` finished at once on a deadline, `i` in idle time                                                                                                                                        |
+| `new`       | `[programs, geometries, textures]` more in three's `renderer.info` than a frame before (net of what was disposed of)                                                                                                                                                                                                                                               |
+| `gl`        | `[bufferData kB, bufferSubData kB, texture uploads, programs linked]`, counted at the WebGL context (wrapped only while the toggle is on)                                                                                                                                                                                                                          |
+| `at`        | what else fell in it: `win` (a profiler window ended in that frame: its lines, a toggle flipped; with `cat`, the category walk follows), `shot` (the canvas was read back with `toDataURL` / `toBlob`: a lab screenshot), `start` (a replayed run started), `ahead` (a replayed loop made its next pass ready, between two frames), `hidden` (the page was hidden) |
+
+What to know:
+
+- A real page's `Date.now()` is in whole milliseconds, so the ticks stepped per frame wobble (1 to 3 at 30
+  fps) and two passes of a replay do not draw the very same ticks: the same run, the same places, not the
+  same frames one for one. A frozen replay (`fige`) always stops on the same tick.
+- A loop `rejoue=A:<from>-<to>` steps the ticks before `<from>` again for each pass (the simulation cannot be
+  copied): once per pass the page pauses for the `ms` of its `[perf-rejoue]` line (about 0.15 s on the
+  Raspberry Pi 4 for 2200 ticks, more on a tablet), between two frames a third of a second into the pass. It
+  is not in `[perf].js`; it is in `ft` max, in `gap` and in `fps` of the window it falls in. The home screen
+  shown for 12 s with the 3D view still warming up: the run starts anyway.
+- A replay is silent unless somebody touched the page (the browser keeps the audio context suspended): the
+  sounds are asked for, nothing is mixed.
+- `noHud` leaves the pockets' state where it was (a pocket key no longer knows the merchant is there): for
+  replays and frozen frames, not for playing.
+- `rejoue` and a level picked by the adaptation: a change the run asked for is never applied (the next pass
+  starts at once); give `q=low` (or `banc`) as for every measured job.
+- The category walk (`qx=ab:cat`), `noIdle`, `noHud`, `preSplit`, `hitch`, `falls` are toggles of
+  `study-ab.js` like the others: `qx=<name>` for the page, `qx=ab:<name>` alternated.
+
+Checked in Node, no browser (`test/study/replay-check.mjs`): the real app (`app/main.js`: the menu, the loop,
+the run, the HUD) on a fake page (`test/study/fake-page.js`) and the fake WebGL 2, frames driven on fake
+clocks at 2 ticks a frame. A replayed `A:2200-2380` / `B:1800-1960` draws the ticks the bench draws, with the
+bench's draw calls in every category of the main pass on every frame (but the particle pools, ±1 or 2 draws),
+and the medians of `test/render-budget.json` (174 and 109 GL draws at low).
+
+```
+node test/study/replay-check.mjs          # every case, one process at a time (~4 min on the Raspberry Pi 4)
+node test/study/replay-check.mjs fige     # the cases whose name contains…
+node test/study/replay-check.mjs --list
+node test/study/gen-replay.mjs [--check]  # the recorded runs of ?rejoue=, from test/lib/bench-runs.js
+```
+
 ## Budget
 
 `test/render-budget.test.js` (run by `pnpm test:sim`, so on every PR) holds the renderer to the draw calls it

@@ -19,6 +19,7 @@ import { app, ctx, inRunMode } from './state.js';
 import { $, fmt, sizeOf } from './dom.js';
 import { periodWords } from '../local/period.js';
 import { t } from '../i18n/i18n.js';
+import { STUDY } from '../render3d/study.js';
 
 export const touchUI = () => app.lastInputKind === 'touch' || matchMedia('(pointer: coarse)').matches;
 
@@ -358,7 +359,7 @@ export function hideRollHint(rolled = false) {
   if ($('hud-stuck').hidden) return;
   if (rolled || performance.now() - rollHintAt >= 2000) {
     try {
-      sessionStorage.setItem(ROLL_HINT_KEY, '1');
+      if (!STUDY.rejoue) sessionStorage.setItem(ROLL_HINT_KEY, '1'); // (perf study: a replayed run keeps nothing)
     } catch {}
   } else rollHinted = false;
   clearTimeout(rollHintTimer);

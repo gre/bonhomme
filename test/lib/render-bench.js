@@ -26,12 +26,11 @@ const { Renderer3D } = await import('../../game/src/render3d/renderer.js');
 const { attachProfiler } = await import('../../game/src/render3d/profiler.js');
 const { Sim, PAUSE } = await import('../../game/src/sim/sim.js');
 const { botRun } = await import('./determinism.js');
+// the recorded runs (village, forest, grizzly; merchant, lava): also what the page replays with ?rejoue= (perf study)
+const { RUN_A, RUN_B } = await import('./bench-runs.js');
 
 export const TIERS = ['low', 'medium', 'high'];
 
-// Runs of the determinism and coverage tests (test/lib/coverage.js), replayed from their recorded inputs.
-const RUN_A = { seed: 'jour:2026121303', botSeed: 4, startTick: 4_752_000 + 3 * 12_345 }; // village, forest, grizzly
-const RUN_B = { seed: 'jour:2026121215', botSeed: 280, startTick: 8196255, ticks: 7200, shop: true }; // merchant, lava
 /** The situations, measured in this order on one renderer per tier (as a player: the menu, then runs). A
  *  run is drawn from tick `from` (the ticks before: the sim alone), `warmup` frames then `frames` measured,
  *  2 ticks a frame (30 fps, the slow devices). */
@@ -47,6 +46,9 @@ export const SITUATIONS = [
 ];
 const FRAME_MS = 1000 / 30;
 const TICKS_PER_FRAME = 2;
+// RENDER_BENCH_FRAMES=1 (test/study/replay-check.mjs): each measured frame's counts kept in the result
+// (drawsPerFrame, switchesPerFrame, catsPerFrame: the main pass by category)
+const PER_FRAME = process.env.RENDER_BENCH_FRAMES === '1';
 const START_Y = 330; // the menu camera's point (app/menu-bg.js)
 const menuCam = { x: 160, y: START_Y, h: 40, maxProgress: START_Y, vx: 0, vy: 0 };
 // falls of other players along the way (their fall markers, `falls`)
@@ -225,6 +227,7 @@ export async function measureTier(tier) {
       for (const [pass, c, n] of categorize(frame.draws)) if (n) cats[pass].set(c, (cats[pass].get(c) || 0) + n);
       for (const pass of ['main', 'shadow']) for (const [c, n] of cats[pass]) out[pass][c] = Math.max(out[pass][c] || 0, n);
       out.drawsPerFrame.push(glStats.draws - gl0);
+      if (PER_FRAME) (out.catsPerFrame ||= []).push(Object.fromEntries(cats.main));
       out.glEmpty += glStats.empty - glEmpty0;
       out.switchesPerFrame.push(frame.switches);
       for (const [pass, o, m] of frame.reselects) {
@@ -245,8 +248,10 @@ export async function measureTier(tier) {
     out.reselectsTotal = reselects;
     out.emptyTotal = empty;
     out.ticks = [s.from || 0, tick];
-    delete out.drawsPerFrame;
-    delete out.switchesPerFrame;
+    if (!PER_FRAME) {
+      delete out.drawsPerFrame;
+      delete out.switchesPerFrame;
+    }
     situations.push(out);
   }
   // every level's keys, for the quality keys read above

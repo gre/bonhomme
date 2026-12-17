@@ -24,6 +24,7 @@ import { renderNetInfo } from './online-ui.js';
 import { mySkin } from '../local/outfit.js';
 import { renderEmoteBtn } from './emotes.js';
 import { STUDY } from '../render3d/study.js';
+import { SH, PRE } from './study-hooks.js'; // perf study hooks: each one test when off
 
 // ?fige=N (perf study): the run stops stepping after its tick N (the world, the snowman and the world clock
 // stand still, the rendering goes on): the same picture to measure before and after a change. Infinity: never.
@@ -166,6 +167,8 @@ function crossFade(others, p) {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  if (SH.frame !== null) SH.frame(now); // perf study (?rejoue=, qx=hitch, qx=preSplit)
+  const P = SH.pre; // perf study (qx=preSplit): the parts of this callback timed; null when off
   const r = ctx.renderer;
   if (applyPending(busy())) renderSettings(); // between two runs only
   // menus: 30 fps (live) or 10 fps (still); pause and end screens on high quality: a live painting, 30 fps
@@ -184,6 +187,7 @@ function frame(now) {
   if (!app.sim) menuSim();
   const sim0 = app.sim;
   if (!sim0) return;
+  if (P !== null) P.mark(PRE.head);
 
   // follow the world clock
   const target = Math.floor(ctx.backend.worldTick(app.epoch));
@@ -201,17 +205,25 @@ function frame(now) {
 
   const sim = app.sim;
   const p = sim.p;
+  if (P !== null) P.mark(PRE.loop);
   cosmetics(p, dt, now);
+  if (P !== null) P.mark(PRE.cos);
   sounds(sim, p);
+  if (P !== null) P.mark(PRE.snd);
   r.update(dt);
-  if ((app.lootN = (app.lootN || 0) + 1) % 6 === 0) (renderLoot(), renderEmoteBtn());
-  ctx.pockets.render(sim, inRunMode());
+  if (P !== null) P.mark(PRE.upd);
+  const hud = SH.noHud === 0; // perf study (qx=noHud): the frame's HUD writes left out
+  if ((app.lootN = (app.lootN || 0) + 1) % 6 === 0 && hud) (renderLoot(), renderEmoteBtn());
+  if (hud) ctx.pockets.render(sim, inRunMode());
+  if (P !== null) P.mark(PRE.hud);
   trainBell(now);
+  if (P !== null) P.mark(PRE.snd);
   if (app.mode === 'menu') r.follow(camPoint(), dt);
   else if (app.mode !== 'dead' || now - app.deadAt < 3000) r.follow(p, dt, false, app.mode === 'dead' && app.screen !== 'dead');
+  if (P !== null) P.mark(PRE.cam);
   // menus and pause: the build jobs of the coming pieces get more time per frame
   r.idle = app.mode === 'menu' || app.mode === 'paused';
-  r.draw({
+  const view = {
     sim,
     time: now,
     wtime: sim.t, // the world clock: what moves in the world moves the same on every device
@@ -240,18 +252,25 @@ function frame(now) {
     danger: dangerTick(),
     moment: app.mode === 'paused' ? 'pause' : app.mode === 'dead' && app.screen === 'dead' ? 'fin' : bgPaint(bg) ? 'menu' : null, // painted looks (high)
     still: paintStill(),
-  });
-  const stick = app.mode === 'playing' ? ctx.input.joystick() : null;
-  const stickEl = $('stick');
-  stickEl.hidden = !stick;
-  if (stick) {
-    stickEl.style.transform = `translate(${stick.x - stick.r}px, ${stick.y - stick.r}px)`;
-    stickEl.style.width = stickEl.style.height = `${stick.r * 2}px`;
-    stickEl.firstElementChild.style.transform = `translate(${stick.kx * stick.r}px, ${stick.ky * stick.r}px)`;
+  };
+  if (P !== null) P.mark(PRE.view);
+  r.draw(view);
+  if (P !== null) P.mark(PRE.draw);
+  if (hud) {
+    const stick = app.mode === 'playing' ? ctx.input.joystick() : null;
+    const stickEl = $('stick');
+    stickEl.hidden = !stick;
+    if (stick) {
+      stickEl.style.transform = `translate(${stick.x - stick.r}px, ${stick.y - stick.r}px)`;
+      stickEl.style.width = stickEl.style.height = `${stick.r * 2}px`;
+      stickEl.firstElementChild.style.transform = `translate(${stick.kx * stick.r}px, ${stick.ky * stick.r}px)`;
+    }
   }
   app.framePath = [];
   app.frameDash = [];
-  if (inRunMode()) updateHud();
+  if (hud && inRunMode()) updateHud();
+  if (P !== null) P.mark(PRE.post);
+  if (SH.frameEnd !== null) SH.frameEnd(); // perf study (qx=hitch)
 }
 
 export const startLoop = () => requestAnimationFrame(frame);

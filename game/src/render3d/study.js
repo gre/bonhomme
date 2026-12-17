@@ -19,7 +19,10 @@
 //   &cat=1           (with profil) the profiler's category walk and its `[perf-cat]` lines (off without it)
 //   qx=ab:<name>     (with profil) the runtime toggle <name> flipped at each profiler window (study-ab.js),
 //                    the window's state in `[perf]` as "v"; a cycle: the toggle's own values, `|` between them
-//                    (qx=ab:cut,cut:nodraw|nowalk|nomw). The toggles: study-tools.js
+//                    (qx=ab:cut,cut:nodraw|nowalk|nomw). The toggles: study-tools.js, app/study-run.js
+//   ?rejoue=A|B      the page plays by itself a recorded run of the render bench (app/study-replay.js), again
+//                    and again, keeping nothing; A:<from>-<to>: only these ticks of it, in a loop
+//   qx=noHud, noIdle, preSplit, hitch, falls:<n>   the run-side toggles and lines (app/study-run.js)
 
 /** `qx` value → { key: value }: numbers, true/false, anything else a string; `key:` is '' and a bare `key`
  *  is true. Null when empty. */
@@ -60,6 +63,16 @@ export function takeAb(qx) {
   return { name, values: values.length ? values : [true] };
 }
 
+/** `rejoue` value → { run: 'A' | 'B', from, to } (ticks of the run, null when not given), or null.
+ *  A | B | A:<from> | A:<from>-<to> */
+export function parseRejoue(s) {
+  const m = /^([AB])(?::(\d{1,5})(?:-(\d{1,5}))?)?$/.exec(s || '');
+  if (!m) return null;
+  const from = m[2] == null ? null : Number(m[2]);
+  const to = m[3] == null ? null : Number(m[3]);
+  return to !== null && to <= from ? null : { run: m[1], from, to };
+}
+
 /** The study flags of an address' query string (`location.search`). */
 export function parseStudy(search = '') {
   let p;
@@ -85,10 +98,11 @@ export function parseStudy(search = '') {
     q: p.get('q') || null,
     cat: profil && p.get('cat') === '1',
     ab,
+    rejoue: parseRejoue(p.get('rejoue')),
   };
 }
 
 /** The address' keys of the study flags: left out of the links a player shares (a private room's). */
-export const STUDY_KEYS = ['profil', 'glcount', 'banc', 'qx', 'fige', 'q', 'cat'];
+export const STUDY_KEYS = ['profil', 'glcount', 'banc', 'qx', 'fige', 'q', 'cat', 'rejoue'];
 
 export const STUDY = Object.freeze(parseStudy(typeof location === 'object' && location ? location.search : ''));
