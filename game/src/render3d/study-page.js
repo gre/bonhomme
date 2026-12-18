@@ -29,6 +29,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 
 const PAGE_KEYS = ['aa', 'matte', 'shaderCheck', 'warmAsync'];
+const PSC = 'KHR_parallel_shader_compile';
 let matteKind = 0; // ShaderLib is shared by every renderer of the page: patched once
 
 /** three's physical fragment shader lit as Lambert. Before any program compiles. */
@@ -66,7 +67,7 @@ function warmAsync(r, log) {
     if (busy) return; // a lot compiles: no picture this frame
     if (r.warm?.done) {
       over = true;
-      const parallel = gl.extensions.get('KHR_parallel_shader_compile') !== null;
+      const parallel = gl.extensions.has(PSC);
       log(
         `[perf-warm] ${JSON.stringify({ t: Math.round((performance.now() - t0) / 100) / 10, ms: Math.round(ms), lots, progs: (gl.info.programs || []).length, parallel })}`,
       );
@@ -84,7 +85,10 @@ function warmAsync(r, log) {
         ms += performance.now() - t;
       };
       try {
-        gl.compileAsync(scene, camera).then(done, done);
+        // (without the extension compileAsync only waits 10 ms after the same compile, and three warns in the
+        // console: a problem to the lab)
+        if (gl.extensions.has(PSC)) gl.compileAsync(scene, camera).then(done, done);
+        else (gl.compile(scene, camera), setTimeout(done, 10));
       } catch {
         done();
       }

@@ -26,14 +26,17 @@
 //    (it draws 60);
 //  - nothing is kept nor sent: the backend is the local one whatever the page's host says, it records no run
 //    and no choice (replayBackend), and local/storage.js writes nothing on such a page.
-// One `[perf-rejoue]` console line at each start: { t, run, pass, from, to, tick, ms, ahead } (ms: the ticks
-// before <from>, stepped at once; ahead: 1 when that was done between two frames of the pass before), and one
-// at each end: { t, run, pass, end: 'dead' | 'to', tick }.
+// One `[perf-rejoue]` console line at each start: { t, run, pass, from, to, tick, ms, ahead, snd } (ms: the
+// ticks before <from>, stepped at once; ahead: 1 when that was done between two frames of the pass before; snd:
+// 1 when the sounds play, which the page that hosts the game decides: an iframe has them only once its parent
+// page was touched; pages compare only with the same snd), and one at each end: { t, run, pass, end: 'dead' |
+// 'to', tick }.
 import { Sim, TICK_MS, RULES, decodeRle } from '../sim/sim.js';
 import { createLocalBackend } from '../backend/local.js';
 import { villageOf } from '../local/period.js';
 import { registerToggle } from '../render3d/study-ab.js';
 import { STUDY } from '../render3d/study.js';
+import { audio } from '../audio/audio.js';
 import { app, ctx, inRunMode } from './state.js';
 import { startRun } from './run.js';
 import { SH, onFrame } from './study-hooks.js';
@@ -127,7 +130,7 @@ function start() {
   ended = false;
   homeAt = readyAt = 0;
   SH.note?.('start');
-  line({ pass, from: FROM, to: TO, tick: sim.tick, ms, ahead: ahead ? 1 : undefined });
+  line({ pass, from: FROM, to: TO, tick: sim.tick, ms, ahead: ahead ? 1 : undefined, snd: audio.ctx?.state === 'running' && !audio.muted ? 1 : 0 });
 }
 
 const end = (why) => ended || ((ended = true), line({ pass, end: why, tick: app.sim.tick }));

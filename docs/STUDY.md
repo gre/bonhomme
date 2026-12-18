@@ -77,7 +77,7 @@ and « The replay and the run-side tools ».
 | `matte:1` | page | `MeshStandardMaterial` lit as Lambert: no specular lobe, no DFG texture. | no highlights; metals turn dark | `fps` at `pixel` 1.25 and 1.5; `[perf-page]` |
 | `matte:2` | page | The same, metals keep their colour. | no highlights | a capture |
 | `shaderCheck:0` | page | `checkShaderErrors = false`: no link status nor info log per program. A shader error then shows nothing. | same | load: first `[perf]` windows, long tasks |
-| `warmAsync:1` | page | Warm-up through `compileAsync`: no picture while a lot compiles. Useful only with `KHR_parallel_shader_compile` (`ext.psc` in `[perf-caps]`). | blank canvas during the warm-up | `[perf-warm] {t, ms, lots, progs, parallel}` |
+| `warmAsync:1` | page | Warm-up through `compileAsync`: no picture while a lot compiles. Useful only with `KHR_parallel_shader_compile` (`ext.psc` in `[perf-caps]`; without it the lots compile at once, as the base does). | blank canvas during the warm-up | `[perf-warm] {t, ms, lots, progs, parallel}` |
 | `aa:true\|false` | page | Canvas antialiasing, a context attribute read once when the renderer is built. `qx` fields are laid over every level's preset before that, so `?q=low&qx=aa:true` does create an antialiased context (and `qx=aa:false` a plain one at medium). | smoother edges | `[perf-page] {aa, ctx: {aa, samples}}`: what was asked, what the context answers |
 | `shadows`, `winterShadows`, `fogNearK`, `fogFarK`, `flakes`, `gfTex`, `gfRelief`, `pineDensity`, `crowdDensity`… | page (preset fields) | The level's own settings replaced. | | |
 
@@ -136,7 +136,8 @@ Other lines:
   lots, programs, whether the driver compiles in parallel.
 - `[perf-pre]`: `f` ms per frame, `k` ms per tick; `js[0] ≈ sum(f) + tk × sum(k)`.
 - `[perf-hitch]`: `dt`, `js` parts, `gap`, the three longest jobs, objects created, bytes sent, `at`.
-- `[perf-rejoue]`: `t`, `run`, `pass`, `from`, `to`, `tick`, `ms`; then `end`.
+- `[perf-rejoue]`: `t`, `run`, `pass`, `from`, `to`, `tick`, `ms`, `snd` (1: the sounds play; the hosting page
+  decides, compare pages with the same `snd`); then `end`.
 
 ## Checks in Node
 
