@@ -71,7 +71,27 @@ async function child(opt) {
   }
   await new Promise((res) => setTimeout(res, 50));
   const loaded = { profiler: Boolean(r.prof), tools: Boolean(getToggle('hide')), run: Boolean(getToggle('hitch')), replay: Boolean(SH.replay) };
-  const hooksOff = SH.frame === null && SH.frameEnd === null && SH.replay === null && SH.pre === null && SH.noHud === 0 && SH.note === null;
+  const hooksOff =
+    SH.frame === null &&
+    SH.frameEnd === null &&
+    SH.replay === null &&
+    SH.pre === null &&
+    SH.noHud === 0 &&
+    SH.note === null &&
+    SH.cap === null &&
+    SH.lean === null;
+  // what the HUD shows (domLean): distance, size, rank, the touch buttons' classes
+  const el = (id) => page.byId.get(id) || document.getElementById(id);
+  const domNow = () =>
+    [
+      el('hud-dist').innerHTML,
+      el('hud-size').textContent,
+      el('hud-rank').textContent,
+      el('btn-dash').classList.contains('cool'),
+      el('btn-dash').classList.contains('too-small'),
+      el('btn-jump').classList.contains('cool'),
+      el('stick').hidden,
+    ].join('|');
 
   const gl = r.gl.getContext();
   let switches = 0;
@@ -151,6 +171,9 @@ async function child(opt) {
       v: r.prof?.ab?.state ?? null,
       used: Math.round(clock - t), // fake ms the frame callback took (0.05 per performance.now() call)
       noHud: SH.noHud,
+      lean: SH.lean !== null,
+      cap: SH.cap !== null,
+      dom: opt.dom ? domNow() : undefined,
       noIdle: r.jobs.noIdle,
     };
     between = true;
@@ -464,6 +487,100 @@ const CASES = {
       );
     }
     return out.join('\n     ');
+  },
+
+  // qx=ab:domLean: far fewer writes on the page, the same HUD on every frame, the same run
+  async domLean() {
+    const frames = 900;
+    const ref = await page({ search: '?profil=1&q=low&rejoue=A', frames, dom: true });
+    const search = '?profil=1&q=low&rejoue=A&qx=ab:domLean';
+    const res = await page({ search, frames, dom: true });
+    noTrouble('domLean', res);
+    keepsNothing('domLean', res);
+    const perf = tagged(res, '[perf]');
+    perf.forEach((l, k) => assert.equal(l.v, ['0', '1'][k % 2], `domLean: window ${k} is ${l.v}`));
+    res.frames.forEach((f, i) => {
+      const g = ref.frames[i];
+      assert.deepEqual([f.mode, f.tick, f.x, f.y, f.life], [g.mode, g.tick, g.x, g.y, g.life], `domLean: frame ${i} differs from the run without the toggle`);
+      assert.equal(f.dom, g.dom, `domLean: frame ${i} (lean ${f.lean}): the HUD shows something else than without the toggle`);
+      assert.ok(Math.abs(f.gl - g.gl) <= 3, `domLean: frame ${i}: ${f.gl} GL draws, ${g.gl} without the toggle`);
+    });
+    const run = res.frames.filter((f) => f.mode === 'playing' && f.tick > 60);
+    const off = run.filter((f) => !f.lean).map((f) => f.writes);
+    const on = run.filter((f) => f.lean).map((f) => f.writes);
+    assert.ok(off.length > 150 && on.length > 150, `domLean: frames off ${off.length}, on ${on.length}`);
+    const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+    assert.ok(mean(on) < mean(off) * 0.4, `domLean: writes per frame ${mean(on)} on, ${mean(off)} off`);
+    const shown = new Set(run.map((f) => f.dom)).size;
+    assert.ok(shown > 50, `domLean: the HUD only showed ${shown} different things: the case tests nothing`);
+    // for the whole page, without the profiler: the same HUD too
+    const all = await page({ search: '?q=low&rejoue=A&qx=domLean:1', frames, dom: true });
+    noTrouble('domLean:1', all);
+    all.frames.forEach((f, i) => f.mode === 'playing' && assert.equal(f.dom, ref.frames[i].dom, `domLean:1: frame ${i}: the HUD shows something else`));
+    return `page writes per run frame ${mean(off).toFixed(1)} off, ${mean(on).toFixed(1)} on; the HUD (distance, size, rank, button classes, ${shown} different states) equal to the run without it on every frame, ticks and positions too`;
+  },
+
+  // qx=cap:<fps>: frames drawn at the cap, the world clock goes on
+  async cap() {
+    const frames = 640;
+    const ref = await page({ search: '?profil=1&q=low&rejoue=A', frames });
+    const res = await page({ search: '?profil=1&q=low&rejoue=A&qx=ab:cap,cap:15', frames });
+    noTrouble('cap', res);
+    const perf = tagged(res, '[perf]');
+    assert.ok(perf.length >= 4, `cap: ${perf.length} [perf] lines`);
+    perf.forEach((l, k) => assert.equal(l.v, ['0', '15'][k % 2], `cap: window ${k} is ${l.v}`));
+    const run = perf.filter((l) => l.m === 'run' && l.tick > 200);
+    const [on, off] = [run.filter((l) => l.v === '15'), run.filter((l) => l.v === '0')];
+    assert.ok(on.length && off.length, `cap: run windows on ${on.length}, off ${off.length}`);
+    for (const l of on)
+      assert.ok(Math.abs(l.fps - 15) < 0.8 && Math.abs(l.tk - 4) < 0.3 && Math.abs(l.ft[0] - 66.7) < 2, `cap: a capped window ${JSON.stringify(l)}`);
+    for (const l of off) assert.ok(Math.abs(l.fps - 30) < 1 && Math.abs(l.tk - 2) < 0.3, `cap: a window without the cap ${JSON.stringify(l)}`);
+    // capped: one frame in two draws; the run is where the clock says, as without the cap
+    const capped = res.frames.filter((f) => f.cap && f.mode === 'playing');
+    const drawn = capped.filter((f) => f.gl > 0).length;
+    assert.ok(Math.abs(drawn / capped.length - 0.5) < 0.03, `cap: ${drawn} of ${capped.length} capped frames drew`);
+    let worst = 0;
+    res.frames.forEach((f, i) => f.mode === 'playing' && ref.frames[i].mode === 'playing' && (worst = Math.max(worst, Math.abs(f.tick - ref.frames[i].tick))));
+    assert.ok(worst <= 4, `cap: the run is up to ${worst} ticks away from the run without the cap`);
+    // for the whole page, without the profiler
+    const ten = await page({ search: '?q=low&rejoue=A&qx=cap:10', frames: 400 });
+    noTrouble('cap:10', ten);
+    const play = ten.frames.filter((f) => f.cap && f.mode === 'playing');
+    const d10 = play.filter((f) => f.gl > 0).length;
+    assert.ok(play.length > 100 && Math.abs(d10 / play.length - 1 / 3) < 0.03, `cap:10: ${d10} of ${play.length} frames drew`);
+    return `cap:15 alternated on frames of 33.3 ms: capped windows ${on[0].fps} fps, ${on[0].tk} ticks per frame, frame p50 ${on[0].ft[0]} ms (without: ${off[0].fps} fps, ${off[0].tk} ticks); ${drawn} of ${capped.length} capped frames drew; the run never more than ${worst} ticks from the run without the cap; cap:10 for the whole page: ${d10} of ${play.length} frames drew`;
+  },
+
+  // qx=busy: each frame callback padded to its ms with the timed workload, `ref` in [perf], the run unchanged
+  async busy() {
+    const frames = 420;
+    const ref = await page({ search: '?profil=1&q=low&rejoue=A', frames });
+    const res = await page({ search: '?profil=1&q=low&rejoue=A&qx=ab:busy,busy:20', frames });
+    noTrouble('busy', res);
+    keepsNothing('busy', res);
+    const perf = tagged(res, '[perf]');
+    assert.ok(perf.length >= 4, `busy: ${perf.length} [perf] lines`);
+    perf.forEach((l, k) => assert.equal(l.v, ['0', '20'][k % 2], `busy: window ${k} is ${l.v}`));
+    for (const l of perf) {
+      // (this clock: 0.05 ms per look at it, one look per lot of 100 products: 50 ms per 100 000)
+      if (l.v === '20') assert.ok(l.ref === 50 && Math.abs(l.js[3] - 20) < 0.3, `busy: a padded window ${JSON.stringify(l)}`);
+      else assert.ok(l.ref === undefined && l.js[3] < 10, `busy: a window without the padding ${JSON.stringify(l)}`);
+    }
+    res.frames.forEach((f, i) => {
+      const g = ref.frames[i];
+      assert.deepEqual([f.mode, f.tick, f.x, f.y], [g.mode, g.tick, g.x, g.y], `busy: frame ${i} differs from the run without the toggle`);
+      assert.ok(Math.abs(f.gl - g.gl) <= 3, `busy: frame ${i}: ${f.gl} GL draws, ${g.gl} without the toggle`); // (the trails' flush: as the other cases)
+    });
+    // bare, for the whole page: 75 % of the smallest step between two frames (33.3 ms on this clock)
+    const bare = await page({ search: '?profil=1&q=low&rejoue=A&qx=busy', frames: 240 });
+    noTrouble('busy (bare)', bare);
+    const lines = tagged(bare, '[perf]').slice(1);
+    assert.ok(lines.length >= 2);
+    // (one frame in 32 is left alone: the mean is a little under 25)
+    for (const l of lines) assert.ok(l.ref === 50 && l.js[3] > 23.5 && l.js[3] < 25.2, `busy (bare): ${JSON.stringify(l)}`);
+    const on = perf.find((l) => l.v === '20');
+    const off = perf.find((l) => l.v === '0' && l.m === on.m);
+    return `busy:20 alternated: frame callback ${on.js[3]} ms in the padded windows (${off?.js[3]} without), ref ${on.ref} (the fake clock's), js[0..2] ${on.js.slice(0, 3)} against ${off?.js.slice(0, 3)}; same ticks and positions on every frame, GL draws within 3; bare busy on 33.3 ms frames: frame callback ${lines[0].js[3]} ms`;
   },
 
   // qx=ab:noIdle: no job step from an idle callback in the "1" windows

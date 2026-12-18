@@ -66,6 +66,8 @@ real GPU, never from a software renderer.
 
 ## Study branch only
 
+Every study flag of the branch in one table, the experiments included, and how to read `nullgl`: [STUDY.md](STUDY.md).
+
 Measuring tools of the perf study (branch `perf-lab`, never merged as is). All off unless their flag is in the
 address; with none of them the game draws exactly as master (`test/render-budget.test.js`, budget unchanged).
 The runtime toggles live in `render3d/study-tools.js`, `study-nullgl.js`, `study-flat.js`, registered in

@@ -17,6 +17,7 @@
 // Rendering only: reads the cars of the simulation's view, never changes them.
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { InstancedMesh } from './instanced.js';
+import { SF } from './study.js';
 import { car2Parts } from './models.js';
 import { crossCars } from '../sim/crossroads.js';
 
@@ -55,6 +56,7 @@ export function carMotion(z, t, list, from = 0) {
 /** Marks the first `n` items of a dynamic attribute for upload, not the whole array (three sends the
  *  update ranges only). Weak devices pay for every byte sent to the GPU process each frame. */
 export function sendFirst(attr, n) {
+  if (SF.send !== null) return SF.send(attr, n); // perf study hook (qx=upMerge): one test when off
   attr.clearUpdateRanges();
   if (n > 0) attr.addUpdateRange(0, Math.min(n, attr.count) * attr.itemSize);
   attr.needsUpdate = n > 0;

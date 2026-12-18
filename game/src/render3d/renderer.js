@@ -80,6 +80,7 @@ import { emoteSprite } from '../ui/emote-art.js';
 import { EMOTE_MS } from '../backend/protocol.js';
 import { Wildfire, BURN_MS, fireMaterials, flicker, treeFx, catchFx } from './wildfire.js';
 import { STUDY } from './study.js';
+import { studyPage } from './study-page.js'; // perf study: the page-level experiments (does nothing without ?qx=)
 // the grounds that are not snow (a snowball leaves a stain there, not a heap: #snowAt)
 const HARD_ZONES = new Set(['lake', 'river', 'train', 'lava', 'workshop', 'carrefour']);
 // shared time for the v2 shaders (wind in the pines, river flow)
@@ -2799,6 +2800,10 @@ export class Renderer3D {
     this.lightLook = LIGHT_LOOKS.some((l) => l.id === lightLook) ? lightLook : 'reve';
     this.postGen = 0;
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: this.q.aa, powerPreference: 'high-performance' });
+    // ── perf study hooks (study branch only, docs/STUDY.md), each one test when off ──
+    this.studyWarmHold = false; // qx=warmAsync: the shader warm-up waits for its programs (study-page.js)
+    this.studyFx = null; // qx=leanFx: (focusZ) in place of #updateParticles (study-three.js)
+    if (STUDY.qx) studyPage(this, STUDY.qx); // qx=matte, shaderCheck, warmAsync: before any program compiles
     this.gl.outputColorSpace = THREE.SRGBColorSpace;
     // Neutral keeps hues saturated (ACES washed the reds and oranges out)
     this.gl.toneMapping = THREE.NeutralToneMapping;
@@ -2845,7 +2850,8 @@ export class Renderer3D {
     // ?profil=1 (perf study): draw calls, programs and times of every frame, reported every 2.5 s (profiler.js)
     if (STUDY.profil) import('./profiler.js').then((m) => m.attachProfiler(this, STUDY)).catch((e) => console.warn('profiler', e));
     // ── perf study hooks (study branch only) ──
-    // ?qx= : the runtime toggles (study-tools.js: cut, nullgl, finish, flat, hide; alternated by qx=ab:<name>)
+    // ?qx= : the runtime toggles (study-tools.js: cut, nullgl, finish, flat, hide; study-three.js: progSort,
+    // tpBands, blobFirst, mwDirty, fogStep, leanFx, jobSlice, upMerge; alternated by qx=ab:<name>)
     this.studyPost = null; // called right after the frame's render (qx=finish)
     if (STUDY.qx) import('./study-tools.js').then((m) => m.installStudyTools(this, STUDY)).catch((e) => console.warn('study', e));
   }
@@ -4276,6 +4282,7 @@ export class Renderer3D {
   #warmStep(sim) {
     const w = this.warm;
     if (w?.done) return;
+    if (this.studyWarmHold) return; // perf study hook (qx=warmAsync)
     const post = this.q.bloom || (this.q.light && this.lightLook !== 'aucun');
     if (post && !this.composer && (this.warmWait = (this.warmWait || 0) + 1) < 600) return; // wait for the composer (its render target changes the programs), not forever
     if (w?.group) {
@@ -6897,6 +6904,7 @@ export class Renderer3D {
   }
 
   #updateParticles(focusZ) {
+    if (this.studyFx !== null) return this.studyFx(focusZ); // perf study hook (qx=leanFx): one test when off
     let a = 0;
     let s = 0;
     for (const p of this.fx) {

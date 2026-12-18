@@ -355,6 +355,17 @@ texParameteri texParameterf generateMipmap copyTexImage2D copyTexSubImage2D`.spl
         if (!p.dead && (p.drawnAt || 0) > markAt) progs[`${p.key}:${p.uh >>> 0}`] = Object.fromEntries([...p.locs.values()].map((l) => [l.name, l.v]));
       return { bufs, progs };
     },
+    /** The live programs' shader sources and active uniforms (the matte check). */
+    shaders() {
+      return made.prog
+        .filter((p) => !p.dead && p.shaders.length === 2)
+        .map((p) => ({
+          vs: p.shaders.find((x) => x.type === gl.VERTEX_SHADER).src,
+          fs: p.shaders.find((x) => x.type === gl.FRAGMENT_SHADER).src,
+          uniforms: info(p).uniforms.map((u) => u.name),
+          drawn: Boolean(p.drawnAt),
+        }));
+    },
     /** What outlives a frame, one hash per live object, sorted (not in their order of creation): buffers
      *  (contents), vertex arrays (layouts), programs drawn since mark() (uniform values), textures (what defined
      *  them), framebuffers (attachments). */

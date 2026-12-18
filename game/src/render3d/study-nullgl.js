@@ -29,6 +29,23 @@
 // caches are emptied so that every uniform is sent again (uniform, all), and the buffers whose attribute
 // changed meanwhile are sent again whole (buffer, all). The picture of a nulled window is frozen or
 // wrong (that is the point); the trails drawn into their own texture during it are lost.
+//
+// Reading it (first run in a real browser: Chrome 158, Mac M1, frozen frame, low): js[2] went UP in the `all`
+// windows (0.93 ms against 0.68) and a little in `draw` (0.91 against 0.83). In those same windows js[0] and
+// js[1], which make no WebGL call on a frozen frame, rose by as much (+47 % and +58 % in `all`, +5 to +10 % in
+// `draw`), and at equal js[0] the `uniform`, `buffer` and `state` windows read 5 to 10 % under the base: it is
+// the whole thread that runs slower when the page sends nothing to the GPU process (the device lowers its
+// clock or moves the thread), not the no-op path. So never read a nullgl window's js[2] alone:
+//  - give qx=busy with it (app/study-run.js: the frame callback padded with a timed workload, so the thread is
+//    as busy in every state) and compare js[2] at equal `ref`; or, on a slow device, &banc=3 when that fills
+//    the frame; without either, divide js[2] by js[0] + js[1] of the same window (frozen frame only).
+//  - what the alternation itself leaves behind, the same in every state of the page: the context object is in
+//    V8's dictionary mode from the first restore on (`delete` does that even for one property: checked in
+//    Node with %HasFastProperties), and three's call sites have seen two targets (the method, the no-op), so
+//    the real calls of the "0" windows may go through V8's generic call path. Both make the base of a nullgl
+//    page a little slower than the base of another page: compare the states inside the page, and its "0"
+//    windows with those of a qx=ab:null page (at equal `ref`) to see how much that is. On the Mac it did not
+//    show (js[2] / js[0]: 3.6 on the nullgl page, 3.7 on the null page).
 
 import { registerToggle } from './study-ab.js';
 

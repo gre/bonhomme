@@ -97,9 +97,12 @@ export function stepRun() {
   app.frameDash.push(p.dash > 0 ? 1 : 0);
   const hud = SH.noHud < 2; // perf study (qx=noHud:all): the tick's writes on the page left out
   if (hud) {
-    $('btn-dash').classList.toggle('cool', p.dashCd > 0);
-    $('btn-dash').classList.toggle('too-small', p.life <= dashMin(sim.rules));
-    $('btn-jump').classList.toggle('cool', p.air > 0 || p.jumpCd > 0);
+    if (SH.lean !== null) SH.lean.tick(p, sim); // perf study (qx=domLean): the same classes, written when they change
+    else {
+      $('btn-dash').classList.toggle('cool', p.dashCd > 0);
+      $('btn-dash').classList.toggle('too-small', p.life <= dashMin(sim.rules));
+      $('btn-jump').classList.toggle('cool', p.air > 0 || p.jumpCd > 0);
+    }
   }
   if (P !== null) P.mark(PRE.dom);
   for (const e of sim.events) {
@@ -118,8 +121,13 @@ export function stepRun() {
 
   const score = sim.score;
   if (hud) {
-    updateHint(score);
-    if (!frozen) (coachTick(jump, dash), stuckHint(sim, d));
+    // perf study (qx=domLean): the controls help and the coach every 6th tick (the coach at once on a jump or a roll)
+    const six = SH.lean === null || sim.tick % 6 === 0;
+    if (six) updateHint(score);
+    if (!frozen) {
+      if (six || jump || dash) coachTick(jump, dash);
+      stuckHint(sim, d);
+    }
   }
   if (P !== null) P.mark(PRE.hint);
   const m = Math.floor(score / 100);

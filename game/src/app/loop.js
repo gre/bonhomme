@@ -167,6 +167,7 @@ function crossFade(others, p) {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  if (SH.cap !== null && SH.cap(now)) return; // perf study (qx=cap:<fps>): a steady cap, the world clock goes on
   if (SH.frame !== null) SH.frame(now); // perf study (?rejoue=, qx=hitch, qx=preSplit)
   const P = SH.pre; // perf study (qx=preSplit): the parts of this callback timed; null when off
   const r = ctx.renderer;
@@ -179,7 +180,7 @@ function frame(now) {
   const dt = Math.min(100, raw);
   last = now;
   const pending = qualityPending();
-  if (!cap && adaptFrame(raw, { inRun: busy(), mode: app.mode, sim: app.sim })) renderSettings(); // capped frames would look slow
+  if (!cap && SH.cap === null && adaptFrame(raw, { inRun: busy(), mode: app.mode, sim: app.sim })) renderSettings(); // capped frames would look slow
   else if (qualityPending() !== pending) renderQualityBtn(); // a step now waits for the end of the run (or not anymore)
   if (bg && r.ready === false) bgWait(now);
   else if (bg && bgMeasure(raw, bg)) renderSettings();
@@ -258,12 +259,15 @@ function frame(now) {
   if (P !== null) P.mark(PRE.draw);
   if (hud) {
     const stick = app.mode === 'playing' ? ctx.input.joystick() : null;
-    const stickEl = $('stick');
-    stickEl.hidden = !stick;
-    if (stick) {
-      stickEl.style.transform = `translate(${stick.x - stick.r}px, ${stick.y - stick.r}px)`;
-      stickEl.style.width = stickEl.style.height = `${stick.r * 2}px`;
-      stickEl.firstElementChild.style.transform = `translate(${stick.kx * stick.r}px, ${stick.ky * stick.r}px)`;
+    if (SH.lean !== null) SH.lean.stick(stick); // perf study (qx=domLean)
+    else {
+      const stickEl = $('stick');
+      stickEl.hidden = !stick;
+      if (stick) {
+        stickEl.style.transform = `translate(${stick.x - stick.r}px, ${stick.y - stick.r}px)`;
+        stickEl.style.width = stickEl.style.height = `${stick.r * 2}px`;
+        stickEl.firstElementChild.style.transform = `translate(${stick.kx * stick.r}px, ${stick.ky * stick.r}px)`;
+      }
     }
   }
   app.framePath = [];

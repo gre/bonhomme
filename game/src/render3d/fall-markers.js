@@ -17,6 +17,7 @@
 // scarves (texture) have theirs. Same picture otherwise: same triangles,
 // the same values per pixel as the uniforms they replace, still receiving the scene's shadows.
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { SF } from './study.js'; // perf study switches (qx=jobSlice)
 
 const PLAIN_COMPILE = THREE.Material.prototype.onBeforeCompile;
 const MAPS = ['map', 'normalMap', 'alphaMap', 'bumpMap', 'aoMap', 'envMap'];
@@ -272,7 +273,8 @@ export class FallBatch {
         const self = this;
         const snap = list.slice();
         jobs.want('fallbatch|' + sig, zHint, 'chute-lot', function* () {
-          self.build(snap, sig);
+          if (SF.jobSlice) yield* self.buildSteps(snap, sig); // perf study (qx=jobSlice:1)
+          else self.build(snap, sig);
         });
         return;
       }
@@ -337,6 +339,56 @@ export class FallBatch {
       if (mesh.material.transparent) mesh.renderOrder = -1;
       mesh.visible = this.visible;
       mesh.userData.cat = 'chute';
+      this.scene.add(mesh);
+      this.meshes.push(mesh);
+    }
+  }
+
+  /** Perf study (qx=jobSlice:1): build() in steps, one look per step (its concat, then its geometry); the old
+   *  batch stays drawn until the new one is whole, then they are swapped. Same meshes as build(). */
+  *buildSteps(list, sig) {
+    const groups = new Map();
+    for (const v of list)
+      for (const p of v.parts) {
+        let gr = groups.get(p.key);
+        if (!gr) groups.set(p.key, (gr = { p, recv: false, cast: false, chunks: [] }));
+        gr.recv ||= p.recv;
+        gr.cast ||= p.cast;
+        gr.chunks.push(p);
+      }
+    const made = [];
+    for (const { p, recv, cast, chunks } of groups.values()) {
+      yield 'look';
+      const c = concat(chunks);
+      yield 'concat';
+      const box = new THREE.Box3();
+      const v3 = new THREE.Vector3();
+      for (let i = 0; i < c.n; i++) box.expandByPoint(v3.set(c.pos[i * 3], c.pos[i * 3 + 1], c.pos[i * 3 + 2]));
+      const ctr = box.getCenter(new THREE.Vector3());
+      const pos = c.pos === p.pos ? new Float32Array(c.pos) : c.pos;
+      for (let i = 0; i < c.n; i++) ((pos[i * 3] -= ctr.x), (pos[i * 3 + 1] -= ctr.y), (pos[i * 3 + 2] -= ctr.z));
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(c.nor, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(c.uv, 2));
+      if (p.colored) withPbr(geo, c);
+      geo.setIndex(new THREE.BufferAttribute(c.n > 65535 ? c.idx : Uint16Array.from(c.idx), 1));
+      geo.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geo, this.materialOf(p));
+      mesh.position.copy(ctr);
+      mesh.castShadow = cast;
+      mesh.receiveShadow = recv;
+      if (mesh.material.transparent) mesh.renderOrder = -1;
+      mesh.userData.cat = 'chute';
+      made.push(mesh);
+    }
+    yield 'swap';
+    this.clear();
+    this.sig = sig;
+    this.built = this.frame;
+    this.ids = new Set(list.map((v) => v.id));
+    for (const mesh of made) {
+      mesh.visible = this.visible;
       this.scene.add(mesh);
       this.meshes.push(mesh);
     }

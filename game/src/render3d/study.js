@@ -20,9 +20,14 @@
 //   qx=ab:<name>     (with profil) the runtime toggle <name> flipped at each profiler window (study-ab.js),
 //                    the window's state in `[perf]` as "v"; a cycle: the toggle's own values, `|` between them
 //                    (qx=ab:cut,cut:nodraw|nowalk|nomw). The toggles: study-tools.js, app/study-run.js
+//                    abLead:<n>: n more windows of "0" before the first flip
 //   ?rejoue=A|B      the page plays by itself a recorded run of the render bench (app/study-replay.js), again
 //                    and again, keeping nothing; A:<from>-<to>: only these ticks of it, in a loop
 //   qx=noHud, noIdle, preSplit, hitch, falls:<n>   the run-side toggles and lines (app/study-run.js)
+//   qx=progSort, tpBands, blobFirst, mwDirty, fogStep:<s>, leanFx, jobSlice, upMerge   the experiments that flip
+//                    while the page runs (study-three.js); qx=cap:<fps>, domLean (app/study-run.js, study-lean.js)
+//   qx=matte, shaderCheck:0, warmAsync, aa:true   fixed when the renderer is built (study-page.js)
+// The whole list, with what each prints: docs/STUDY.md
 
 /** `qx` value → { key: value }: numbers, true/false, anything else a string; `key:` is '' and a bare `key`
  *  is true. Null when empty. */
@@ -50,7 +55,11 @@ export function takeAb(qx) {
   if (!qx || typeof qx.ab !== 'string' || !qx.ab || qx.ab in Object.prototype) return (qx && delete qx.ab, null);
   const name = qx.ab;
   const raw = name in qx ? qx[name] : true;
+  // abLead:<n>: n more windows of state "0" before the first flip (a replayed run is the same in every job, and so
+  // are the windows: with abLead:1 in one job of two, each state is also measured on the other state's windows)
+  const lead = Number.isInteger(qx.abLead) && qx.abLead > 0 ? Math.min(qx.abLead, 20) : 0;
   delete qx.ab;
+  delete qx.abLead;
   delete qx[name];
   const values =
     typeof raw === 'string'
@@ -60,7 +69,9 @@ export function takeAb(qx) {
           .filter((x) => x !== '')
           .map(qxValue)
       : [raw];
-  return { name, values: values.length ? values : [true] };
+  const out = { name, values: values.length ? values : [true] };
+  if (lead) out.lead = lead;
+  return out;
 }
 
 /** `rejoue` value → { run: 'A' | 'B', from, to } (ticks of the run, null when not given), or null.
@@ -106,3 +117,9 @@ export function parseStudy(search = '') {
 export const STUDY_KEYS = ['profil', 'glcount', 'banc', 'qx', 'fige', 'q', 'cat', 'rejoue'];
 
 export const STUDY = Object.freeze(parseStudy(typeof location === 'object' && location ? location.search : ''));
+
+/** Study switches read by the game's own modules outside the renderer (each one test when off); their
+ *  toggles (study-three.js) flip them while the page runs.
+ *   jobSlice  decor.js, fall-markers.js: build jobs in smaller steps (on from the page's start with qx=jobSlice:1)
+ *   send      fleets.js sendFirst: (attr, n) in its place (qx=upMerge: a range that did not change is not sent) */
+export const SF = { jobSlice: Boolean(STUDY.qx?.jobSlice), send: null };

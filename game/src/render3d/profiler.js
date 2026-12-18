@@ -473,6 +473,7 @@ export function attachProfiler(
     calls = tris = switches = 0;
     ticks = 0;
     finMs = 0;
+    if (r.studyRef) r.studyRef[0] = r.studyRef[1] = 0;
     tagMs = 0;
     winStart = t;
     stale = catOn;
@@ -514,6 +515,8 @@ export function attachProfiler(
       gap: r2(interval - total), // mean frame interval minus the frame callback: what a frame spends outside it
       tk: r2(ticks / n), // sim ticks stepped per frame
       fin: finSeen ? r2(finMs / n) : undefined, // gl.finish() after the render (qx=finish): in js[3], not in js[1] nor js[2]
+      // qx=busy: ms per 100 000 Matrix4 products in the frames' padding (app/study-run.js): the CPU's speed over this window
+      ref: r.studyRef && r.studyRef[1] ? r2((r.studyRef[0] / r.studyRef[1]) * 1000) : undefined,
       calls: Math.round(calls / n),
       ktri: r1(tris / n / 1000),
       pass: pass.map((x) => Math.round(x / n)),

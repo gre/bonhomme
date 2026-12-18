@@ -20,6 +20,7 @@ import { $, fmt, sizeOf } from './dom.js';
 import { periodWords } from '../local/period.js';
 import { t } from '../i18n/i18n.js';
 import { STUDY } from '../render3d/study.js';
+import { SH } from './study-hooks.js'; // perf study hooks (qx=domLean): each one test when off
 
 export const touchUI = () => app.lastInputKind === 'touch' || matchMedia('(pointer: coarse)').matches;
 
@@ -49,6 +50,7 @@ export function updateHud() {
   const best = app.bestAtStart;
   const w = periodWords(app.run?.village?.period);
   const rank = best >= 10 ? (score > best ? t('hud.best', { of: w.of }) : w.unitBest(fmt(best))) : '';
+  if (SH.lean !== null) return ((hudCache = ''), SH.lean.hud(score, size, rank, p.life, fmt)); // perf study (qx=domLean): each part written when it changes
   const key = `${score}|${size}|${rank}`;
   if (key === hudCache) return;
   hudCache = key;
@@ -94,6 +96,7 @@ export function renderLoot() {
   }
   const st = sim.runStats;
   const won = sim.shops ? purseOf(sim) : st.flakes || 0; // the merchant's currency
+  if (SH.lean !== null && SH.lean.loot(sim, won)) return; // perf study (qx=domLean): nothing to write
   $('hud-flakes').hidden = !won;
   if (won) $('hud-flakes').querySelector('b').textContent = won;
   $('hud-gold').hidden = !st.gold;
@@ -332,12 +335,14 @@ let rollHinted = false;
 let rollHintTimer = 0;
 let rollHintAt = 0;
 /** Not shown yet in this browser session (sessionStorage: kept while the tab lives, not on the device). */
+let rollDue = null; // perf study (qx=domLean): the session's answer, read once instead of at every tick
 export function rollHintDue() {
   if (rollHinted) return false;
+  if (SH.lean !== null && rollDue !== null) return rollDue;
   try {
-    return !sessionStorage.getItem(ROLL_HINT_KEY);
+    return (rollDue = !sessionStorage.getItem(ROLL_HINT_KEY));
   } catch {
-    return true;
+    return (rollDue = true);
   }
 }
 export function showRollHint() {
@@ -359,7 +364,7 @@ export function hideRollHint(rolled = false) {
   if ($('hud-stuck').hidden) return;
   if (rolled || performance.now() - rollHintAt >= 2000) {
     try {
-      if (!STUDY.rejoue) sessionStorage.setItem(ROLL_HINT_KEY, '1'); // (perf study: a replayed run keeps nothing)
+      if (!STUDY.rejoue) (sessionStorage.setItem(ROLL_HINT_KEY, '1'), (rollDue = false)); // (perf study: a replayed run keeps nothing)
     } catch {}
   } else rollHinted = false;
   clearTimeout(rollHintTimer);

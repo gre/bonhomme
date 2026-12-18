@@ -18,6 +18,8 @@
 //
 // One requestAnimationFrame poll loop is shared by everything; it only runs while a pad is connected.
 
+import { SH } from '../app/study-hooks.js'; // perf study hook (qx=domLean): one test when off
+
 export const BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right', 'Home'];
 const DEAD_ZONE = 0.25;
 const REPEAT_DELAY = 400;
@@ -49,7 +51,46 @@ function readPads() {
   }
 }
 
+/** Perf study (qx=domLean): poll() without a new array, set or closure per frame. Same events. */
+const leanPads = [];
+function pollLean() {
+  raf = 0;
+  leanPads.length = 0;
+  try {
+    const list = navigator.getGamepads?.();
+    if (list) for (let i = 0; i < list.length; i++) if (list[i] && list[i].connected) leanPads.push(list[i]);
+  } catch {} // blocked by permissions policy
+  pads = leanPads;
+  const was = prev;
+  prev = pressed;
+  pressed = was;
+  pressed.clear();
+  let active = false;
+  for (let k = 0; k < pads.length; k++) {
+    const pad = pads[k];
+    const bs = pad.buttons;
+    for (let i = 0; i < bs.length; i++) if (BUTTONS[i] && (bs[i].pressed || bs[i].value > 0.5)) pressed.add(BUTTONS[i]);
+    const ax = pad.axes;
+    const x = ax[0] ?? 0;
+    const y = ax[1] ?? 0;
+    if (x < -0.6) pressed.add('StickLeft');
+    if (x > 0.6) pressed.add('StickRight');
+    if (y < -0.6) pressed.add('StickUp');
+    if (y > 0.6) pressed.add('StickDown');
+    for (let i = 0; i < ax.length && !active; i++) active = Math.abs(ax[i]) > DEAD_ZONE;
+  }
+  for (const name of pressed) if (!prev.has(name)) emit(name, name);
+  if (pressed.size || active) {
+    const now = Date.now();
+    if (now - lastActivitySignal > 1000) ((lastActivitySignal = now), dispatchEvent(new Event('jeux:activity')));
+  }
+  for (const name of prev) if (!pressed.has(name)) emit(`${name}:up`, name);
+  emit('frame');
+  if (pads.length) raf = requestAnimationFrame(poll);
+}
+
 function poll() {
+  if (SH.lean !== null) return pollLean();
   raf = 0;
   pads = readPads();
   prev = pressed;

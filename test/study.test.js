@@ -2,8 +2,18 @@
 // flag everything has its neutral value, and every console line fits what the jeux test lab keeps (300 chars).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseQx, parseStudy, parseRejoue, takeAb, STUDY, STUDY_KEYS } from '../game/src/render3d/study.js';
-import { registerToggle, setToggle, getToggle, refreshToggles, makeAb, stateLabel, windowHooks } from '../game/src/render3d/study-ab.js';
+import { parseQx, parseStudy, parseRejoue, takeAb, STUDY, STUDY_KEYS, SF } from '../game/src/render3d/study.js';
+import {
+  registerToggle,
+  setToggle,
+  getToggle,
+  refreshToggles,
+  makeAb,
+  stateLabel,
+  windowHooks,
+  mixToggle,
+  toggleNames,
+} from '../game/src/render3d/study-ab.js';
 import { Jobs } from '../game/src/render3d/jobs.js';
 import { SH, PRE, onFrame, onFrameEnd } from '../game/src/app/study-hooks.js';
 import { installRunStudy } from '../game/src/app/study-run.js';
@@ -349,6 +359,7 @@ test('profiler: no category walk without cat; gap, tk and n; an alternated windo
   for (const p of perf) {
     assert.equal('v' in p, false);
     assert.equal('fin' in p, false);
+    assert.equal('ref' in p, false);
     assert.equal(p.tk, p === perf[0] ? 1.98 : 2); // (the very first frame has no tick before it)
     assert.equal(p.gap, 20); // frames 20 ms apart, a frame callback of 0 ms on this clock
     assert.equal(p.fps, 50);
@@ -371,6 +382,8 @@ test('profiler: no category walk without cat; gap, tk and n; an alternated windo
     t += 20;
     if (states.at(-1) === 'on') b.studyFin += 1.5; // (as qx=finish does while on)
     b.draw({ playing: true, sim });
+    if (i === 300) b.studyRef = [0, 0]; // (qx=busy, set from there on)
+    if (b.studyRef) ((b.studyRef[0] += 6), (b.studyRef[1] += 3000)); // 6 ms spun over 3000 lots of 100 products
   }
   perf = lines.filter((l) => l.startsWith('[perf] ')).map((l) => JSON.parse(l.slice(7)));
   assert.deepEqual(
@@ -392,6 +405,11 @@ test('profiler: no category walk without cat; gap, tk and n; an alternated windo
   assert.deepEqual(
     perf.map((p) => p.fin),
     [undefined, 1.5, 0, 1.5],
+  );
+  // ref (qx=busy): ms per 100 000 products of the padding, over the window's frames
+  assert.deepEqual(
+    perf.map((p) => p.ref),
+    [undefined, undefined, 2, 2],
   );
   for (const p of perf) assert.equal(p.js[1], p.fin ? -1.5 : 0); // (this clock stands still during a frame: only the part taken out shows)
   for (const l of lines) assert.ok(l.length <= 300);
@@ -436,7 +454,7 @@ test("rejoue: the recorded runs are the bench's, played to the end", async () =>
 });
 
 test('the run-side hooks: all off by default, chained in order', () => {
-  assert.deepEqual(SH, { frame: null, frameEnd: null, replay: null, noHud: 0, pre: null, note: null });
+  assert.deepEqual(SH, { frame: null, frameEnd: null, replay: null, noHud: 0, pre: null, note: null, cap: null, lean: null });
   const said = [];
   onFrame((now) => said.push(['a', now]));
   onFrame((now) => said.push(['b', now]));
@@ -621,6 +639,62 @@ test('preSplit and hitch: well-formed lines within 300 characters, 60 hitch line
     assert.equal(SH.noHud, 1);
     setToggle('noHud', false);
     assert.deepEqual([SH.noHud, SH.pre, SH.note, jobs.onStep], [0, null, null, null]);
+    // cap: a grid of 1000 / fps ms, 2 ms of slack; a late frame starts the grid again; off: the hook is gone
+    setToggle('cap', 30);
+    const drawnAt = (times) => times.filter((t) => !SH.cap(t));
+    assert.deepEqual(drawnAt([0, 16.7, 33.3, 50, 66.7, 83.3, 100]), [0, 33.3, 66.7, 100]); // a 60 Hz screen: one in two
+    assert.deepEqual(drawnAt([122, 144, 166, 188, 210]), [144, 166, 210]); // frames every 22 ms: 30 a second on average
+    assert.deepEqual(drawnAt([1000, 1010, 1033]), [1000, 1033]); // a long pause: from there again
+    setToggle('cap', true);
+    assert.deepEqual(drawnAt([5000, 5020, 5032]), [5000, 5032]); // bare: 30
+    setToggle('cap', false);
+    assert.equal(SH.cap, null);
+    // domLean: the hook object on, off
+    setToggle('domLean', 1);
+    assert.equal(typeof SH.lean?.tick, 'function');
+    const g1 = SH.lean.gen;
+    setToggle('domLean', false);
+    assert.equal(SH.lean, null);
+    setToggle('domLean', 1);
+    assert.ok(SH.lean.gen > g1); // a new generation at each flip: everything is written once again
+    setToggle('domLean', false);
+    // busy: the frame callback padded with a timed workload until it has lasted its ms (a clock that moves when read)
+    performance.now = () => (clock += 0.01);
+    setToggle('busy', 5);
+    assert.deepEqual(r.studyRef, [0, 0]);
+    let at = clock;
+    SH.frame(at);
+    SH.frameEnd();
+    assert.ok(clock - at >= 5 && clock - at < 5.1, `busy:5 lasted ${clock - at} ms`);
+    assert.ok(r.studyRef[1] > 400 && Math.abs(r.studyRef[0] / r.studyRef[1] - 0.01) < 1e-6, `busy: ${r.studyRef}`);
+    SH.frame(clock);
+    clock += 30; // a frame already longer than its ms: the least workload, for `ref`
+    r.studyRef[0] = r.studyRef[1] = 0;
+    SH.frameEnd();
+    assert.equal(r.studyRef[1], 10);
+    // bare: 75 % of the display's frame, the smallest step between two frames' timestamps after a frame left alone
+    // (one in 32 is): a first step of 33.3 ms (a slow frame) pads to 25 ms, then the steps of 8.3 ms are found
+    setToggle('busy', true);
+    const lasted = [];
+    for (let k = 0, stamp = 10000; k < 70; k++, stamp += k === 1 ? 33.3 : 8.3) {
+      at = clock;
+      SH.frame(stamp);
+      SH.frameEnd();
+      lasted.push(clock - at);
+    }
+    assert.ok(lasted[0] < 0.5 && Math.abs(lasted[1] - 25) < 0.1, `busy: first frames lasted ${lasted.slice(0, 3)}`);
+    assert.ok(
+      Math.abs(lasted[40] - 0.75 * 8.3) < 0.1 && Math.abs(lasted[69] - 0.75 * 8.3) < 0.1,
+      `busy lasted ${lasted[40]}, ${lasted[69]} ms of a 8.3 ms frame`,
+    );
+    assert.equal(lasted.filter((x) => x < 0.5).length, 3); // the first frame, then one in 32
+    setToggle('busy', false);
+    assert.equal(r.studyRef, null);
+    at = clock;
+    SH.frame(at);
+    SH.frameEnd();
+    assert.ok(clock - at < 0.5, 'busy off still spins');
+    performance.now = () => clock;
     assert.equal(r.draw, baseDraw);
     for (const k of Object.keys(glBase)) assert.equal(ctx[k], glBase[k], k);
     assert.equal(canvas.toDataURL.name, 'toDataURL');
@@ -632,3 +706,217 @@ test('preSplit and hitch: well-formed lines within 300 characters, 60 hitch line
 });
 
 const r1 = (x) => Math.round(x * 10) / 10;
+
+test('the experiments: page-level keys stay in the preset, an alternated one holds the adaptation', () => {
+  // qx=ab:pixel: the cycle's values leave the preset (its base stays the level's own), the adaptation is held
+  let s = parseStudy('?profil=1&q=low&qx=ab:pixel,pixel:1|1.25');
+  assert.deepEqual([s.ab, s.qx, s.hold, s.q], [{ name: 'pixel', values: [1, 1.25] }, {}, true, 'low']);
+  // a cycle over several toggles: mix, each state `name=value`, `+` between two set together
+  s = parseStudy('?profil=1&qx=ab:mix,mix:trailEvery=2%7CfogStep=0.02%7CprogSort+tpBands');
+  assert.deepEqual(s.ab, { name: 'mix', values: ['trailEvery=2', 'fogStep=0.02', 'progSort+tpBands'] });
+  // page-level keys: fields of the preset like any other (read where the renderer is built)
+  s = parseStudy('?q=low&qx=aa:true,pixel:1,matte:1,shaderCheck:0,warmAsync:1');
+  assert.deepEqual(s.qx, { aa: true, pixel: 1, matte: 1, shaderCheck: 0, warmAsync: 1 });
+  assert.equal(s.hold, false);
+  // abLead: more windows of "0" first; out of the preset
+  s = parseStudy('?profil=1&qx=ab:progSort,abLead:1');
+  assert.deepEqual([s.ab, s.qx], [{ name: 'progSort', values: [true], lead: 1 }, {}]);
+  assert.deepEqual(parseStudy('?profil=1&qx=abLead:1,shadows:0').qx, { shadows: 0, abLead: 1 }); // (without ab: a key like any other, read by nobody)
+  const led = [];
+  registerToggle({ name: 'l-test', set: (v) => led.push(v) });
+  const lab = makeAb({ name: 'l-test', values: [true], lead: 2 }, {}, (l) => led.push(l));
+  assert.deepEqual([lab.flip(), lab.flip(), lab.flip(), lab.flip(), lab.flip()], ['0', '0', '1', '0', '1']);
+  assert.deepEqual(led, ['[perf-ab] {"ab":"l-test","states":["0","1"],"kind":"toggle","lead":2}', true, false, true]);
+  setToggle('l-test', false);
+  // one toggle on for the page, another alternated
+  s = parseStudy('?profil=1&qx=progSort:1,ab:tpBands');
+  assert.deepEqual([s.ab, s.qx], [{ name: 'tpBands', values: [true] }, { progSort: 1 }]);
+  // the switches the game's modules test are off without their keys
+  assert.deepEqual(SF, { jobSlice: false, send: null });
+});
+
+test('mix: several toggles and preset fields as one, each put back', () => {
+  const log = [];
+  registerToggle({ name: 'm-a', set: (v) => log.push(['a', v]) });
+  registerToggle({ name: 'm-b', set: (v) => log.push(['b', v]) });
+  const r = { q: { mField: 0.75 }, resize() {} }; // (a field no other test has made a toggle of)
+  const mix = registerToggle(mixToggle(r));
+  setToggle('mix', 'm-a=2+m-b');
+  assert.deepEqual(log, [
+    ['a', 2],
+    ['b', true],
+  ]);
+  setToggle('mix', 'mField=1 m-b=x'); // (a `+` of the address read as a space)
+  assert.deepEqual(log.slice(2), [
+    ['a', false],
+    ['b', false],
+    ['b', 'x'],
+  ]);
+  assert.deepEqual(r.q, { mField: 1 });
+  setToggle('mix', false);
+  assert.deepEqual(r.q, { mField: 0.75 });
+  assert.deepEqual(log.at(-1), ['b', false]);
+  assert.equal(mix.value, false);
+  // a toggle whose module loads after a mix named it: the stand-in preset field is taken back, the toggle set
+  setToggle('mix', 'm-late=5');
+  assert.equal(r.q['m-late'], 5);
+  registerToggle({ name: 'm-late', set: (v) => log.push(['late', v]) });
+  assert.equal('m-late' in r.q, false);
+  assert.deepEqual(log.at(-1), ['late', 5]);
+  setToggle('mix', false);
+  assert.deepEqual(log.at(-1), ['late', false]);
+  assert.ok(toggleNames().includes('mix'));
+});
+
+test('the runtime experiments on a reduced renderer: each off again as it was', async () => {
+  const THREE = await import('../game/vendor/three/three.module.min.js');
+  const { installStudyThree } = await import('../game/src/render3d/study-three.js');
+  const { sendFirst } = await import('../game/src/render3d/fleets.js');
+  const progs = new Map();
+  const sorts = { opaque: null, transparent: null };
+  const fog = new THREE.Fog('#fff', 800, 1800);
+  const r = {
+    gl: {
+      properties: { get: (m) => ({ currentProgram: progs.get(m) || null }) },
+      info: { render: { frame: 0 } },
+      setOpaqueSort: (f) => void (sorts.opaque = f),
+      setTransparentSort: (f) => void (sorts.transparent = f),
+    },
+    scene: { fog },
+    kit: {},
+    studyFx: null,
+  };
+  installStudyThree(r, {});
+  // progSort: by program, then material, then near to far
+  const mat = (id, prog) => {
+    const m = { id };
+    progs.set(m, { id: prog });
+    return m;
+  };
+  const [m1, m2, m3] = [mat(1, 7), mat(2, 3), mat(3, 7)];
+  const item = (material, z, id) => ({ groupOrder: 0, renderOrder: 0, material, materialVariant: 0, z, id });
+  const list = [item(m1, 5, 1), item(m2, 1, 2), item(m3, 2, 3), item(m1, 1, 4)];
+  setToggle('progSort', 1);
+  assert.deepEqual(
+    list
+      .slice()
+      .sort(sorts.opaque)
+      .map((x) => x.id),
+    [2, 4, 1, 3],
+  ); // program 3 first, then program 7: material 1 (near first), material 3
+  setToggle('progSort', false);
+  assert.equal(sorts.opaque, null);
+  // the two see-through orders share three's one slot: tpBands wins, each off leaves the other
+  setToggle('blobFirst', 1);
+  const blob = sorts.transparent;
+  setToggle('tpBands', 1);
+  assert.ok(sorts.transparent && sorts.transparent !== blob);
+  setToggle('tpBands', false);
+  assert.ok(sorts.transparent && sorts.transparent !== null);
+  setToggle('blobFirst', false);
+  assert.equal(sorts.transparent, null);
+  // fogStep: what is written is snapped to the grid, within the step; off: the plain values written last
+  setToggle('fogStep', 0.02);
+  fog.near = 1015;
+  const a = fog.near;
+  fog.near = 1018;
+  assert.equal(fog.near, a); // a breath smaller than the step: the same value
+  assert.ok(Math.abs(a / 1015 - 1) <= 0.0101);
+  fog.near = 1100;
+  assert.ok(fog.near !== a && Math.abs(fog.near / 1100 - 1) <= 0.0101);
+  setToggle('fogStep', false);
+  assert.deepEqual([fog.near, fog.far, Object.getOwnPropertyDescriptor(fog, 'near').get], [1100, 1800, undefined]);
+  // mwDirty: the same matrices as three's own update, when things move and when they do not
+  const P = THREE.Object3D.prototype;
+  const own = P.updateMatrixWorld;
+  const build = () => {
+    const root = new THREE.Group();
+    const kid = new THREE.Mesh();
+    const still = new THREE.Mesh();
+    root.add(kid, still);
+    kid.add(new THREE.Object3D());
+    return { root, kid, still };
+  };
+  const [x, y] = [build(), build()];
+  const move = (o, k) => (o.root.position.set(k, 0, 1), o.kid.rotation.set(0, k * 0.3, 0), o.kid.scale.setScalar(1 + (k % 3)));
+  const elems = (o) => [o.root, o.kid, o.still, o.kid.children[0]].flatMap((n) => [...n.matrixWorld.elements]);
+  for (let k = 0; k < 6; k++) {
+    const moving = k !== 2 && k !== 3; // two frames where nothing moves
+    if (moving) (move(x, k), move(y, k));
+    if (k === 4) setToggle('mwDirty', false); // off then on again: the caches of before are not trusted
+    if (k === 4) (move(x, 9), x.root.updateMatrixWorld(), move(x, k));
+    if (k === 4) setToggle('mwDirty', 1);
+    if (k === 0) setToggle('mwDirty', 1);
+    assert.notEqual(P.updateMatrixWorld, own);
+    x.root.updateMatrixWorld();
+    own.call(y.root);
+    assert.deepEqual(elems(x), elems(y), `frame ${k}`);
+  }
+  x.kid.matrixWorldNeedsUpdate = true; // (asked by hand: honoured)
+  x.kid.matrix.elements[12] = 42;
+  x.kid.matrixAutoUpdate = false;
+  x.root.updateMatrixWorld();
+  assert.equal(x.kid.children[0].matrixWorld.elements[12], x.kid.matrixWorld.elements[12]);
+  setToggle('mwDirty', false);
+  assert.equal(P.updateMatrixWorld, own);
+  // upMerge: a range sent only when it changed since it was last sent
+  const attr = new THREE.BufferAttribute(new Float32Array(12), 3);
+  const sent = () => {
+    const out = attr.updateRanges.map((u) => [u.start, u.count]);
+    const v = attr.version;
+    return [v, out];
+  };
+  sendFirst(attr, 2);
+  assert.deepEqual(sent(), [1, [[0, 6]]]); // (three's own: always)
+  sendFirst(attr, 2);
+  assert.equal(attr.version, 2);
+  setToggle('upMerge', 1);
+  assert.equal(typeof SF.send, 'function');
+  sendFirst(attr, 2);
+  assert.deepEqual(sent(), [3, [[0, 6]]]); // the first time: what the GPU holds is not known
+  sendFirst(attr, 2);
+  sendFirst(attr, 1);
+  assert.deepEqual(sent(), [3, []]); // the same items: nothing
+  sendFirst(attr, 3);
+  assert.deepEqual(sent(), [4, [[0, 9]]]); // one more item: sent (never sent before)
+  attr.array[4] = 1;
+  sendFirst(attr, 1);
+  assert.deepEqual(sent(), [4, []]); // a change beyond the range asked: not this time
+  sendFirst(attr, 2);
+  assert.deepEqual(sent(), [5, [[0, 6]]]);
+  sendFirst(attr, 0);
+  assert.deepEqual(sent(), [5, []]);
+  setToggle('upMerge', false);
+  assert.equal(SF.send, null);
+  attr.array[4] = 2;
+  sendFirst(attr, 2); // (sent while off)
+  attr.array[4] = 1;
+  setToggle('upMerge', 1);
+  sendFirst(attr, 2);
+  assert.deepEqual(sent(), [7, [[0, 6]]]); // back on: the copy of before is not trusted
+  setToggle('upMerge', false);
+  // leanFx and jobSlice: their switches
+  setToggle('leanFx', 1);
+  assert.equal(typeof r.studyFx, 'function');
+  setToggle('leanFx', false);
+  assert.equal(r.studyFx, null);
+  setToggle('jobSlice', 1);
+  assert.equal(SF.jobSlice, true);
+  setToggle('jobSlice', false);
+  assert.equal(SF.jobSlice, false);
+});
+
+test('matte: the physical fragment shader patched once, Lambert in place of GGX', async () => {
+  const THREE = await import('../game/vendor/three/three.module.min.js');
+  const { matteShader } = await import('../game/src/render3d/study-page.js');
+  const before = THREE.ShaderLib.physical.fragmentShader;
+  assert.ok(before.includes('#include <lights_physical_fragment>') && before.includes('#include <lights_physical_pars_fragment>'));
+  assert.equal(matteShader(1), 1);
+  const src = THREE.ShaderLib.physical.fragmentShader;
+  assert.ok(!src.includes('lights_physical') && src.includes('RE_Direct_Lambert') && src.includes('#undef STANDARD'));
+  assert.ok(src.includes('material.diffuseColor = diffuseColor.rgb * ( 1.0 - metalnessFactor );'));
+  assert.equal((src.match(/varying vec3 vViewPosition;/g) || []).length, 1);
+  assert.equal(THREE.ShaderLib.standard.fragmentShader, src);
+  assert.equal(matteShader(2), 1); // (once per page: the first kind stays)
+  assert.equal(THREE.ShaderLib.physical.fragmentShader, src);
+});

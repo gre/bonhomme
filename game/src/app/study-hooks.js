@@ -17,6 +17,8 @@ export const SH = {
   noHud: 0, // 1: no per-frame HUD write (qx=noHud); 2: nor the per-tick ones (qx=noHud:all)
   pre: null, // { mark(part) }: the parts of the frame callback timed (qx=preSplit)
   note: null, // (word, next = true): worth a word in the [perf-hitch] line of the frame about to start, or going on (qx=hitch)
+  cap: null, // (now) → true: this frame callback is left out, a steady frame cap (qx=cap:<fps>, study-run.js)
+  lean: null, // the page written only where something changed (qx=domLean, study-lean.js)
 };
 
 /** Adds `f(now)` to the frame-start hook (after the ones already there). */

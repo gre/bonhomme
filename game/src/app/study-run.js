@@ -28,9 +28,25 @@
 //                + tk × (the k's). One `[perf-pre]` legend line first: {clock: the smallest step of
 //                performance.now() seen, ms}.
 //   hitch        study-hitch.js: one `[perf-hitch]` line per frame of a run that came more than 50 ms late
+//   cap:<fps>    a steady frame cap (loop.js): a frame callback that comes before its slot on a grid of
+//                1000 / fps ms (2 ms of slack) does nothing: no tick, no draw. The world clock goes on, the next
+//                frame steps the ticks left. Bare `cap`: 30. The quality adaptation does not run while capped.
+//   domLean      study-lean.js: the page written only where something changed (HUD, touch buttons, hints,
+//                pockets, gamepad poll)
+//   busy[:<ms>]  each frame callback that drew is padded with a fixed JavaScript workload (Matrix4 products, as
+//                `cal[0]` of [perf-caps]) until it has lasted <ms>; bare: 75 % of the display's frame (the smallest
+//                step of the frames' timestamps). The main thread is then as busy whatever a toggle removes, so
+//                the device's clock does not follow the alternation (a CPU that slows down when the page asks
+//                less of it, or of the GPU process, makes the JS left read too high: seen with nullgl). The
+//                (Bare: one frame in 32 is left alone; the step to the next frame then gives the display's frame.)
+//                workload is timed: `ref` in [perf], ms per 100 000 products over the window (to compare with
+//                `cal[0]`): the CPU's speed in that window. At least 1000 products a frame, so `ref` is there
+//                even when the frame is already longer than <ms>.
 import { registerToggle, windowHooks } from '../render3d/study-ab.js';
-import { SH, PRE, onFrame } from './study-hooks.js';
+import { SH, PRE, onFrame, onFrameEnd } from './study-hooks.js';
 import { installHitch } from './study-hitch.js';
+import { setLean } from './study-lean.js';
+import { Matrix4 } from '../../vendor/three/three.module.min.js';
 
 const WINDOW_MS = 2500;
 const LINE_MAX = 300;
@@ -107,6 +123,83 @@ function preSplit(profil, log) {
   };
 }
 
+/** qx=cap:<fps>: `SH.cap(now)` true when this frame callback comes before its slot. */
+function capToggle() {
+  return {
+    name: 'cap',
+    set(v) {
+      if (v === false) return void (SH.cap = null);
+      const period = 1000 / (typeof v === 'number' && v >= 1 ? Math.min(v, 240) : 30);
+      let next = 0; // when the next frame is due
+      SH.cap = (now) => {
+        if (now < next - 2) return true;
+        // (late by more than a slot, or the first frame: the grid starts again from here)
+        next = now - next > period ? now + period : next + period;
+        return false;
+      };
+    },
+  };
+}
+
+/** qx=busy[:<ms>]: the frame callback padded with a timed, fixed workload (see the top of this file). What it
+ *  spun goes to `r.studyRef` ([ms, lots of 100 products]); the profiler makes `ref` of it. */
+function busyToggle(r) {
+  const LOT = 100; // products between two looks at the clock
+  const MIN_LOTS = 10;
+  const MAX_LOTS = 100000; // (a clock that stands still: not forever)
+  const m = new Matrix4();
+  const step = new Matrix4().makeRotationY(0.001);
+  let on = false;
+  let ms = 0; // 0: 75 % of the display's frame
+  let hooked = false;
+  let t0 = 0; // the frame callback's start
+  let lastStamp = 0;
+  let padded = false; // the frame before was padded: the step to this one says nothing of the display
+  let n = 0; // frame callbacks since on
+  let period = Infinity; // the display's frame: the smallest step between two frames' timestamps after a frame left alone
+  const start = (now) => {
+    if (!on) return;
+    t0 = performance.now();
+    const d = now - lastStamp;
+    if (lastStamp && !padded && d > 2 && d < period) period = d;
+    lastStamp = now;
+    padded = false;
+    n++;
+  };
+  const end = () => {
+    if (!on || !t0) return;
+    // (bare: one frame in 32 is left alone, the step after it tells the display's frame even once the padding is on)
+    const want = ms || ((n & 31) !== 0 && Number.isFinite(period) ? 0.75 * period : 0);
+    const until = t0 + want;
+    const a = performance.now();
+    let b = a;
+    let lots = 0;
+    m.makeRotationX(0.3);
+    do {
+      for (let i = 0; i < LOT; i++) m.multiplyMatrices(m, step);
+      lots++;
+      b = performance.now();
+    } while (lots < MIN_LOTS || (b < until && lots < MAX_LOTS));
+    padded = lots > MIN_LOTS;
+    r.studyRef[0] += b - a;
+    r.studyRef[1] += lots;
+    t0 = 0;
+  };
+  return {
+    name: 'busy',
+    set(v) {
+      on = v !== false;
+      ms = typeof v === 'number' && v >= 1 ? Math.min(v, 200) : 0;
+      r.studyRef = on ? [0, 0] : null;
+      lastStamp = 0;
+      period = Infinity;
+      padded = false;
+      n = 0;
+      if (on && !hooked) ((hooked = true), onFrame(start), onFrameEnd(end));
+    },
+  };
+}
+
 /** Registers the run-side toggles (`r`: the renderer, `study`: STUDY, `mode()`: the app's mode, `sim()`: its
  *  simulation). */
 export function installRunStudy(r, study, { mode, sim, log = (s) => console.log(s) }) {
@@ -114,4 +207,7 @@ export function installRunStudy(r, study, { mode, sim, log = (s) => console.log(
   registerToggle({ name: 'noHud', set: (v) => void (SH.noHud = v === false ? 0 : v === 'all' || v === 2 ? 2 : 1) }, qx);
   registerToggle(preSplit(study.profil, log), qx);
   registerToggle(installHitch(r, { mode, sim, log }), qx);
+  registerToggle(capToggle(), qx);
+  registerToggle({ name: 'domLean', set: (v) => setLean(SH, v !== false) }, qx);
+  registerToggle(busyToggle(r), qx);
 }

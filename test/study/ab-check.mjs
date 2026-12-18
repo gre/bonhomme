@@ -27,6 +27,7 @@ async function child(opt) {
   const { trackGL } = await import('./track-gl.js');
   installFakeDom({ width: 600, height: 900 });
   location.search = opt.search;
+  if (opt.dpr) globalThis.devicePixelRatio = opt.dpr; // (the fake page's is 1: no pixel ratio above 1 without it)
   let clock = 0;
   performance.now = () => (clock += 0.05);
   let gameT = 0;
@@ -51,6 +52,13 @@ async function child(opt) {
   canvas.width = 600;
   canvas.height = 900;
   const ctx = canvas.getContext('webgl2');
+  // what three asks the canvas for (the context's attributes: antialias)
+  let asked = null;
+  const getContext = canvas.getContext;
+  canvas.getContext = function (kind, attrs) {
+    if (attrs) asked = { kind, antialias: attrs.antialias };
+    return getContext.call(this, kind, attrs);
+  };
   const base = { uniform1f: ctx.uniform1f, drawElements: ctx.drawElements, bufferSubData: ctx.bufferSubData, enable: ctx.enable, useProgram: ctx.useProgram };
   const track = opt.plainGl ? null : trackGL(ctx);
   const tracked = {
@@ -63,7 +71,7 @@ async function child(opt) {
 
   const { Renderer3D } = await import('../../game/src/render3d/renderer.js');
   const { STUDY } = await import('../../game/src/render3d/study.js');
-  const { getToggle, registerToggle } = await import('../../game/src/render3d/study-ab.js');
+  const { getToggle, registerToggle, toggleNames } = await import('../../game/src/render3d/study-ab.js');
   const { Sim, PAUSE } = await import('../../game/src/sim/sim.js');
   const { botRun } = await import('../lib/determinism.js');
   const RUN = { seed: 'jour:2026121303', botSeed: 4, startTick: 4_752_000 + 3 * 12_345 };
@@ -81,11 +89,18 @@ async function child(opt) {
   const wrapped = { useProgram: ctx.useProgram }; // (the profiler's counter)
   if (opt.dry) {
     // the reference: every toggle registered and warmed as in the real run, but never set
-    for (const n of ['null', 'finish', 'cut', 'nullgl', 'flat', 'hide', 'cat']) {
+    for (const n of toggleNames()) {
       const t = getToggle(n);
       if (t) ((t.set = () => {}), (t.refresh = undefined));
     }
     if (STUDY.ab && !getToggle(STUDY.ab.name)) registerToggle({ name: STUDY.ab.name, set() {} });
+  }
+
+  // the build jobs' steps (jobSlice), counted next to whatever hook is there
+  const steps = { n: 0, by: {} };
+  if (opt.countSteps) {
+    const own = r.jobs.onStep;
+    r.jobs.onStep = (j, ms) => (steps.n++, (steps.by[j.label] = (steps.by[j.label] || 0) + 1), own?.(j, ms));
   }
 
   const three = r.gl;
@@ -113,6 +128,7 @@ async function child(opt) {
     // (opt.shadowPrograms === false: not the program of a shadow draw, see the flatMedium case)
     const line = `${pass}|${object.id}|${geometry.id}|${material.type}|${material.name}|${pass === 'shadow' && opt.shadowPrograms === false ? '' : k}|${object.count ?? ''}|${group ? group.start : ''}|${geometry.drawRange.start},${geometry.drawRange.count}|${mw.toFixed(2)}\n`;
     rec.h = fnv(rec.h, line);
+    rec.hs += fnv(0x811c9dc5, line) >>> 0; // (whatever the order of the draws)
     if (rec.log) rec.log.push(`${line.trim()}  (${opt.cats ? r.prof.catOf(object) : object.type} "${object.name}")`);
     if (pass !== 'other') {
       if (object.isMesh && prog) rec.meshProgs.add(prog.id);
@@ -160,6 +176,7 @@ async function child(opt) {
       shadow: 0,
       other: 0,
       h: 0x811c9dc5,
+      hs: 0,
       meshProgs: new Set(),
       flatProgs: new Set(),
       flatKinds: {},
@@ -216,6 +233,9 @@ async function child(opt) {
     f.meshProgs = f.meshProgs.size;
     f.flatProgs = f.flatProgs.size;
     f.buf = `${canvas.width}x${canvas.height}`;
+    f.progs = (three.info.programs || []).length;
+    f.ready = r.ready;
+    f.fog = [r.scene.fog.near, r.scene.fog.far];
     if (track) {
       f.reach = track.take();
       [f.gh, f.gd] = track.takeDraws();
@@ -241,7 +261,19 @@ async function child(opt) {
     const d = track.detail();
     why = { bufs: d.bufs.map(([h, src]) => [h, owner.get(src) || `? (${src?.constructor?.name} ${src?.length})`]), progs: d.progs };
   }
-  process.send({ why, lines, frames, deep, errors: track ? track.errors : [], ticks: tick, base: Object.keys(base).length });
+  process.send({
+    why,
+    lines,
+    frames,
+    deep,
+    errors: track ? track.errors : [],
+    ticks: tick,
+    base: Object.keys(base).length,
+    asked,
+    hold: STUDY.hold,
+    steps,
+    shaders: opt.shaders && track ? track.shaders() : null,
+  });
 }
 
 // ───────────────────────────── parent: the cases ─────────────────────────────
@@ -309,12 +341,13 @@ async function alternate(
     bufs = true,
     deep = true,
     shadowPrograms = true,
+    pageOpt = {},
   },
 ) {
   // the page ends on the last frame of a window of state "0" (the first window, "0" too, has no flip before it)
   const n = frames ?? 10 + PER_STATE * states.length * Math.max(2, Math.ceil(8 / states.length));
   const deepAt = [n - 1];
-  const opt = { search, frames: n, warm, run, tier, cats, deepAt, shadowPrograms };
+  const opt = { search, frames: n, warm, run, tier, cats, deepAt, shadowPrograms, ...pageOpt };
   const on = await page(opt);
   const ref = await page({ ...opt, dry: true });
   const lines = perf(on);
@@ -385,6 +418,23 @@ async function alternate(
   return { on, ref, lines, byState, n };
 }
 const mid = (list) => list.filter((f) => f.since >= 15 && !f.last); // the frames of the profiler's window
+const { preprocess } = await import('./glsl-reflect.js');
+const sw = (f) => f.reach.useProgram || 0;
+const avg = (list, g) => list.reduce((a, f) => a + g(f), 0) / (list.length || 1);
+const r1 = (x) => Math.round(x * 10) / 10;
+/** The same draws as the reference, whatever their order (object, geometry, material, program, instances, matrices). */
+function sameDraws(name, f, d) {
+  assert.deepEqual([f.main, f.shadow, f.other, f.calls], [d.main, d.shadow, d.other, d.calls], `${name}: frame ${f.i}: draw calls main/shadow/other/all`);
+  assert.equal(f.hs, d.hs, `${name}: frame ${f.i}: not the same set of draws as the reference`);
+  assert.equal(f.gd, d.gd, `${name}: frame ${f.i}: GL draws`);
+}
+/** Drawn exactly as the reference: three's draw log in order, and the GL draws with the state and bytes they are made with. */
+function sameFrame(name, f, d) {
+  sameDraws(name, f, d);
+  assert.deepEqual([f.h, f.gh], [d.h, d.gh], `${name}: frame ${f.i} (state ${f.v}): not drawn as the reference (draw log, GL draw state)`);
+}
+/** alternate(), with options for the pages themselves (device pixel ratio…). */
+const alternate2 = (name, search, o, pageOpt) => alternate(name, search, { ...o, pageOpt });
 
 const CASES = {
   // A/A: the toggle that does nothing; the profiler's new fields
@@ -623,6 +673,320 @@ const CASES = {
     assert.ok(byState['0.5'].length > 0);
     return `px/buf per state: 0 → ${px('0')}, 0.5 → ${px('0.5')}, 1 → ${px('1')}`;
   },
+  // ── the experiments (study-three.js, study-page.js) ──
+  // the opaque list by program: the same draws in another order, fewer program switches
+  async progSort() {
+    const { byState, ref } = await alternate('progSort', '?profil=1&qx=ab:progSort', { states: ['0', '1'] });
+    for (const f of byState['1']) sameDraws('progSort', f, ref.frames[f.i]);
+    const on = mid(byState['1']);
+    const [a, b] = [
+      avg(on, sw),
+      avg(
+        on.map((f) => ref.frames[f.i]),
+        sw,
+      ),
+    ];
+    assert.ok(b - a >= 5, `progSort: useProgram per frame ${a}, reference ${b}`);
+    assert.ok(
+      on.some((f) => f.h !== ref.frames[f.i].h),
+      'progSort: the order never changed',
+    );
+    return `frozen start line: useProgram per frame ${r1(a)} (reference ${r1(b)}), the same ${on.at(-1).main} main draws in another order`;
+  },
+  async progSortRun() {
+    const { byState, ref } = await alternate('progSort (run)', '?profil=1&qx=ab:progSort', { states: ['0', '1'], run: true, settle: 1 });
+    for (const f of byState['1']) sameDraws('progSort (run)', f, ref.frames[f.i]);
+    const on = mid(byState['1']);
+    const [a, b] = [
+      avg(on, sw),
+      avg(
+        on.map((f) => ref.frames[f.i]),
+        sw,
+      ),
+    ];
+    assert.ok(a < b, `progSort (run): useProgram per frame ${a}, reference ${b}`);
+    return `in a run: useProgram per frame ${r1(a)} (reference ${r1(b)})`;
+  },
+  // the see-through list: blobs first, three bands, and the bands with progSort; on the frozen village (tick 2300)
+  async tpVillage() {
+    const states = ['0', 'blobFirst', 'tpBands', 'progSort+tpBands'];
+    const { byState, ref, on } = await alternate('tp (village)', `?profil=1&qx=ab:mix,mix:${states.slice(1).join('|')}`, {
+      states,
+      warm: 1150,
+      frames: 10 + PER_STATE * states.length * 14,
+    });
+    assert.equal(on.ticks, 2300);
+    const out = [];
+    const got = {};
+    for (const s of states) {
+      const list = mid(byState[s]).filter((f) => f.i > 1175);
+      assert.ok(list.length >= 10, `tp: ${list.length} frozen frames of state ${s}`);
+      if (s !== '0') for (const f of byState[s]) sameDraws(`tp ${s}`, f, ref.frames[f.i]);
+      got[s] = [
+        avg(list, sw),
+        avg(
+          list.map((f) => ref.frames[f.i]),
+          sw,
+        ),
+      ];
+      out.push(`${s}: ${r1(got[s][0])} (reference ${r1(got[s][1])})`);
+    }
+    assert.ok(got.blobFirst[0] < got.blobFirst[1], `blobFirst: useProgram ${got.blobFirst}`);
+    assert.ok(got.tpBands[0] < got.tpBands[1], `tpBands: useProgram ${got.tpBands}`);
+    assert.ok(got['progSort+tpBands'][0] < got.tpBands[0], `progSort+tpBands: useProgram ${got['progSort+tpBands']}, tpBands alone ${got.tpBands}`);
+    return `frozen village (tick 2300, ${mid(byState['0']).at(-1).main} main draws): useProgram per frame ${out.join(' · ')}`;
+  },
+  // the matrices composed only when they moved: the very same frame
+  async mwDirty() {
+    const { byState, ref } = await alternate('mwDirty', '?profil=1&qx=ab:mwDirty', { states: ['0', '1'] });
+    for (const f of byState['1']) sameFrame('mwDirty', f, ref.frames[f.i]);
+    return `frozen: every "1" frame drawn exactly as the reference (draw log with the matrices, GL draws and their state)`;
+  },
+  async mwDirtyRun() {
+    const { byState, ref } = await alternate('mwDirty (run)', '?profil=1&qx=ab:mwDirty', { states: ['0', '1'], run: true, tier: 'medium' });
+    for (const f of byState['1']) sameFrame('mwDirty (run)', f, ref.frames[f.i]);
+    return `in a run at medium (shadows): every "1" frame drawn exactly as the reference`;
+  },
+  // the fog on a grid: fewer uniform uploads while the camera breathes
+  async fogStep() {
+    // (in this run the camera starts to breathe at frame 379: the fog is still before)
+    const { byState, ref } = await alternate('fogStep', '?profil=1&qx=ab:fogStep,fogStep:0.02', {
+      states: ['0', '0.02'],
+      run: true,
+      frames: 10 + PER_STATE * 2 * 13,
+    });
+    const u1 = (f) => f.reach.uniform1f || 0;
+    for (const f of byState['0.02']) {
+      const d = ref.frames[f.i];
+      sameDraws('fogStep', f, d);
+      assert.equal(f.h, d.h, `fogStep: frame ${f.i}: the draw log changed`);
+      for (const k of [0, 1]) assert.ok(Math.abs(f.fog[k] / d.fog[k] - 1) <= 0.0101, `fogStep: frame ${f.i}: fog ${f.fog}, reference ${d.fog}`);
+    }
+    const on = mid(byState['0.02']).filter((f) => f.i >= 400);
+    const [a, b] = [
+      avg(on, u1),
+      avg(
+        on.map((f) => ref.frames[f.i]),
+        u1,
+      ),
+    ];
+    assert.ok(a < b - 20, `fogStep: uniform1f per frame ${a}, reference ${b}`);
+    const moved = on.filter((f, k) => k && f.fog[0] !== on[k - 1].fog[0]).length;
+    return `in a run, while the camera breathes (frames 400 to 660): uniform1f per frame ${r1(a)} (reference ${r1(b)}); the fog moved on ${moved} of ${on.length} frames (reference: ${on.filter((f, k) => k && ref.frames[f.i].fog[0] !== ref.frames[on[k - 1].i].fog[0]).length}), never more than 1 % off`;
+  },
+  // the particle loops rewritten: the very same frame
+  async leanFx() {
+    const { byState, ref } = await alternate('leanFx', '?profil=1&qx=ab:leanFx', { states: ['0', '1'], run: true });
+    for (const f of byState['1']) sameFrame('leanFx', f, ref.frames[f.i]);
+    return `in a run: every "1" frame drawn exactly as the reference (the points' bytes each draw reads included)`;
+  },
+  // unchanged instance ranges not sent again
+  async upMerge() {
+    const sub = (f) => f.reach.bufferSubData || 0;
+    const out = [];
+    for (const run of [false, true]) {
+      const name = `upMerge${run ? ' (run)' : ''}`;
+      const { byState, ref } = await alternate(name, '?profil=1&qx=ab:upMerge', { states: ['0', '1'], run, bufs: false });
+      for (const f of byState['1']) sameFrame(name, f, ref.frames[f.i]); // (the GL draw hash holds the bytes each draw reads)
+      const on = mid(byState['1']);
+      const [a, b] = [
+        avg(on, sub),
+        avg(
+          on.map((f) => ref.frames[f.i]),
+          sub,
+        ),
+      ];
+      assert.ok(run ? a <= b : a < b - 3, `${name}: bufferSubData per frame ${a}, reference ${b}`);
+      out.push(`${run ? 'in a run' : 'frozen'}: bufferSubData per frame ${r1(a)} (reference ${r1(b)}), every frame drawn exactly as the reference`);
+    }
+    return out.join(' · ');
+  },
+  // the pixel ratio cycled: the canvas really resized at each flip, the adaptation held
+  async pixel() {
+    const states = ['0', '1', '1.25'];
+    const { byState, lines, on } = await alternate2('pixel', '?profil=1&qx=ab:pixel,pixel:1|1.25', { states, exactGl: false, settle: 1 }, { dpr: 2 });
+    const px = (s) => [...new Set(lines.filter((l) => l.v === s).map((l) => `${l.px} ${mid(byState[s]).at(-1).buf}`))];
+    assert.deepEqual(states.map(px), [['0.75 450x675'], ['1 600x900'], ['1.25 750x1125']]);
+    for (const s of states)
+      assert.equal(new Set(byState[s].filter((f) => !f.last).map((f) => f.buf)).size, 1, `pixel: the canvas' size moved inside state ${s}`); // (the flip is at the end of a state's last frame: its canvas is already the next state's)
+    assert.equal(on.hold, true, 'pixel: the adaptation is not held');
+    return `canvas per state (device pixel ratio 2): ${states.map((s) => `${s} → ${px(s)}`).join(', ')}; resized at each flip, for the state's first frame; STUDY.hold ${on.hold}`;
+  },
+  // two preset fields and a toggle in one cycle (the E4 job: trailEvery against fogStep)
+  async mix() {
+    const states = ['0', 'trailEvery=2', 'fogStep=0.02', 'pixel=0.5+progSort'];
+    const { byState, ref, on } = await alternate('mix', `?profil=1&qx=ab:mix,mix:${states.slice(1).join('|')}`, {
+      states,
+      run: true,
+      exactGl: false,
+      settle: 1,
+    });
+    const other = (list) => avg(list, (f) => f.other);
+    const te = mid(byState['trailEvery=2']);
+    assert.ok(
+      other(te) < other(te.map((f) => ref.frames[f.i])),
+      `mix trailEvery=2: trail draws ${other(te)}, reference ${other(te.map((f) => ref.frames[f.i]))}`,
+    );
+    assert.ok(
+      mid(byState['pixel=0.5+progSort']).every((f) => f.buf === '300x450'),
+      'mix pixel=0.5: canvas',
+    );
+    assert.ok(
+      mid(byState['fogStep=0.02']).every((f) => f.buf === '450x675'),
+      'mix: the canvas after pixel=0.5',
+    );
+    assert.equal(perf(on, '[perf-ab]')[0].kind, 'toggle');
+    return `states ${states.join(' | ')}: trails+post draws per frame ${r1(other(te))} with trailEvery=2 (reference ${r1(other(te.map((f) => ref.frames[f.i])))}), canvas 300x450 with pixel=0.5 then back`;
+  },
+  // the page-level keys: aa reaches the context, shaderCheck, warmAsync, jobSlice
+  async pageLevel() {
+    const out = [];
+    const opt = { frames: 100, warm: 60 };
+    const base = await page({ ...opt, search: '?profil=1' });
+    assert.equal(base.asked.antialias, false, 'low asks for an antialiased context');
+    assert.equal(perf(base, '[perf-page]').length, 0, '[perf-page] without a page-level key');
+    const aa = await page({ ...opt, search: '?profil=1&q=low&qx=aa:true' });
+    assert.deepEqual([aa.asked.kind, aa.asked.antialias], ['webgl2', true], `qx=aa:true at low: three asked ${JSON.stringify(aa.asked)}`);
+    assert.equal(perf(aa, '[perf-page]')[0].aa, true);
+    const noaa = await page({ ...opt, search: '?profil=1&qx=aa:false', tier: 'medium' });
+    assert.equal(noaa.asked.antialias, false, 'qx=aa:false at medium');
+    const med = await page({ ...opt, search: '?profil=1', tier: 'medium' });
+    assert.equal(med.asked.antialias, true, 'medium asks for it');
+    out.push(
+      `aa: low asks antialias ${base.asked.antialias}, low with qx=aa:true ${aa.asked.antialias}, medium ${med.asked.antialias}, medium with qx=aa:false ${noaa.asked.antialias}; ${JSON.stringify(perf(aa, '[perf-page]')[0])}`,
+    );
+    // shaderCheck:0: no info log asked, same picture
+    const logs = (res) => res.frames.reduce((a, f) => a + (f.reach.getProgramInfoLog || 0) + (f.reach.getShaderInfoLog || 0), 0);
+    const sc = await page({ ...opt, search: '?profil=1&qx=shaderCheck:0' });
+    assert.ok(logs(base) > 20 && logs(sc) === 0, `shaderCheck:0: info logs asked ${logs(sc)}, reference ${logs(base)}`);
+    sc.frames.forEach((f, i) =>
+      assert.deepEqual([f.h, f.gd, f.gh], [base.frames[i].h, base.frames[i].gd, base.frames[i].gh], `shaderCheck:0: frame ${i} drawn differently`),
+    );
+    out.push(`shaderCheck:0: info logs asked ${logs(sc)} (reference ${logs(base)}), every frame as the reference`);
+    // warmAsync: the warm-up ends, with the same programs or more, and the frame after it is the reference's
+    const long = { frames: 700, warm: 60 };
+    const ref = await page({ ...long, search: '?profil=1' });
+    const wa = await page({ ...long, search: '?profil=1&qx=warmAsync:1' });
+    const readyAt = (res) => res.frames.findIndex((f) => f.ready);
+    assert.ok(readyAt(ref) > 0 && readyAt(wa) > readyAt(ref), `warmAsync: ready at frame ${readyAt(wa)}, reference ${readyAt(ref)}`);
+    const warm = perf(wa, '[perf-warm]');
+    assert.equal(warm.length, 1, `warmAsync: [perf-warm] lines ${JSON.stringify(warm)}`);
+    assert.ok(
+      warm[0].lots > 10 && warm[0].progs >= ref.frames.at(-1).progs - 2,
+      `warmAsync: ${JSON.stringify(warm[0])}, reference programs ${ref.frames.at(-1).progs}`,
+    );
+    const [a, b] = [wa.frames.at(-1), ref.frames.at(-1)];
+    // (not the draw log: the objects' ids follow the order things were built in, which the waiting changes)
+    assert.deepEqual([a.main, a.other, a.calls, a.gd], [b.main, b.other, b.calls, b.gd], "warmAsync: the last frame does not draw what the reference's does");
+    const blank = wa.frames.slice(0, readyAt(wa)).filter((f) => f.main === 0).length;
+    out.push(
+      `warmAsync:1: ready at frame ${readyAt(wa)} (reference ${readyAt(ref)}), ${blank} frames without a picture meanwhile, ${JSON.stringify(warm[0])}, programs at the end ${a.progs} (reference ${b.progs}), the last frame draws the same ${a.main} calls`,
+    );
+    // jobSlice: more, smaller steps; the same scene in the end
+    const jopt = { frames: 420, warm: 360, countSteps: true };
+    const j0 = await page({ ...jopt, search: '?profil=1' });
+    const j1 = await page({ ...jopt, search: '?profil=1&qx=jobSlice:1' });
+    assert.ok(j1.steps.n > j0.steps.n, `jobSlice: ${j1.steps.n} steps, reference ${j0.steps.n}`);
+    const [c, d] = [j1.frames.at(-1), j0.frames.at(-1)];
+    assert.deepEqual([c.main, c.calls], [d.main, d.calls], 'jobSlice: the last frame draws another count');
+    out.push(
+      `jobSlice:1: ${j1.steps.n} job steps over 360 frames of a run (reference ${j0.steps.n}), decor ${j1.steps.by.decor ?? JSON.stringify(j1.steps.by)} (reference ${j0.steps.by.decor ?? JSON.stringify(j0.steps.by)}); the last frame draws the same ${c.main} calls`,
+    );
+    return out.join('\n   ');
+  },
+  // matte: the patched physical shader is well formed as far as Node can tell (only a real GPU compiles it)
+  async matte() {
+    const opt = { frames: 100, warm: 60, shaders: true };
+    const base = await page({ ...opt, search: '?profil=1' });
+    const out = [];
+    for (const kind of [1, 2]) {
+      const m = await page({ ...opt, search: `?profil=1&qx=matte:${kind}` });
+      assert.equal(perf(m, '[perf-page]')[0].matte, kind);
+      assert.deepEqual(m.errors, []);
+      m.frames.forEach((f, i) => sameDraws(`matte:${kind}`, f, base.frames[i]));
+      const std = (res) => res.shaders.filter((p) => /^\s*#define STANDARD\s*$/m.test(p.fs));
+      const [ms, bs] = [std(m), std(base)];
+      assert.ok(ms.length >= 5 && ms.length === bs.length, `matte:${kind}: ${ms.length} physical programs, reference ${bs.length}`);
+      let lines = 0;
+      let lines0 = 0;
+      let unis = 0;
+      let unis0 = 0;
+      for (const p of ms) {
+        const src = p.fs;
+        const count = (re) => (src.match(re) || []).length;
+        assert.equal(count(/^\s*#\s*(if|ifdef|ifndef)\b/gm), count(/^\s*#\s*endif\b/gm), `matte:${kind}: #if / #endif not balanced`);
+        assert.ok(!/#include\s*</.test(src), `matte:${kind}: an #include left`);
+        const { text, macros } = preprocess(src);
+        const code = text.replace(/\/\/.*$/gm, '');
+        assert.equal(macros.get('RE_Direct'), 'RE_Direct_Lambert');
+        assert.equal(macros.get('RE_IndirectDiffuse'), 'RE_IndirectDiffuse_Lambert');
+        assert.ok(!macros.has('STANDARD') && !macros.has('RE_IndirectSpecular'), `matte:${kind}: STANDARD or RE_IndirectSpecular still defined`);
+        for (const gone of [
+          'PhysicalMaterial',
+          'BRDF_GGX',
+          'dfgLUT',
+          'DFGApprox',
+          'RE_IndirectSpecular',
+          'dFdx( nonPerturbedNormal',
+          'material.roughness',
+          'material.dfg',
+        ])
+          assert.ok(!code.includes(gone), `matte:${kind}: ${gone} still in the live code`);
+        const fields = new Set([...code.matchAll(/\bmaterial\.(\w+)/g)].map((x) => x[1]));
+        assert.deepEqual([...fields].sort(), ['diffuseColor', 'specularStrength'], `matte:${kind}: fields of material read`);
+        for (const [what, re, n] of [
+          ['struct LambertMaterial', /struct\s+LambertMaterial\b/g, 1],
+          ['LambertMaterial material;', /LambertMaterial\s+material\s*;/g, 1],
+          ['varying vViewPosition', /\b(varying|in)\s+vec3\s+vViewPosition\s*;/g, 1],
+          ['void main', /void\s+main\s*\(/g, 1],
+        ])
+          assert.equal((code.match(re) || []).length, n, `matte:${kind}: ${what} declared ${(code.match(re) || []).length} times`);
+        assert.ok(code.indexOf('struct LambertMaterial') < code.indexOf('void main'), `matte:${kind}: the struct after main`);
+        // every identifier the patch's own lines use is declared before them
+        const body = code.slice(code.search(/void\s+main\s*\(/));
+        for (const id of ['diffuseColor', ...(kind === 1 ? ['metalnessFactor'] : [])])
+          assert.ok(
+            body.indexOf(id) >= 0 && body.search(new RegExp(`\\b(vec4|float)\\s+${id}\\b`)) < body.search(/LambertMaterial\s+material/),
+            `matte:${kind}: ${id} not declared before the patch`,
+          );
+        let depth = 0;
+        for (const ch of code) depth += ch === '{' ? 1 : ch === '}' ? -1 : 0;
+        assert.equal(depth, 0, `matte:${kind}: braces not balanced`);
+        lines += code.split('\n').filter((l) => l.trim()).length;
+        unis += p.uniforms.length;
+      }
+      for (const p of bs) {
+        lines0 += preprocess(p.fs)
+          .text.replace(/\/\/.*$/gm, '')
+          .split('\n')
+          .filter((l) => l.trim()).length;
+        unis0 += p.uniforms.length;
+      }
+      assert.ok(lines < lines0 && unis <= unis0, `matte:${kind}: ${lines} lines / ${unis} uniforms, reference ${lines0} / ${unis0}`);
+      const u = (res) => avg(res.frames.slice(-10), (f) => Object.entries(f.reach).reduce((a, [k, v]) => a + (/^uniform/.test(k) ? v : 0), 0));
+      out.push(
+        `matte:${kind}: ${ms.length} physical programs, each well formed after the preprocessor (balanced #if and braces, Lambert struct and RE_Direct in place, nothing of GGX / DFG / PhysicalMaterial left, material.diffuseColor and .specularStrength only); live fragment lines ${Math.round(lines / ms.length)} per program (reference ${Math.round(lines0 / bs.length)}), active uniforms ${r1(unis / ms.length)} (reference ${r1(unis0 / bs.length)}), uniform uploads per frame ${r1(u(m))} (reference ${r1(u(base))}); same draws as the reference`,
+      );
+    }
+    return out.join('\n   ') + '\n   (never compiled: only a real GPU tells)';
+  },
+  // preset fields given for the whole page at low (the E3 and E11 jobs): built and drawn without trouble
+  async lowPlus() {
+    const opt = { frames: 200, warm: 60, run: true, pageOpt: { dpr: 2 } };
+    const base = await page({ ...opt, ...opt.pageOpt, search: '?profil=1' });
+    const out = [];
+    for (const keys of ['winterShadows:1,fogNearK:1,fogFarK:1,flakes:260,gfTex:3,gfRelief:1', 'aa:true,pixel:1', 'matte:1,pixel:1.5']) {
+      const res = await page({ ...opt, ...opt.pageOpt, search: `?profil=1&qx=${keys}` });
+      assert.deepEqual(res.errors, [], `${keys}: GL errors`);
+      const [a, b] = [res.frames.at(-1), base.frames.at(-1)];
+      assert.ok(perf(res).length >= 2 && a.main >= b.main - 2, `${keys}: ${a.main} main draws, low ${b.main}`);
+      const l = perf(res).at(-1);
+      out.push(
+        `${keys}: canvas ${a.buf} (low ${b.buf}), px ${l.px}, last frame main/shadow/other ${a.main}/${a.shadow}/${a.other} (low ${b.main}/${b.shadow}/${b.other})`,
+      );
+    }
+    return out.join('\n   ');
+  },
   // the toggles given for the whole page (no alternation)
   async statics() {
     const opt = { frames: 100, warm: 60 };
@@ -655,6 +1019,18 @@ const CASES = {
     const g = await page({ ...opt, search: '?qx=hide:snowman,finish:1', cats: false });
     assert.equal(perf(g).length, 0);
     out.push('without profil: no line, no throw');
+    // the experiments that leave the picture as it is, all on for the whole page, in a run, without the profiler
+    const ropt = { frames: 160, warm: 60, run: true };
+    const plain = await page({ ...ropt, search: '' });
+    const h = await page({ ...ropt, search: '?qx=progSort:1,mwDirty:1,leanFx:1,upMerge:1' });
+    assert.equal(h.lines.length, 0);
+    assert.deepEqual(h.errors, []);
+    h.frames.forEach((f, i) => sameDraws('qx=progSort:1,mwDirty:1,leanFx:1,upMerge:1', f, plain.frames[i]));
+    const subs = (res) => avg(res.frames.slice(60), (f) => f.reach.bufferSubData || 0);
+    assert.ok(avg(h.frames.slice(60), sw) < avg(plain.frames.slice(60), sw) && subs(h) < subs(plain));
+    out.push(
+      `progSort:1,mwDirty:1,leanFx:1,upMerge:1 without profil, in a run: the same draws on every frame, useProgram ${r1(avg(h.frames.slice(60), sw))} (plain page ${r1(avg(plain.frames.slice(60), sw))}), bufferSubData ${r1(subs(h))} (${r1(subs(plain))})`,
+    );
     return out.join(' · ');
   },
 };

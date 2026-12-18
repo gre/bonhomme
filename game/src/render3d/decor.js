@@ -18,6 +18,7 @@
 // that twinkle slowly in the shader (no per-frame CPU work, no real light).
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { InstancedMesh } from './instanced.js';
+import { SF } from './study.js'; // perf study switches (qx=jobSlice)
 import { W, CHUNK, ROAD_H, rngInt, hashStr, FENCE_X } from '../sim/sim.js';
 import { mergeColored, bridgeSpan } from './models.js';
 import { gfx } from './flags.js';
@@ -1327,6 +1328,15 @@ export class Decor {
           foot.push(propBunting(P, x0, x0 + p.side * (56 + r() * 20), p.z, r));
         }
       }
+    } else if (SF.jobSlice) {
+      // perf study (qx=jobSlice:1): the same work, a step per rock cluster (a yield never changes what is built)
+      const pl = plansOf(seed, c, rich);
+      yield 'plans';
+      for (const cl of pl.rocks) {
+        buildRocks(P, cl, 0);
+        yield 'rochers';
+      }
+      if (c.rocks) buildTrackRocks(P, c.rocks, 0);
     } else {
       for (const cl of plansOf(seed, c, rich).rocks) buildRocks(P, cl, 0); // low quality: plain blocks only
       if (c.rocks) buildTrackRocks(P, c.rocks, 0);

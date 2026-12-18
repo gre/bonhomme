@@ -17,6 +17,7 @@
 // - This only queues intents: the next simulated tick carries the action (items.js), the simulation
 //   (and the server's replay) decides whether it happens.
 import { gamepad } from './gamepad.js';
+import { SH } from '../app/study-hooks.js'; // perf study hooks (qx=domLean): one test when off
 import { icon } from '../ui/icons.js';
 import { t, num } from '../i18n/i18n.js';
 import { SHOP_ITEMS, POCKETS, itemByCode, itemById, itemPrice, itemDuration, actUse, actBuy, purseOf, stockLeft } from '../sim/items.js';
@@ -120,6 +121,7 @@ export class Pockets {
 
   /** Every frame: pockets, the merchant's panel, the « Merchant in … m » chip. */
   render(sim, playing) {
+    if (SH.lean !== null && this.#leanSame(sim, playing)) return; // perf study (qx=domLean): nothing changed, nothing written
     const show = Boolean(playing && sim?.shops);
     this.root.hidden = !show;
     if (!show) {
@@ -184,6 +186,29 @@ export class Pockets {
     const d = next ? p.y - next.y : Infinity;
     this.chip.hidden = !(d > 0 && d < APPROACH);
     if (!this.chip.hidden) this.chip.querySelector('b').textContent = t('shop.ahead', { dist: num(Math.max(1, Math.round(d / 10))) });
+  }
+
+  /** Perf study (qx=domLean): true when nothing render() shows has changed since it last ran in full
+   *  (what it reads, in one string). The page's lean generation is in it: a flip writes everything once. */
+  #leanSame(sim, playing) {
+    let sig = `${SH.lean.gen}|`;
+    if (playing && sim?.shops) {
+      const p = sim.p;
+      const shop = p.dead ? null : sim.shops.at(p.x, p.y);
+      const next = shop ? null : sim.shops.ahead(p.y);
+      const d = next ? p.y - next.y : Infinity;
+      sig += `${this.kind()}|${purseOf(sim)}|${p.pockets.join(',')}|`;
+      for (let s = 0; s < p.using.length; s++) {
+        const dur = sim.itemTicks?.[itemByCode(p.pockets[s])?.id || ''] || itemDuration(itemByCode(p.pockets[s]), sim.rules) || 1;
+        sig += `${p.using[s] > 0 ? Math.round((p.using[s] / dur) * 100) : -1},`;
+      }
+      sig += shop
+        ? `|${shop.n}|${shop.offer.map((c, j) => stockLeft(sim, shop, j)).join(',')}`
+        : `|-|${d > 0 && d < APPROACH ? Math.max(1, Math.round(d / 10)) : ''}`;
+    }
+    if (sig === this.leanSig) return true;
+    this.leanSig = sig;
+    return false;
   }
 
   /** Feedback of the simulation's events (the server replays the same). */
