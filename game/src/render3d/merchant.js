@@ -20,7 +20,7 @@
 //   passage and a copy of separate cars slides, jackknifes and topples off the rails.
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { W, rng, trainAt } from '../sim/sim.js';
-import { itemByCode, stockLeft, SHOP_REACH } from '../sim/items.js';
+import { SHOP_ITEMS, itemByCode, stockLeft, SHOP_REACH } from '../sim/items.js';
 import { puff, mergePivot } from './models.js';
 import { t } from '../i18n/i18n.js';
 
@@ -278,6 +278,11 @@ export class ShopLayer {
       for (const mat of [v.sold.material, v.sign.material, v.lampLight.material, v.carpet.material]) mat.dispose();
       this.stalls.delete(n);
     }
+  }
+
+  /** A stall with every object, for the shader warm-up (renderer.js #warmSamples). */
+  sample() {
+    return this.#buildStall({ x: 0, y: 0, side: -1, half: 50, n: 0, offer: SHOP_ITEMS.map((it) => it.code) }).root;
   }
 
   #buildStall(shop) {

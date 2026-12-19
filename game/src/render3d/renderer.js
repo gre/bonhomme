@@ -64,7 +64,7 @@ import { StartFence } from './start-fence.js';
 import { createLookStack } from './looks.js';
 import { Jobs } from './jobs.js';
 import { CarFleet, FlakeFleet, sendFirst, carMotion } from './fleets.js';
-import { FallBatch, bakeMarker } from './fall-markers.js';
+import { FallBatch, bakeMarkerSteps } from './fall-markers.js';
 import { buildCarrefourSteps, crossBlocks, moundHeight } from './crossroads.js';
 import { crossCars, makeCrossing } from '../sim/crossroads.js';
 import { ShopLayer } from './merchant.js';
@@ -1771,11 +1771,12 @@ function driftGeo(cx, cz, a, rx, rzA, rzB, h, y0, nx = 10, nz = 8) {
  *  ramps down gently onto the bank), snow piled at the foot of each rail end and a low bank along the
  *  first metres of the rails, inside. One merged mesh in the snow material: no extra draw call. `top`:
  *  height of the deck's snow; `deck`: [geometry, matrix] of that snow layer. Render only. */
-function bridgeSnow(kit, b, bz, bd, top, deck) {
+function* bridgeSnowSteps(kit, b, bz, bd, top, deck) {
   const id = new THREE.Matrix4();
   const parts = [deck];
   const half = (bd + 22) / 2; // the deck's half length (its ends)
   for (const s of [-1, 1]) {
+    yield;
     const e = bz + s * half;
     // the drift: a lip just above the deck snow over the end of the planks, a long gentle slope onto the bank
     const [rIn, rOut] = [12, 28]; // inward over the planks, outward down onto the bank
@@ -1788,7 +1789,8 @@ function bridgeSnow(kit, b, bz, bd, top, deck) {
       parts.push([driftGeo(rx - sx * 2.5, e - s * 12, 0, 3.5, 18, 18, 1.6, top - 0.5, 4, 10), id]);
     }
   }
-  const m = new THREE.Mesh(G2.mergeGeos(parts), kit.snowSmooth);
+  yield;
+  const m = new THREE.Mesh(yield* G2.mergeGeosSteps(parts), kit.snowSmooth);
   m.userData.ownGeo = true;
   m.receiveShadow = true;
   for (const [g] of parts.slice(1)) g.dispose();
@@ -1807,8 +1809,9 @@ function* buildZoneSteps(kit, z) {
   if (z.kind === 'lake' && gfx('water')) {
     G2.buildLake2(kit, z, root);
   } else if (z.kind === 'river' && gfx('water')) {
-    v.water = G2.buildRiver2(kit, z, root, v, gfxTime);
+    v.water = yield* G2.buildRiver2Steps(kit, z, root, v, gfxTime);
     for (const b of z.bridges) {
+      yield;
       const [bz, bd, bs] = G2.bridgeSpan(z, b);
       const bg = G2.bridgeGroup(b, bz, bs);
       root.add(bg);
@@ -1817,7 +1820,10 @@ function* buildZoneSteps(kit, z) {
       deck.scale.set(b.w, 3, bd + 22);
       deck.position.set(b.x, 1.5, bz);
       deck.castShadow = deck.receiveShadow = true;
-      const snow = bridgeSnow(kit, b, bz, bd, 4.2, [slab(b.w - 6, bd + 18, 1.6, 3, 0.8), new THREE.Matrix4().makeTranslation(b.x, 2.6, bz)]);
+      yield 'pont';
+      const top = slab(b.w - 6, bd + 18, 1.6, 3, 0.8);
+      yield 'pont';
+      const snow = yield* bridgeSnowSteps(kit, b, bz, bd, 4.2, [top, new THREE.Matrix4().makeTranslation(b.x, 2.6, bz)]);
       bg.add(deck, snow);
       for (const sx of [-1, 1]) {
         const rail = new THREE.Mesh(g.box, kit.wood);
@@ -1843,9 +1849,8 @@ function* buildZoneSteps(kit, z) {
   } else if (z.kind === 'lake') {
     kit.iceMat ||= new THREE.MeshStandardMaterial({ map: iceTex(), roughness: 0.08, metalness: 0.15 });
     const ice = new THREE.Mesh(g.plane, kit.iceMat.clone());
-    ice.material.map = kit.iceMat.map.clone();
+    ice.material.map = texCopy(kit.iceMat.map);
     ice.material.map.repeat.set(LEN / 300, h / 300);
-    ice.material.map.needsUpdate = true;
     ice.scale.set(LEN, 1, h);
     ice.position.set(W / 2, 0.3, cy);
     ice.receiveShadow = true;
@@ -1891,16 +1896,16 @@ function* buildZoneSteps(kit, z) {
   } else if (z.kind === 'river') {
     kit.waterMat ||= new THREE.MeshStandardMaterial({ map: waterTex(), roughness: 0.15, metalness: 0.25 });
     const water = new THREE.Mesh(g.plane, kit.waterMat.clone());
-    water.material.map = kit.waterMat.map.clone();
+    water.material.map = texCopy(kit.waterMat.map);
     water.material.map.repeat.set(LEN / 128, 1);
-    water.material.map.needsUpdate = true;
+    yield;
     if (z.shape) {
       // rules ≥ 22: a winding ribbon, snowy banks along it, maybe an island
-      water.geometry = G2.riverStrip(z, W / 2 - LEN / 2, W / 2 + LEN / 2, G2.RIVER_WATER);
+      water.geometry = yield* G2.riverStripSteps(z, W / 2 - LEN / 2, W / 2 + LEN / 2, G2.RIVER_WATER);
       water.material.map.repeat.set(LEN / 128, 1);
       water.position.y = 0.12;
       root.add(water);
-      G2.riverBanks(kit, z, root, LEN, (r) => pineMesh(kit, r));
+      yield* G2.riverBanksSteps(kit, z, root, LEN, (r) => pineMesh(kit, r));
     } else {
       water.scale.set(LEN, 1, h);
       water.position.set(W / 2, 0.32, cy);
@@ -1908,6 +1913,7 @@ function* buildZoneSteps(kit, z) {
     }
     v.water = water;
     for (const b of z.bridges) {
+      yield;
       const [bz, bd, bs] = G2.bridgeSpan(z, b);
       const bg = G2.bridgeGroup(b, bz, bs);
       root.add(bg);
@@ -1916,7 +1922,7 @@ function* buildZoneSteps(kit, z) {
       deck.scale.set(b.w, 3, bd + 22);
       deck.position.set(b.x, 1.5, bz);
       deck.castShadow = deck.receiveShadow = true;
-      const snow = bridgeSnow(kit, b, bz, bd, 3.6, [g.box, M4(b.x, 3.2, bz, b.w - 8, 0.8, bd + 18)]);
+      const snow = yield* bridgeSnowSteps(kit, b, bz, bd, 3.6, [g.box, M4(b.x, 3.2, bz, b.w - 8, 0.8, bd + 18)]);
       bg.add(deck, snow);
       for (const sx of [-1, 1]) {
         const rail = new THREE.Mesh(g.box, kit.wood);
@@ -1929,6 +1935,7 @@ function* buildZoneSteps(kit, z) {
   } else if (z.kind === 'forest') {
     v.trees = [];
     for (const t of z.solids) {
+      if (v.trees.length % 8 === 7) yield;
       const { g: tree, cap } = gfx('tree') ? G2.pineMesh2(kit, t.r * 1.55, gfxTime) : pineMesh(kit, t.r * 1.55); // the canopy overhangs the solid trunk area
       tree.position.set(t.x, 0, t.y);
       root.add(tree);
@@ -2708,6 +2715,7 @@ function* buildFallMarker(kit, c, seed) {
   // his scarf, always, spread at the carrot's foot: its shape from where he fell (the same carrot, the same
   // scarf, on every device and every visit)
   // (one fall in two, from where he fell: mostly buried, only an end of it showing from under the carrot)
+  yield;
   const buried = !c.warm && rngInt(hashStr(`bury|${Math.round(c.x)}|${Math.round(c.y)}`))() < 0.5;
   const own = groundScarf(kit, root, skin.scarf, rngInt(hashStr(`scarf|${Math.round(c.x)}|${Math.round(c.y)}`)), buried);
   // how much snow has settled on it, in spots (fall-markers.js): some scarves hardly any, some more
@@ -2751,7 +2759,7 @@ function* buildFallMarker(kit, c, seed) {
   yield* G2.mergeStaticSteps(root);
   for (const m of own) if (!m.parent) m.geometry.dispose(); // merged into another: its own geometry goes
   yield;
-  const parts = bakeMarker(g);
+  const parts = yield* bakeMarkerSteps(g);
   return { parts };
 }
 /** For the build-cost bench (tests/build-bench.mjs): the builders of the map pieces, without a GPU. */
@@ -2778,6 +2786,7 @@ const AHEAD = 520; // world units built and running beyond the top edge of the v
 const JOB_AHEAD = 1800;
 /** A piece this close to the top edge of the view (or in it) must be complete: its job is finished at once. */
 const DEADLINE = 60;
+const UPLOAD_BYTES = 192 * 1024; // sent ahead to the GPU per frame, about (a mesh goes whole)
 
 // Impact frames: our snowman hit by a vehicle. The drawn picture holds (the sim and the world clock go on
 // underneath) and the camera punches in along the hit, then catches up with the live view.
@@ -3531,6 +3540,18 @@ export class Renderer3D {
     const live = painted && (view.moment === 'menu' || !view.still);
     f.paint.to(painted && !live ? 1 : 0, 0.9);
     f.live.to(live ? 1 : 0, painted ? 0.8 : 0.4);
+    // shader warm-up: each look the run may need (ice, lava, low snow, frozen painting) drawn once, far too
+    // faint to be seen, instead of compiled in the frame where the snowman walks onto the first lava field
+    // (a look already showing is left alone: the warm-up runs again when the quality changes)
+    const w = this.warm;
+    if (w && !w.done) {
+      const looks = [f.frost, f.heat, f.danger, f.paint];
+      if (w.raised && !w.raised.target) w.raised.mix = 0;
+      w.raised = null;
+      const next = looks[w.look];
+      if (next && !next.mix && !next.target) (w.raised = next).mix = next.target = 0.002;
+      if (w.look < looks.length) w.look++;
+    }
   }
 
   resize() {
@@ -4279,7 +4300,7 @@ export class Renderer3D {
       w.group.traverse((o) => (o.userData.ownGeo && o.geometry.dispose(), o.material?.userData?.own && o.material.map?.dispose())); // (sign materials kept: their programs stay cached)
       w.group = null;
     }
-    if (!w) return void (this.warm = { queue: this.#warmSamples(sim), group: null, done: false });
+    if (!w) return void (this.warm = { queue: this.#warmSamples(sim), group: null, done: false, look: 0 });
     const next = w.queue.shift();
     if (!next) return void (w.done = true);
     const group = new THREE.Group();
@@ -4295,13 +4316,13 @@ export class Renderer3D {
   }
 
   /** What #warmStep builds, one list of builders per frame: a zone of each kind (one per frame, they are
-   *  the heavy ones), then the hazards, pickups and a barrier together. */
+   *  the heavy ones), then the hazards, pickups and barriers together. */
   #warmSamples(sim) {
     const kit = this.kit;
     const zones = new Map();
     const hazards = new Map();
     const pickups = new Map();
-    let barrier = null;
+    const barriers = new Map(); // a hay bale and a snow fence (its net: a program of its own)
     const signs = new Map(); // a decoration sign of each kind: its materials, and the fonts of its painting
     const seeds = [sim.seed, 'chauffe:1', 'chauffe:2', 'chauffe:3'];
     for (const seed of seeds) {
@@ -4311,7 +4332,7 @@ export class Renderer3D {
         if (c.zone && c.zone.kind !== 'carrefour' && !zones.has(c.zone.kind)) zones.set(c.zone.kind, c.zone);
         for (const h of c.hazards || []) if (!hazards.has(h.kind)) hazards.set(h.kind, h);
         for (const it of c.pickups || []) if (it.kind !== 'mound' && !pickups.has(it.kind)) pickups.set(it.kind, it);
-        barrier ||= c.barriers?.[0] || null;
+        for (const b of c.barriers || []) if (!barriers.has(b.kind)) barriers.set(b.kind, b);
       }
       if (zones.size >= 8) break;
     }
@@ -4325,7 +4346,18 @@ export class Renderer3D {
         if (gfx('pickup')) G2.upgradePickup(kit, v, HALO[it.kind], it.kind);
         return v.root;
       });
-    if (barrier) small.push(() => (gfx('barrier') ? G2.buildBarrier2(kit, barrier) : buildBarrier(kit, barrier)).root);
+    const anyBarrier = barriers.values().next().value;
+    if (anyBarrier && !barriers.has('fence')) barriers.set('fence', { ...anyBarrier, kind: 'fence' });
+    for (const b of barriers.values()) small.push(() => (gfx('barrier') ? G2.buildBarrier2(kit, b) : buildBarrier(kit, b)).root);
+    for (const fire of [false, true])
+      small.push(() => {
+        const v = buildCannon(kit, fire, 1);
+        if (gfx('cannon')) G2.upgradeCannon(kit, v, fire);
+        mergeCannon(v, false, this.cannonGeo);
+        return v.root;
+      });
+    if (this.quality !== 'low') small.push(() => this.decor.sample());
+    if (sim.shops) small.push(() => (this.shopLayer ||= new ShopLayer(this)).sample());
     if (small.length) list.push(small);
     for (const sg of signs.values()) list.push([() => buildSignDecor(kit, sg.kind, 0, 0, sg.txt).root]);
     // rules ≥ 23: the road crossings (their materials, the sign and lamp textures), one per frame
@@ -4364,7 +4396,8 @@ export class Renderer3D {
 
   /** A piece built ahead, out of view: on a later frame it is drawn once with frustum culling off (the
    *  GPU clips it, nothing shows), so its vertex buffers and textures go to the GPU then, and not in the
-   *  frame it comes into view (three.js uploads lazily, on the first draw). One piece per frame. */
+   *  frame it comes into view (three.js uploads lazily, on the first draw). One piece at a time, a few of its
+   *  meshes per frame (UPLOAD_BYTES). */
   upload(root) {
     (this.uploads ||= []).push({ root, n: this.drawN });
   }
@@ -4372,33 +4405,40 @@ export class Renderer3D {
     const q = this.uploads;
     while (q?.length && !q[0].root.parent) q.shift(); // dropped meanwhile
     if (!q?.length || q[0].n >= this.drawN) return null;
-    const { root } = q.shift();
-    const list = [];
-    root.traverse((o) => o.frustumCulled && (o.isMesh || o.isPoints || o.isLine) && (list.push(o), (o.frustumCulled = false)));
-    return list;
-  }
-
-  /** Something new may be built this frame: always when it is (nearly) on screen, otherwise within a
-   *  small budget per frame (building ahead is spread over frames: no hitch). */
-  #canBuild(y, cost) {
-    if (y > this.zVis - 60) return true;
-    if (this.buildBudget < cost) return false;
-    if (this.buildBudget < 3 && P0() - this.buildT0 > 4) return false; // something built already, 4 ms spent: next frame
-    this.buildBudget -= cost;
-    return true;
+    const u = q[0];
+    if (!u.list) {
+      u.list = [];
+      u.root.traverse((o) => o.frustumCulled && (o.isMesh || o.isPoints || o.isLine) && u.list.push(o));
+    }
+    const out = [];
+    for (let bytes = 0; u.list.length && bytes < UPLOAD_BYTES;) {
+      const o = u.list.pop();
+      for (const k in o.geometry.attributes) bytes += o.geometry.attributes[k].array?.byteLength || 0;
+      o.frustumCulled = false;
+      out.push(o);
+    }
+    if (!u.list.length) q.shift();
+    return out;
   }
 
   /** Runs an emitter for `ms` (as if it had been there all along): its particles are spread out and
-   *  aged like on screen. Only for things built ahead, out of view. */
-  #prewarm(emit, ms) {
-    const from = this.fx.length;
+   *  aged like on screen. Only for things built ahead, out of view. In small steps (a build job). */
+  *#prewarm(emit, ms) {
     const dt = 1000 / 60;
+    const fx = []; // its own, added to the live ones at the end (those go on meanwhile)
     let dead = 0; // dropped as soon as they die instead of being stepped to the end (same result)
-    for (let t = 0; t < ms && this.fx.length + dead < 1000; t += dt) {
-      emit(dt, t);
-      const fx = this.fx;
-      let w = from;
-      for (let i = from; i < fx.length; i++) {
+    let k = 0;
+    for (let t = 0; t < ms && this.fx.length + fx.length + dead < 1000; t += dt) {
+      if (++k % 24 === 0) yield;
+      const live = this.fx;
+      this.fx = fx;
+      try {
+        emit(dt, t);
+      } finally {
+        this.fx = live;
+      }
+      let w = 0;
+      for (let i = 0; i < fx.length; i++) {
         const p = fx[i];
         stepParticle(p, dt);
         if (p.age < p.life) fx[w++] = p;
@@ -4406,7 +4446,7 @@ export class Renderer3D {
       dead += fx.length - w;
       fx.length = w;
     }
-    this.fx = this.fx.filter((p) => p.age < p.life);
+    for (const p of fx) this.fx.push(p);
   }
 
   // ── frame ──
@@ -4425,6 +4465,7 @@ export class Renderer3D {
     }
     this.heldPath = this.heldDash = null;
     this.drawN = (this.drawN || 0) + 1;
+    this.drawAt = P0();
     const sim = view.sim;
     this.#warmStep(sim);
     const time = view.time; // the device's clock: frame steps, particles, the players' own animations
@@ -4498,13 +4539,14 @@ export class Renderer3D {
     // even on a tall portrait view or when a roll / a belt carries the snowman fast)
     const zPre = zTop - (this.q.ahead ?? AHEAD);
     this.zVis = zTop;
-    this.buildBudget = 3;
-    this.buildT0 = P0();
     const chunks = [];
     for (let i = Math.max(0, Math.floor(-zBot / CHUNK)); i <= Math.floor(-zPre / CHUNK) + 1; i++) chunks.push(sim.chunk(i));
     // further still: the build jobs of the next map pieces and decor (put on the scene once in range)
     const far = [];
-    for (let i = Math.floor(-zPre / CHUNK) + 2; i <= Math.floor(-(zTop - JOB_AHEAD) / CHUNK) + 1; i++) far.push(sim.chunk(i));
+    for (let i = Math.floor(-zPre / CHUNK) + 2; i <= Math.floor(-(zTop - JOB_AHEAD) / CHUNK) + 1; i++) {
+      if (sim.chunkCache.has(i)) far.push(sim.chunk(i));
+      else this.#mapJob(sim, i);
+    }
     for (const c of far) if (c.zone && !this.zones?.has(c.zone.id)) this.#zoneJob(c.zone, sim.seed);
     this.decor.ahead(this, far, sim.seed);
     this.#updateRoads(chunks, zPre, zBot);
@@ -4581,9 +4623,10 @@ export class Renderer3D {
       else this.gl.render(this.scene, this.camera);
     }
     if (touched) for (const o of touched) o.frustumCulled = true;
-    // build jobs: a little every frame (more in the menus, less after a slow frame), the rest in the
-    // idle time between frames (jobs.js)
-    this.jobs.run(this.idle ? 8 : (this.lastDt || 16) > 24 ? 1 : 2.5);
+    // build jobs: what this frame has left of its 1/60 s (the menus, at 30 fps or less, have time to spare),
+    // the rest in the idle time between frames (jobs.js)
+    if (this.idle) this.jobs.run(8);
+    else this.jobs.share(P0() - (this.frameAt ?? this.drawAt), 2.5, this.zVis);
     this.jobs.endFrame();
   }
 
@@ -4867,10 +4910,12 @@ export class Renderer3D {
     this.barriers ||= new Map();
     const seen = new Set();
     const ensure = (b) => {
-      if (!this.barriers.has(b.id) && !this.#canBuild(b.y, 1)) return;
+      if (this.barriers.has(b.id)) return void seen.add(b.id);
+      const v = this.#piece(`barriere|${sim.seed}|${b.id}`, b.y, 'barriere', () =>
+        gfx('barrier') ? G2.buildBarrier2(this.kit, b) : buildBarrier(this.kit, b),
+      );
+      if (!v) return;
       seen.add(b.id);
-      if (this.barriers.has(b.id)) return;
-      const v = gfx('barrier') ? G2.buildBarrier2(this.kit, b) : buildBarrier(this.kit, b);
       v.blob.visible = this.blobs;
       v.blob.position.set(this.shDx * 12, 0.25, this.shDz * 12);
       this.scene.add(v.root);
@@ -5002,16 +5047,19 @@ export class Renderer3D {
           continue;
         }
         this._visPickups.push(it);
-        if (!this.pickups.has(it.id) && !this.#canBuild(it.y, 1)) continue;
-        seen.add(it.id);
         let v = this.pickups.get(it.id);
         if (!v) {
-          v = buildPickup(this.kit, it);
-          if (gfx('pickup')) G2.upgradePickup(this.kit, v, HALO[it.kind], it.kind);
-          v.root.traverse((o) => o.isMesh && (o.castShadow = false));
+          v = this.#piece(`bonus|${sim.seed}|${it.id}`, it.y, 'bonus', () => {
+            const p = buildPickup(this.kit, it);
+            if (gfx('pickup')) G2.upgradePickup(this.kit, p, HALO[it.kind], it.kind);
+            p.root.traverse((o) => o.isMesh && (o.castShadow = false));
+            return p;
+          });
+          if (!v) continue;
           this.scene.add(v.root);
           this.pickups.set(it.id, v);
         }
+        seen.add(it.id);
         const ph = it.x * 0.37 + it.y * 0.11;
         v.spin.rotation.y = time * (it.kind === 'flake' ? 0.0025 : 0.0012) + ph;
         v.spin.position.y = v.h + Math.sin(time * 0.004 + ph) * 2.2;
@@ -5151,6 +5199,28 @@ export class Renderer3D {
     }
   }
 
+  /** A piece built by its job (jobs.js): its value once complete, or at once if it is about to come into view
+   *  (`y`: its near edge), else null (not yet). Ask every frame until it is there. */
+  #piece(key, y, label, make) {
+    const j = this.jobs.want(key, y, label, make);
+    if (!j.done && y < this.zVis - DEADLINE) return null;
+    this.jobs.finish(j);
+    return this.jobs.take(j) ?? true;
+  }
+
+  /** Chunk `i` of the map itself, worked out before anything asks for it (a chunk is a pure function of the
+   *  village and i: when it is made changes nothing). */
+  #mapJob(sim, i) {
+    if (sim !== this.mapSim) ((this.mapSim = sim), (this.mapN = (this.mapN || 0) + 1));
+    this.jobs.want(`carte|${this.mapN}|${i}`, -i * CHUNK + 2 * CHUNK, 'carte', function* () {
+      sim.maker.raw(i);
+      yield;
+      sim.shops?.upTo(-(i * CHUNK) - 2500); // the merchants around it (as calmChunk asks)
+      yield;
+      sim.chunk(i);
+    });
+  }
+
   #zoneJob(z, seed) {
     if (z.kind === 'carrefour' && this.trails) (this.kit.roadTrailMat ||= roadTrailMaterial(this.trails)).visible = (this.q?.roadTrail ?? 1) !== 0; // trails on its asphalt too
     return this.jobs.want(`zone|${seed}|${z.id}`, z.y1, 'zone-' + z.kind, () => buildZoneSteps(this.kit, z));
@@ -5209,10 +5279,9 @@ export class Renderer3D {
         }
       }
       seen.add(z.id);
-      if (v.cold && this.#canBuild(z.y1, 3)) {
+      // smoke and embers already there
+      if (v.cold && this.#piece(`fumee|${sim.seed}|${z.id}`, z.y1, 'fumee', () => this.#prewarm((dt, t) => v.tick(this, sim, time - 3000 + t, dt), 3000)))
         v.cold = false;
-        this.#prewarm((dt, t) => v.tick(this, sim, time - 3000 + t, dt), 3000); // smoke and embers already there
-      }
       if (v.water?.material.map) v.water.material.map.offset.x = (time * 0.00002) % 1;
       v.tick?.(this, sim, time, this.lastDt || 16);
       if (z.kind === 'train') {
@@ -5752,14 +5821,14 @@ export class Renderer3D {
         const by = h.kind === 'grizzly' ? (sim.bears?.get(h.id)?.y ?? y) : y;
         const out = (yy) => yy < zTop - zPad || yy > zBot + zPad;
         if (out(y) && out(by)) continue;
-        if (!this.hazards.has(h.id) && !this.#canBuild(y, 2)) continue;
-        seen.add(h.id);
         let v = this.hazards.get(h.id);
         if (!v) {
-          v = buildHazard(this.kit, h, { plowLo });
+          v = this.#piece(`danger|${sim.seed}|${h.id}|${plowLo}`, Math.max(y, by), 'danger', () => buildHazard(this.kit, h, { plowLo }));
+          if (!v) continue;
           this.scene.add(v.root);
           this.hazards.set(h.id, v);
         }
+        seen.add(h.id);
         if (h.kind === 'plow' || h.kind === 'salt') {
           const L = laneAt(h, sim.t);
           const onZ = !plowLo || (h.y + (h.h || 60) > this.viewTop - 160 && h.y - (h.h || 60) < this.camBottom + 160);
@@ -5977,6 +6046,23 @@ export class Renderer3D {
     }
   }
 
+  /** A cannon, in small steps (a build job). */
+  *#cannonSteps(s, t) {
+    const v = buildCannon(this.kit, s.kind === 'fire', s.count);
+    yield;
+    if (gfx('cannon')) G2.upgradeCannon(this.kit, v, s.kind === 'fire');
+    yield;
+    mergeCannon(v, s.speed > 70, this.cannonGeo);
+    v.root.position.set(s.x, 0, s.y);
+    v.root.scale.setScalar(cannonScale(s));
+    v.blob.rotation.y = this.shAngle;
+    v.blob.scale.set(74, 1, 52);
+    v.blob.position.set(this.shDx * 14, 0.25, this.shDz * 14);
+    yield;
+    if (v.tick) yield* this.#prewarm(() => v.tick(this, t), 2500); // its smoke / cold breath already rising
+    return v;
+  }
+
   #updateCannons(chunks, sim, zTop, zBot) {
     const t = sim.t;
     const seen = new Set();
@@ -5984,23 +6070,15 @@ export class Renderer3D {
       c.spawners.forEach((s, si) => {
         if (s.kind === 'car' || s.chimney || s.y < zTop - 60 || s.y > zBot + 60) return;
         const key = `${sim.seed}|${c.i}:${si}`;
-        if (!this.cannons.has(key) && !this.#canBuild(s.y, 1)) return;
-        seen.add(key);
         let v = this.cannons.get(key);
         if (!v) {
-          v = buildCannon(this.kit, s.kind === 'fire', s.count);
-          if (gfx('cannon')) G2.upgradeCannon(this.kit, v, s.kind === 'fire');
-          mergeCannon(v, s.speed > 70, this.cannonGeo);
-          v.root.position.set(s.x, 0, s.y);
-          v.root.scale.setScalar(cannonScale(s));
+          v = this.#piece('canon|' + key, s.y, 'canon', () => this.#cannonSteps(s, t));
+          if (!v) return;
           v.blob.visible = this.blobs;
-          v.blob.rotation.y = this.shAngle;
-          v.blob.scale.set(74, 1, 52);
-          v.blob.position.set(this.shDx * 14, 0.25, this.shDz * 14);
           this.scene.add(v.root);
           this.cannons.set(key, v);
-          if (v.tick) this.#prewarm(() => v.tick(this, t), 2500); // its smoke / cold breath already rising
         }
+        seen.add(key);
         const b = t / s.speed;
         const k = Math.floor(b);
         const theta = s.ang + s.rot * k;
@@ -6309,6 +6387,23 @@ export class Renderer3D {
     return true;
   }
 
+  /** A line across the field and its label, in small steps (a build job). */
+  *#lineSteps(d) {
+    const g = new THREE.Group();
+    const dash = canvasTex(64, (c) => ((c.fillStyle = d.color), c.fillRect(0, 0, 36, 64)));
+    dash.repeat.set(W / 24, 1);
+    const line = new THREE.Mesh(this.kit.geo.plane, new THREE.MeshBasicMaterial({ map: dash, transparent: true, opacity: 0.75, depthWrite: false }));
+    line.scale.set(W, 1, 2.6);
+    line.position.set(W / 2, 0.4, d.z);
+    yield;
+    const label = makeLabel(16);
+    setLabel(label, d.label, d.color, d.color, 40);
+    label.position.set(d.right ? W - 40 : 34, 2, d.z);
+    label.material.depthTest = true;
+    g.add(line, label);
+    return g;
+  }
+
   #updateMarkers(view, zTop, zBot) {
     const want = new Map();
     for (let m = Math.max(1, Math.floor(-zBot / 1000)); m <= Math.floor(-zTop / 1000) + 1; m++)
@@ -6321,17 +6416,8 @@ export class Renderer3D {
     }
     for (const [k, d] of want) {
       if (this.markers.has(k)) continue;
-      const g = new THREE.Group();
-      const dash = canvasTex(64, (c) => ((c.fillStyle = d.color), c.fillRect(0, 0, 36, 64)));
-      dash.repeat.set(W / 24, 1);
-      const line = new THREE.Mesh(this.kit.geo.plane, new THREE.MeshBasicMaterial({ map: dash, transparent: true, opacity: 0.75, depthWrite: false }));
-      line.scale.set(W, 1, 2.6);
-      line.position.set(W / 2, 0.4, d.z);
-      const label = makeLabel(16);
-      setLabel(label, d.label, d.color, d.color, 40);
-      label.position.set(d.right ? W - 40 : 34, 2, d.z);
-      label.material.depthTest = true;
-      g.add(line, label);
+      const g = this.#piece(`trait|${k}|${d.z}`, d.z, 'trait', () => this.#lineSteps(d));
+      if (!g) continue;
       this.scene.add(g);
       this.markers.set(k, g);
     }

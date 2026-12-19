@@ -19,7 +19,7 @@
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { InstancedMesh } from './instanced.js';
 import { W, CHUNK, ROAD_H, rngInt, hashStr, FENCE_X } from '../sim/sim.js';
-import { mergeColored, bridgeSpan } from './models.js';
+import { mergeColoredSteps, bridgeSpan } from './models.js';
 import { gfx } from './flags.js';
 import { audio } from '../audio/audio.js';
 import { buildSignDecor, buildSignDecorSteps, disposeSign } from './signs.js';
@@ -110,7 +110,7 @@ class Pieces {
   put(geo, color, x, y, z, sx, sy = sx, sz = sx, ry = 0, rx = 0, rz = 0, list = this.parts) {
     q.setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ'));
     const glow = list === this.glow ? () => 1.8 : undefined; // above 1: the bloom catches it
-    list.push({ geo: geo.clone().applyMatrix4(m4.compose(v3.set(x, y, z), q, s3.set(sx, sy, sz))), color, shade: glow });
+    list.push({ tpl: geo, m: new THREE.Matrix4().compose(v3.set(x, y, z), q, s3.set(sx, sy, sz)), color, shade: glow }); // (placed by the merge: cheap here)
   }
   /** As put, but the piece keeps the smooth normals of its template (rounded pebbles, snow pillows). */
   putSmooth(geo, color, x, y, z, sx, sy = sx, sz = sx, ry = 0, rx = 0, rz = 0) {
@@ -121,12 +121,12 @@ class Pieces {
   pool(x, z, rx, rz, color = '#ff9a3c', k = 1) {
     const c = new THREE.Color(color).multiplyScalar(k);
     const out = new THREE.Color();
-    const geo = T.pool.clone().applyMatrix4(m4.compose(v3.set(x, 0.35, z), q.identity(), s3.set(rx, 1, rz)));
+    const m = new THREE.Matrix4().compose(v3.set(x, 0.35, z), q.identity(), s3.set(rx, 1, rz));
     const shade = (px, py, pz) => {
       const d = Math.min(1, Math.hypot((px - x) / rx, (pz - z) / rz));
       return out.copy(c).multiplyScalar((1 - d) ** 2);
     };
-    this.pools.push({ geo, color, shade });
+    this.pools.push({ tpl: T.pool, m, color, shade });
   }
   /** A cone of light on the snow from (x, z) towards +z (the camera side): w0 wide at the door, w1 at
    *  the far end, len long; continuous from the door, fading with the distance and to the sides. */
@@ -176,7 +176,8 @@ class Pieces {
     const len = d.length();
     q.setFromUnitVectors(UP, d.normalize());
     this.parts.push({
-      geo: geo.clone().applyMatrix4(m4.compose(v3.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q, s3.set(r, len, r))),
+      tpl: geo,
+      m: new THREE.Matrix4().compose(v3.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q, s3.set(r, len, r)),
       color,
     });
   }
@@ -226,14 +227,18 @@ class Pieces {
     }
     if (this.parts.length) {
       yield 'fils';
-      const m = new THREE.Mesh(yield* mergeSteps(this.parts), kit.decorMat);
+      const m = new THREE.Mesh(yield* mergeColoredSteps(this.parts), kit.decorMat);
       m.castShadow = true;
       m.receiveShadow = true;
       root.add(m);
     }
-    if (this.glow.length) root.add(new THREE.Mesh(mergeColored(this.glow), kit.decorGlow));
+    if (this.glow.length) {
+      yield 'fusion';
+      root.add(new THREE.Mesh(yield* mergeColoredSteps(this.glow), kit.decorGlow));
+    }
     if (this.pools.length) {
-      const m = new THREE.Mesh(mergeColored(this.pools), kit.decorPool);
+      yield 'fusion';
+      const m = new THREE.Mesh(yield* mergeColoredSteps(this.pools), kit.decorPool);
       m.renderOrder = 1;
       root.add(m);
     }
@@ -248,28 +253,9 @@ class Pieces {
       im.computeBoundingSphere();
       root.add((out.bulbs = im));
     }
-    for (const p of [...this.parts, ...this.glow, ...this.pools]) p.geo.dispose();
+    for (const p of [...this.parts, ...this.glow, ...this.pools]) p.geo?.dispose();
     return out;
   }
-}
-
-/** mergeColored in slices of n pieces (a step each: the showcase has many), then put end to end. */
-function* mergeSteps(parts, n = 100) {
-  if (parts.length <= n) return mergeColored(parts);
-  const geos = [];
-  for (let k = 0; k < parts.length; k += n) {
-    if (k) yield 'fusion';
-    geos.push(mergeColored(parts.slice(k, k + n)));
-  }
-  const out = new THREE.BufferGeometry();
-  for (const name of ['position', 'normal', 'color']) {
-    const arr = new Float32Array(geos.reduce((t, g) => t + g.attributes[name].array.length, 0));
-    let o = 0;
-    for (const g of geos) (arr.set(g.attributes[name].array, o), (o += g.attributes[name].array.length));
-    out.setAttribute(name, new THREE.BufferAttribute(arr, 3));
-  }
-  for (const g of geos) g.dispose();
-  return out;
 }
 
 // ── props (local origin on the ground, the camera looks towards -z) ─────────────────────────────
@@ -1246,6 +1232,7 @@ export class Decor {
     this.ropes = Array.from({ length: ROPE_MAX }, () => new Rope(kit, scene));
     this.built = new Map(); // `${seed}|${i}` -> { root, foot }
     this.plans = new Map(); // `${seed}|${i}` -> footprints [x0, x1, z0, z1] (known before building)
+    this.planned = new WeakMap(); // chunk -> { seed, rich, pl: its plansOf }
     this.crowd = null;
     this.quality = null;
   }
@@ -1308,16 +1295,20 @@ export class Decor {
       }
     }
     yield;
+    // what stands here, one prop or one group of rocks per step (a whole chunk at once took up to a frame)
+    const pl = this.#plansOf(seed, c, rich);
+    yield 'plan';
     if (rich) {
+      const lod = this.quality === 'medium' ? 1 : 2;
       roadPoles(P, c);
       for (const m of milestonesOf(c)) propMilestone(P, m.x, m.z);
-      const pl = plansOf(seed, c, rich);
-      for (const p of pl.small) SMALL_BUILD[p.kind](P, p.x, p.z, rngInt(p.seed >>> 0));
-      for (const p of pl.zone) ZONE_BUILD[p.kind](P, p, rngInt(p.seed >>> 0));
-      for (const f of pl.fest) festoon(P, f.posts, f.a, f.h, f.sag, f.mound, f.hot, f.spacing);
-      for (const cl of pl.rocks) buildRocks(P, cl, this.quality === 'medium' ? 1 : 2);
-      if (c.rocks) buildTrackRocks(P, c.rocks, this.quality === 'medium' ? 1 : 2); // rules ≥ 45: the rocks on the field
+      for (const p of pl.small) (yield 'accessoires', SMALL_BUILD[p.kind](P, p.x, p.z, rngInt(p.seed >>> 0)));
+      for (const p of pl.zone) (yield 'accessoires', ZONE_BUILD[p.kind](P, p, rngInt(p.seed >>> 0)));
+      for (const f of pl.fest) (yield 'accessoires', festoon(P, f.posts, f.a, f.h, f.sag, f.mound, f.hot, f.spacing));
+      for (const cl of pl.rocks) (yield 'rochers', buildRocks(P, cl, lod));
+      for (let k = 0; k < (c.rocks?.length || 0); k += 6) (yield 'rochers', buildTrackRocks(P, c.rocks.slice(k, k + 6), lod)); // rules ≥ 45: the rocks on the field
       for (const p of propsOf(seed, c)) {
+        yield 'accessoires';
         const r = rngInt(p.seed >>> 0);
         if (p.kind === 'fir') foot.push(propFir(P, p.x, p.z, r, r() * 6));
         else if (p.kind === 'bench') foot.push(propBench(P, p.x, p.z, p.side, r));
@@ -1328,8 +1319,8 @@ export class Decor {
         }
       }
     } else {
-      for (const cl of plansOf(seed, c, rich).rocks) buildRocks(P, cl, 0); // low quality: plain blocks only
-      if (c.rocks) buildTrackRocks(P, c.rocks, 0);
+      for (const cl of pl.rocks) (yield 'rochers', buildRocks(P, cl, 0)); // low quality: plain blocks only
+      for (let k = 0; k < (c.rocks?.length || 0); k += 12) (yield 'rochers', buildTrackRocks(P, c.rocks.slice(k, k + 12), 0));
     }
     const root = new THREE.Group();
     yield 'accessoires';
@@ -1358,6 +1349,30 @@ export class Decor {
     for (const f of this.crowd?.foot || []) if (x > f[0] - rad && x < f[1] + rad && z > f[2] - rad && z < f[3] + rad) return true;
     for (const foot of this.plans.values()) for (const f of foot) if (x > f[0] - rad && x < f[1] + rad && z > f[2] - rad && z < f[3] + rad) return true;
     return false;
+  }
+
+  /** One piece of each material of a chunk, for the shader warm-up (renderer.js #warmSamples). */
+  sample() {
+    const P = new Pieces();
+    P.put(T.box, WIRE, 0, 0, 0, 1);
+    P.put(T.box, WIRE, 0, 0, 0, 1, 1, 1, 0, 0, 0, P.glow);
+    P.pool(0, 0, 10, 10);
+    P.bulbs.push([0, 4, 0, BULB[0], 1]);
+    P.twires.push([
+      [0, 0, 0],
+      [0, 4, 0],
+    ]);
+    const root = new THREE.Group();
+    P.build(this.kit, root);
+    root.traverse((o) => o.isMesh && !o.isInstancedMesh && (o.userData.ownGeo = true));
+    return root;
+  }
+
+  /** plansOf, worked out once per chunk: by its build job, well ahead, then read for its footprints. */
+  #plansOf(seed, c, rich) {
+    let e = this.planned.get(c);
+    if (e?.seed !== seed || e.rich !== rich) this.planned.set(c, (e = { seed, rich, pl: plansOf(seed, c, rich) }));
+    return e.pl;
   }
 
   #job(r, seed, c, rich) {
@@ -1432,7 +1447,7 @@ export class Decor {
       const key = keyOf(seed, c);
       if (!this.plans.has(key)) {
         // footprints right away (cheap): the pines of this frame already avoid them
-        const pl = plansOf(seed, c, rich);
+        const pl = this.#plansOf(seed, c, rich);
         this.plans.set(key, [
           ...pl.props.map(propFoot),
           ...pl.signs.map((sg) => sg.foot),

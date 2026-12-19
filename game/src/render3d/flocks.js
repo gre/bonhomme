@@ -336,7 +336,9 @@ export class Flocks {
       }
     }
     this.birds.count = n;
-    this.birds.visible = n > 0;
+    const warm = !renderer.warm?.done; // the shader warm-up: drawn empty, so that its programs compile then
+    this.birds.visible = n > 0 || warm;
+    if (warm) this.birds.castShadow = Boolean(renderer.q.shadows);
     if (n) {
       this.birds.instanceMatrix.needsUpdate = true;
       this.aBird.needsUpdate = true;
@@ -346,7 +348,7 @@ export class Flocks {
     let shown = false;
     const B = this.aBorn.array;
     for (let i = 0; i < this.prints.count && !shown; i++) shown = this.now - B[i] < PRINT_LIFE && this.printZ[i] > zTop - 20 && this.printZ[i] < zBot + 20;
-    this.prints.visible = shown;
+    this.prints.visible = shown || warm;
   }
 
   #scare(f, a, p) {
