@@ -39,7 +39,13 @@ export function setPlaying(on) {
 }
 
 // ── distance and size ──
-let hudCache = '';
+let hudScore = null;
+let hudDistNode = null;
+let hudRank = null;
+let hudSize = null;
+let hudBarW = -1;
+let hudLow = null;
+let hudCrit = null;
 export function updateHud() {
   const sim = app.sim;
   const p = sim.p;
@@ -48,16 +54,27 @@ export function updateHud() {
   const best = app.bestAtStart;
   const w = periodWords(app.run?.village?.period);
   const rank = best >= 10 ? (score > best ? t('hud.best', { of: w.of }) : w.unitBest(fmt(best))) : '';
-  const key = `${score}|${size}|${rank}`;
-  if (key === hudCache) return;
-  hudCache = key;
-  $('hud-dist').innerHTML = `${fmt(score)}<small> m</small>`;
-  $('hud-rank').textContent = rank;
-  $('hud-size').textContent = size.toFixed(1);
-  $('hud-bar').style.width = `${Math.max(3, Math.min(100, (p.life / 500) * 100))}%`;
-  const el = document.querySelector('.hud-size');
-  el.classList.toggle('low', p.life < 150);
-  el.classList.toggle('crit', p.life < 60);
+  if (score !== hudScore) {
+    hudScore = score;
+    const text = fmt(score);
+    const el = $('hud-dist');
+    if (hudDistNode && hudDistNode.parentNode === el) hudDistNode.nodeValue = text;
+    else {
+      el.innerHTML = `${text}<small> m</small>`;
+      hudDistNode = el.firstChild?.nodeType === 3 ? el.firstChild : null;
+    }
+  }
+  if (rank !== hudRank) $('hud-rank').textContent = hudRank = rank;
+  if (size !== hudSize) $('hud-size').textContent = (hudSize = size).toFixed(1);
+  const widthPct = Math.round(Math.max(3, Math.min(100, (p.life / 500) * 100)));
+  if (widthPct !== hudBarW) $('hud-bar').style.width = `${(hudBarW = widthPct)}%`;
+  const low = p.life < 150;
+  const crit = p.life < 60;
+  if (low !== hudLow || crit !== hudCrit) {
+    const el = document.querySelector('.hud-size');
+    el.classList.toggle('low', (hudLow = low));
+    el.classList.toggle('crit', (hudCrit = crit));
+  }
 }
 
 // ── roll recharge: a ring around the touch button, or a HUD chip without touch buttons ──
@@ -84,21 +101,29 @@ function renderRoll() {
 
 // ── golden snowflakes, golden carrots, the power-up and its time left ──
 const POWER = { scarf: 'scarf', magnet: 'magnet', cocoa: 'cup' }; // its icon; its label (i18n power.<kind>) says what it does, not its name
+let lootCache = '';
 export function renderLoot() {
   renderRoll();
   const sim = app.sim;
   if (!sim || !inRunMode()) {
-    $('hud-flakes').hidden = $('hud-gold').hidden = $('hud-power').hidden = true;
+    if (lootCache !== 'off') {
+      lootCache = 'off';
+      $('hud-flakes').hidden = $('hud-gold').hidden = $('hud-power').hidden = true;
+    }
     return;
   }
   const st = sim.runStats;
   const won = sim.shops ? purseOf(sim) : st.flakes || 0; // the merchant's currency
+  const p = sim.p;
+  const kind = p.scarf > 0 ? 'scarf' : p.magnet > 0 ? 'magnet' : p.cocoa > 0 ? 'cocoa' : null;
+  const pct = kind ? Math.round((p[kind] / powerTicks(kind, sim.rules)) * 100) : '';
+  const key = `${won}|${st.gold}|${kind || ''}|${pct}`;
+  if (key === lootCache) return;
+  lootCache = key;
   $('hud-flakes').hidden = !won;
   if (won) $('hud-flakes').querySelector('b').textContent = won;
   $('hud-gold').hidden = !st.gold;
   if (st.gold) $('hud-gold').querySelector('b').textContent = `${st.gold}/3`;
-  const p = sim.p;
-  const kind = p.scarf > 0 ? 'scarf' : p.magnet > 0 ? 'magnet' : p.cocoa > 0 ? 'cocoa' : null;
   const el = $('hud-power');
   el.hidden = !kind;
   if (!kind) return;
@@ -107,7 +132,7 @@ export function renderLoot() {
     el.querySelector('.ic').innerHTML = icon(POWER[kind], { size: 18 });
     el.querySelector('b').textContent = t(`power.${kind}`);
   }
-  el.querySelector('i').style.width = `${Math.round((p[kind] / powerTicks(kind, sim.rules)) * 100)}%`;
+  el.querySelector('i').style.width = `${pct}%`;
 }
 
 // ── controls help at the start of a run (until 100 m), in the side margin, for the input in use ──
@@ -330,13 +355,15 @@ const ROLL_KEY = { keys: 'C', mouse: 'C', pad: 'B' }; // touch: the Roll button 
 let rollHinted = false;
 let rollHintTimer = 0;
 let rollHintAt = 0;
+let rollDue = null;
 /** Not shown yet in this browser session (sessionStorage: kept while the tab lives, not on the device). */
 export function rollHintDue() {
   if (rollHinted) return false;
+  if (rollDue !== null) return rollDue;
   try {
-    return !sessionStorage.getItem(ROLL_HINT_KEY);
+    return (rollDue = !sessionStorage.getItem(ROLL_HINT_KEY));
   } catch {
-    return true;
+    return (rollDue = true);
   }
 }
 export function showRollHint() {
@@ -359,6 +386,7 @@ export function hideRollHint(rolled = false) {
   if (rolled || performance.now() - rollHintAt >= 2000) {
     try {
       sessionStorage.setItem(ROLL_HINT_KEY, '1');
+      rollDue = false;
     } catch {}
   } else rollHinted = false;
   clearTimeout(rollHintTimer);
