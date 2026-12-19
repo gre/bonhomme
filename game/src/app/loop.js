@@ -164,6 +164,17 @@ function crossFade(others, p) {
   return others;
 }
 
+let stickShown = null;
+function renderStick(stick) {
+  const el = $('stick');
+  const shown = Boolean(stick);
+  if (shown !== stickShown) el.hidden = !(stickShown = shown);
+  if (!stick) return;
+  el.style.transform = `translate(${stick.x - stick.r}px, ${stick.y - stick.r}px)`;
+  el.style.width = el.style.height = `${stick.r * 2}px`;
+  el.firstElementChild.style.transform = `translate(${stick.kx * stick.r}px, ${stick.ky * stick.r}px)`;
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
   const r = ctx.renderer;
@@ -242,13 +253,7 @@ function frame(now) {
     still: paintStill(),
   });
   const stick = app.mode === 'playing' ? ctx.input.joystick() : null;
-  const stickEl = $('stick');
-  stickEl.hidden = !stick;
-  if (stick) {
-    stickEl.style.transform = `translate(${stick.x - stick.r}px, ${stick.y - stick.r}px)`;
-    stickEl.style.width = stickEl.style.height = `${stick.r * 2}px`;
-    stickEl.firstElementChild.style.transform = `translate(${stick.kx * stick.r}px, ${stick.ky * stick.r}px)`;
-  }
+  renderStick(stick);
   app.framePath = [];
   app.frameDash = [];
   if (inRunMode()) updateHud();

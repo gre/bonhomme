@@ -75,6 +75,18 @@ function beginRun({ key, seed, epoch, startTick, rules, runId }) {
 }
 
 /** One world tick of our run. */
+let btnCache = {};
+function syncTouchButtons(p, sim) {
+  if (btnCache.sim !== sim) btnCache = { sim };
+  const cool = p.dashCd > 0;
+  const small = p.life <= dashMin(sim.rules);
+  const air = p.air > 0 || p.jumpCd > 0;
+  if (cool !== btnCache.cool) $('btn-dash').classList.toggle('cool', (btnCache.cool = cool));
+  if (small !== btnCache.small) $('btn-dash').classList.toggle('too-small', (btnCache.small = small));
+  if (air !== btnCache.air) $('btn-jump').classList.toggle('cool', (btnCache.air = air));
+}
+
+/** Advances the active run by one simulated tick and pushes HUD/effects updates. */
 export function stepRun() {
   const { sim, input, pockets } = { sim: app.sim, input: ctx.input, pockets: ctx.pockets };
   const frozen = app.mode === 'paused' || app.mode === 'resuming';
@@ -89,9 +101,7 @@ export function stepRun() {
   const p = sim.p;
   app.framePath.push(p.x, p.y, p.w, p.life);
   app.frameDash.push(p.dash > 0 ? 1 : 0);
-  $('btn-dash').classList.toggle('cool', p.dashCd > 0);
-  $('btn-dash').classList.toggle('too-small', p.life <= dashMin(sim.rules));
-  $('btn-jump').classList.toggle('cool', p.air > 0 || p.jumpCd > 0);
+  syncTouchButtons(p, sim);
   for (const e of sim.events) {
     pockets.onEvent(e); // purchases, objects used, cars and trains broken on a stone
     feelEvent(e, sim);
@@ -105,8 +115,12 @@ export function stepRun() {
   if (p.dead) return onDeath();
 
   const score = sim.score;
-  updateHint(score);
-  if (!frozen) (coachTick(jump, dash), stuckHint(sim, d));
+  const six = sim.tick % 6 === 0;
+  if (six) updateHint(score);
+  if (!frozen) {
+    if (six || jump || dash) coachTick(jump, dash);
+    stuckHint(sim, d);
+  }
   const m = Math.floor(score / 100);
   if (m > app.milestone) {
     app.milestone = m;

@@ -120,6 +120,7 @@ export class Pockets {
 
   /** Every frame: pockets, the merchant's panel, the « Merchant in … m » chip. */
   render(sim, playing) {
+    if (this.#leanSame(sim, playing)) return;
     const show = Boolean(playing && sim?.shops);
     this.root.hidden = !show;
     if (!show) {
@@ -184,6 +185,28 @@ export class Pockets {
     const d = next ? p.y - next.y : Infinity;
     this.chip.hidden = !(d > 0 && d < APPROACH);
     if (!this.chip.hidden) this.chip.querySelector('b').textContent = t('shop.ahead', { dist: num(Math.max(1, Math.round(d / 10))) });
+  }
+
+  /** Returns true when nothing render() shows has changed since the last full update. */
+  #leanSame(sim, playing) {
+    let sig = '';
+    if (playing && sim?.shops) {
+      const p = sim.p;
+      const shop = p.dead ? null : sim.shops.at(p.x, p.y);
+      const next = shop ? null : sim.shops.ahead(p.y);
+      const d = next ? p.y - next.y : Infinity;
+      sig = `${this.kind()}|${purseOf(sim)}|${p.pockets.join(',')}|`;
+      for (let s = 0; s < p.using.length; s++) {
+        const dur = sim.itemTicks?.[itemByCode(p.pockets[s])?.id || ''] || itemDuration(itemByCode(p.pockets[s]), sim.rules) || 1;
+        sig += `${p.using[s] > 0 ? Math.round((p.using[s] / dur) * 100) : -1},`;
+      }
+      sig += shop
+        ? `|${shop.n}|${shop.offer.map((c, j) => stockLeft(sim, shop, j)).join(',')}`
+        : `|-|${d > 0 && d < APPROACH ? Math.max(1, Math.round(d / 10)) : ''}`;
+    }
+    if (sig === this.leanSig) return true;
+    this.leanSig = sig;
+    return false;
   }
 
   /** Feedback of the simulation's events (the server replays the same). */

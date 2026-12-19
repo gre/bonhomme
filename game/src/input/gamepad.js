@@ -41,33 +41,43 @@ function emit(type, arg) {
   }
 }
 
-function readPads() {
+const livePads = [];
+function readPads(out = livePads) {
+  out.length = 0;
   try {
-    return Array.from(navigator.getGamepads?.() || []).filter((p) => p && p.connected);
+    const list = navigator.getGamepads?.();
+    if (list) for (let i = 0; i < list.length; i++) if (list[i] && list[i].connected) out.push(list[i]);
   } catch {
-    return []; // blocked by permissions policy
+    // blocked by permissions policy
   }
+  return out;
 }
 
 function poll() {
   raf = 0;
   pads = readPads();
+  const was = prev;
   prev = pressed;
-  pressed = new Set();
-  for (const pad of pads) {
-    pad.buttons.forEach((b, i) => {
-      if (BUTTONS[i] && (b.pressed || b.value > 0.5)) pressed.add(BUTTONS[i]);
-    });
+  pressed = was;
+  pressed.clear();
+  let active = false;
+  for (let k = 0; k < pads.length; k++) {
+    const pad = pads[k];
+    const bs = pad.buttons;
+    for (let i = 0; i < bs.length; i++) if (BUTTONS[i] && (bs[i].pressed || bs[i].value > 0.5)) pressed.add(BUTTONS[i]);
     // Left stick doubles as a D-pad for navigation purposes
-    const [x = 0, y = 0] = pad.axes;
+    const ax = pad.axes;
+    const x = ax[0] ?? 0;
+    const y = ax[1] ?? 0;
     if (x < -0.6) pressed.add('StickLeft');
     if (x > 0.6) pressed.add('StickRight');
     if (y < -0.6) pressed.add('StickUp');
     if (y > 0.6) pressed.add('StickDown');
+    for (let i = 0; i < ax.length && !active; i++) active = Math.abs(ax[i]) > DEAD_ZONE;
   }
   for (const name of pressed) if (!prev.has(name)) emit(name, name);
   // Tell the SDK the player is active (play time), at most once per second
-  if (pressed.size || pads.some((p) => p.axes.some((v) => Math.abs(v) > DEAD_ZONE))) {
+  if (pressed.size || active) {
     const now = Date.now();
     if (now - lastActivitySignal > 1000) ((lastActivitySignal = now), dispatchEvent(new Event('jeux:activity')));
   }
