@@ -174,9 +174,11 @@ const Q = {
     roadTrail: 1,
   },
   medium: { pixel: 1.5, shadows: 1024, fireLights: 0, carLights: 0, carShadows: 0, glints: true, bloom: false, light: 'mild', flakes: 260, aa: true },
-  high: { pixel: 2, shadows: 2048, fireLights: 0, carLights: 0, carShadows: 1, glints: true, bloom: true, light: 'full', flakes: 420, aa: true },
+  // maxPx: at most this many pixels drawn (never under 1 per CSS pixel): a big retina window asks over 5 million,
+  // 22 ms of GPU a frame on an A18 Pro
+  high: { pixel: 2, maxPx: 3e6, shadows: 2048, fireLights: 0, carLights: 0, carShadows: 1, glints: true, bloom: true, light: 'full', flakes: 420, aa: true },
 };
-Q.ultra = { ...Q.high, msaa: 4 };
+Q.ultra = { ...Q.high, maxPx: 0, msaa: 4 }; // picked by hand for the best picture: no pixel cap
 /** The settings of a level: Q[level], with the fields of ?qx= on top (perf study, study.js). */
 const presetOf = (level) => (STUDY.qx ? { ...Q[level], ...STUDY.qx } : Q[level]);
 // #83 contrast white on white (every level): a cold contact shadow under the snowman, the snowballs and
@@ -3399,13 +3401,13 @@ export class Renderer3D {
 
   #dropComposer() {
     this.postGen++;
+    for (const p of this.composer?.passes || []) p.dispose?.(); // the light pass too
     this.composer?.dispose?.();
     this.composer = null;
-    this.lightPass?.dispose();
     this.lightPass = null;
   }
 
-  // high: render → bloom → grade → output → looks (/_sdk/fx/looks.js) → light effect
+  // high: render → bloom → finish (finish.js: grade, output, contact shadows) → looks (/_sdk/fx/looks.js) → light effect
   // medium: render (MSAA target, tone mapped like the canvas) → light effect (one full-resolution pass)
   // low, or medium without a light effect: no composer, straight to the screen
   async #loadPost() {
@@ -3423,10 +3425,8 @@ export class Renderer3D {
       const size = this.gl.getSize(new THREE.Vector2());
       let comp;
       if (q.bloom) {
-        const [{ UnrealBloomPass }, { OutputPass }] = await Promise.all([
-          import('../../vendor/three/addons/postprocessing/UnrealBloomPass.js'),
-          import('../../vendor/three/addons/postprocessing/OutputPass.js'),
-        ]);
+        const { BloomPass, FinishPass } = await import('./finish.js');
+        if (gen !== this.postGen) return;
         // ultra: MSAA scene target. Same linear half-float target as the composer's default, only multisampled
         // (depth resolved too, for the looks). ?qx=msaa:8 to try 8×.
         const pr = this.gl.getPixelRatio();
@@ -3435,14 +3435,11 @@ export class Renderer3D {
           q.msaa ? new THREE.WebGLRenderTarget(size.x * pr, size.y * pr, { type: THREE.HalfFloatType, samples: q.msaa }) : undefined,
         );
         comp.addPass(new RenderPass(this.scene, this.camera));
-        const bloom = new UnrealBloomPass(new THREE.Vector2(size.x / 2, size.y / 2), gfx('post') ? 0.55 : 0.42, 0.4, gfx('post') ? 0.92 : 1.0);
+        const bloom = new BloomPass(new THREE.Vector2(size.x / 2, size.y / 2), gfx('post') ? 0.55 : 0.42, 0.4, gfx('post') ? 0.92 : 1.0);
         bloom.enabled = q.bloomPass !== 0;
         comp.addPass(bloom);
-        if (gfx('post')) {
-          const { ShaderPass } = await import('../../vendor/three/addons/postprocessing/ShaderPass.js');
-          comp.addPass(new ShaderPass(G2.GradeShader));
-        }
-        comp.addPass(new OutputPass());
+        const ao = { radius: 16, strength: 0.75, pairs: 6 }; // contact shadows
+        comp.addPass(new FinishPass(comp, { scene: this.scene, camera: this.camera, bloom, grade: gfx('post'), ao }));
         await this.#attachLooks(comp);
       } else {
         // Scene target that behaves like the screen: multisampled (the canvas antialiasing), and flagged
@@ -3475,15 +3472,13 @@ export class Renderer3D {
     }
   }
 
-  // Final-render looks (/_sdk/fx/looks.js), on the composer (so 'high' only): contact shadows (the tilt-shift
-  // is now the light effect of lumiere.js, after these looks), frost on the frozen lake,
+  // Final-render looks (/_sdk/fx/looks.js), on the composer (so 'high' only): frost on the frozen lake, heat over the lava,
   // a live oil painting behind the menu, the pause and the end screen (frozen one on a slow device).
   async #attachLooks(comp) {
     try {
       if (!this.looks) {
         this.looks = createLookStack(THREE, this.gl, { quality: this.quality });
         this.fxl = {
-          ao: this.looks.add('ao', { radius: 16, strength: 0.75, on: 1 }),
           frost: this.looks.add('givre', { amount: 0.55 }),
           heat: this.looks.add('braise', { amount: 0.6 }),
           danger: this.looks.add('fondu', { amount: 1, rate: 0.6 }),
@@ -3560,7 +3555,8 @@ export class Renderer3D {
     const ch = this.canvas.clientHeight || innerHeight;
     this.cw = cw;
     this.ch = ch;
-    const pr = Math.min(window.devicePixelRatio || 1, this.q?.pixel ?? 1) * (this.pixelScale || 1);
+    const most = this.q?.maxPx ? Math.max(1, Math.sqrt(this.q.maxPx / (cw * ch))) : Infinity;
+    const pr = Math.min(window.devicePixelRatio || 1, this.q?.pixel ?? 1, most) * (this.pixelScale || 1);
     this.gl.setPixelRatio(pr);
     this.gl.setSize(cw, ch, false);
     this.composer?.setPixelRatio(pr);
