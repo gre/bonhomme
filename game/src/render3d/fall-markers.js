@@ -17,6 +17,7 @@
 // scarves (texture) have theirs. Same picture otherwise: same triangles,
 // the same values per pixel as the uniforms they replace, still receiving the scene's shadows.
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { drain } from './models.js';
 
 const PLAIN_COMPILE = THREE.Material.prototype.onBeforeCompile;
 const MAPS = ['map', 'normalMap', 'alphaMap', 'bumpMap', 'aoMap', 'envMap'];
@@ -133,13 +134,15 @@ const nm = new THREE.Matrix3();
 /** Bakes a built marker (`g` at its world position, no parent) into world-space parts, one per look,
  *  and removes its meshes from `g` (what stays, the label, is drawn as before). The merged geometries
  *  that belonged to the marker are disposed. */
-export function bakeMarker(g) {
+export function* bakeMarkerSteps(g) {
   const snow = g.userData.snow ?? 0; // the snow on its scarf (renderer.js buildFallMarker)
   g.updateMatrixWorld(true);
   const parts = new Map();
   const meshes = [];
   g.traverse((o) => o.isMesh && !o.isInstancedMesh && o.visible && !Array.isArray(o.material) && meshes.push(o));
+  let k = 0;
   for (const o of meshes) {
+    if (++k % 4 === 0) yield;
     const m = o.material;
     const { key, colored } = lookOf(m);
     let p = parts.get(key);
@@ -205,24 +208,29 @@ function bakeGeometry(geo, mw, m, snow) {
   return { pos, nor, uv, col, rm, em, idx, n };
 }
 
-function concat(chunks) {
+const concat = (chunks) => drain(concatSteps(chunks, Infinity));
+/** Chunks put end to end, `n` a step. A single one: itself. */
+function* concatSteps(chunks, n = 12) {
   if (chunks.length === 1) return chunks[0];
-  let n = 0;
+  let nv = 0;
   let ni = 0;
-  for (const c of chunks) ((n += c.n), (ni += c.idx.length));
+  for (const c of chunks) ((nv += c.n), (ni += c.idx.length));
   const out = {
-    pos: new Float32Array(n * 3),
-    nor: new Float32Array(n * 3),
-    uv: new Float32Array(n * 2),
-    col: new Float32Array(n * 3),
-    rm: new Float32Array(n * 3),
-    em: new Float32Array(n * 3),
+    pos: new Float32Array(nv * 3),
+    nor: new Float32Array(nv * 3),
+    uv: new Float32Array(nv * 2),
+    col: new Float32Array(nv * 3),
+    rm: new Float32Array(nv * 3),
+    em: new Float32Array(nv * 3),
     idx: new Uint32Array(ni),
-    n,
+    n: nv,
   };
   let o = 0;
   let oi = 0;
+  let k = 0;
   for (const c of chunks) {
+    if (k && k % n === 0) yield;
+    k++;
     out.pos.set(c.pos, o * 3);
     out.nor.set(c.nor, o * 3);
     out.uv.set(c.uv, o * 2);
@@ -263,7 +271,7 @@ export class FallBatch {
    *  (markers coming ahead of the screen) run inside the frame job budget before they become visible. */
   sync(list, jobs = null, zHint = 0) {
     this.frame++;
-    const sig = list.map((v) => v.id).join('\n');
+    const sig = (this.wanted = list.map((v) => v.id).join('\n'));
     if (sig === this.sig) return;
     const urgent = !list.length || list.some((v) => v.seen && !this.ids.has(v.id));
     if (!urgent) {
@@ -271,9 +279,7 @@ export class FallBatch {
       if (jobs) {
         const self = this;
         const snap = list.slice();
-        jobs.want('fallbatch|' + sig, zHint, 'chute-lot', function* () {
-          self.build(snap, sig);
-        });
+        jobs.want('fallbatch|' + sig, zHint, 'chute-lot', () => self.buildSteps(snap, sig, true));
         return;
       }
     }
@@ -299,10 +305,31 @@ export class FallBatch {
   }
 
   build(list, sig = list.map((v) => v.id).join('\n')) {
+    drain(this.buildSteps(list, sig));
+  }
+
+  /** The batch of these markers, in small steps (a build job, jobs.js): the one on the scene stays until
+   *  the new one is complete, then they are swapped in one go. `ahead`: dropped at the end if an urgent
+   *  build did it meanwhile, or if other markers are wanted by now. */
+  *buildSteps(list, sig, ahead = false) {
+    const made = [];
+    let whole = false;
+    try {
+      yield* this.#meshes(list, made);
+      whole = !ahead || (this.wanted === sig && this.sig !== sig);
+    } finally {
+      if (!whole) for (const m of made) m.geometry.dispose(); // dropped on the way
+    }
+    if (!whole) return;
     this.clear();
     this.sig = sig;
     this.built = this.frame;
     this.ids = new Set(list.map((v) => v.id));
+    for (const m of made) ((m.visible = this.visible), this.scene.add(m));
+    this.meshes = made;
+  }
+
+  *#meshes(list, made) {
     const groups = new Map();
     for (const v of list)
       for (const p of v.parts) {
@@ -313,11 +340,11 @@ export class FallBatch {
         gr.chunks.push(p);
       }
     for (const { p, recv, cast, chunks } of groups.values()) {
-      const c = concat(chunks);
+      const c = yield* concatSteps(chunks);
+      yield;
       // vertices around the mesh's own origin, at the centre of the batch: transparent looks (the
       // puddles) are sorted from there, not from the world origin
-      const box = new THREE.Box3();
-      for (let i = 0; i < c.n; i++) box.expandByPoint(new THREE.Vector3(c.pos[i * 3], c.pos[i * 3 + 1], c.pos[i * 3 + 2]));
+      const box = new THREE.Box3().setFromArray(c.pos);
       const ctr = box.getCenter(new THREE.Vector3());
       const pos = c.pos === p.pos ? new Float32Array(c.pos) : c.pos; // a single chunk: keep the marker's own arrays intact
       for (let i = 0; i < c.n; i++) ((pos[i * 3] -= ctr.x), (pos[i * 3 + 1] -= ctr.y), (pos[i * 3 + 2] -= ctr.z));
@@ -327,6 +354,7 @@ export class FallBatch {
       geo.setAttribute('uv', new THREE.BufferAttribute(c.uv, 2));
       if (p.colored) withPbr(geo, c);
       geo.setIndex(new THREE.BufferAttribute(c.n > 65535 ? c.idx : Uint16Array.from(c.idx), 1));
+      yield;
       geo.computeBoundingSphere();
       const mesh = new THREE.Mesh(geo, this.materialOf(p));
       mesh.position.copy(ctr);
@@ -335,10 +363,9 @@ export class FallBatch {
       // the puddles (transparent) under every other translucent thing, as before for the snowman's own
       // puddle (one merged mesh can no longer be sorted puddle by puddle)
       if (mesh.material.transparent) mesh.renderOrder = -1;
-      mesh.visible = this.visible;
       mesh.userData.cat = 'chute';
-      this.scene.add(mesh);
-      this.meshes.push(mesh);
+      made.push(mesh);
+      yield;
     }
   }
 

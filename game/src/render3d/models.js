@@ -33,30 +33,106 @@ export function seededRand(key) {
 }
 
 // ── small helpers ─────────────────────────────────────────────────────────
-/** Merge geometries (non-indexed) into one, with a vertex colour per part: one draw call. */
-export function mergeColored(parts) {
-  const pos = [];
-  const nor = [];
-  const col = [];
-  for (const { geo, color, shade, smooth } of parts) {
-    const g = geo.index ? geo.toNonIndexed() : geo;
-    if (!smooth || !g.attributes.normal) g.computeVertexNormals(); // smooth: keeps the template's normals
-    const p = g.attributes.position.array;
-    const n = g.attributes.normal.array;
-    const c = new THREE.Color(color);
-    for (let i = 0; i < p.length; i += 3) {
-      pos.push(p[i], p[i + 1], p[i + 2]);
-      nor.push(n[i], n[i + 1], n[i + 2]);
-      const k = shade ? shade(p[i], p[i + 1], p[i + 2], n[i], n[i + 1], n[i + 2]) : 1;
-      if (k && typeof k === 'object') col.push(k.r, k.g, k.b);
-      else col.push(c.r * k, c.g * k, c.b * k);
+/** Merge geometries (non-indexed) into one, with a vertex colour per part: one draw call. A part is
+ *  { geo } (used as it is) or { tpl, m }: a shared template and where it goes, left as they are. */
+export const mergeColored = (parts) => drain(mergeColoredSteps(parts, Infinity));
+/** mergeColored in small steps (for the build jobs, jobs.js): about `max` vertices a step, written straight
+ *  into the output arrays. */
+export function* mergeColoredSteps(parts, max = 1500) {
+  let nv = 0;
+  for (const { geo, tpl } of parts) nv += ((geo || tpl).index || (geo || tpl).attributes.position).count;
+  const pos = new Float32Array(nv * 3);
+  const nor = new Float32Array(nv * 3);
+  const col = new Float32Array(nv * 3);
+  const c = new THREE.Color();
+  let o = 0;
+  let from = 0; // where this step began
+  for (const { geo, tpl, m, color, shade, smooth } of parts) {
+    if (o - from >= max * 3) {
+      yield 'fusion';
+      from = o;
+    }
+    const o0 = o;
+    if (tpl) o = placePart(tpl, m, smooth, pos, nor, o);
+    else {
+      const g = geo.index ? geo.toNonIndexed() : geo;
+      if (!smooth || !g.attributes.normal) g.computeVertexNormals(); // smooth: keeps the template's normals
+      pos.set(g.attributes.position.array, o);
+      nor.set(g.attributes.normal.array, o);
+      o += g.attributes.position.array.length;
+    }
+    c.set(color ?? 0xffffff);
+    for (let i = o0; i < o; i += 3) {
+      const k = shade ? shade(pos[i], pos[i + 1], pos[i + 2], nor[i], nor[i + 1], nor[i + 2]) : 1;
+      if (k && typeof k === 'object') ((col[i] = k.r), (col[i + 1] = k.g), (col[i + 2] = k.b));
+      else ((col[i] = c.r * k), (col[i + 1] = c.g * k), (col[i + 2] = c.b * k));
     }
   }
   const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return out;
+}
+const partN = new THREE.Matrix3();
+/** Writes the triangles of template `tpl` placed by `m` at offset `o` of pos and nor (its own normals when
+ *  `smooth`, else flat ones); returns the next offset. The same numbers, bit for bit, as
+ *  tpl.clone().applyMatrix4(m).toNonIndexed() and computeVertexNormals(), without the copies. */
+function placePart(tpl, m, smooth, pos, nor, o) {
+  const P = tpl.attributes.position.array;
+  const idx = tpl.index?.array;
+  const n = idx ? idx.length : P.length / 3;
+  const e = m.elements;
+  for (let k = 0; k < n; k++) {
+    const i = (idx ? idx[k] : k) * 3;
+    const j = o + k * 3;
+    const x = P[i];
+    const y = P[i + 1];
+    const z = P[i + 2];
+    const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]);
+    pos[j] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w;
+    pos[j + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w;
+    pos[j + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w;
+  }
+  const end = o + n * 3;
+  if (smooth) {
+    const N = tpl.attributes.normal.array;
+    const f = partN.getNormalMatrix(m).elements;
+    for (let k = 0; k < n; k++) {
+      const i = (idx ? idx[k] : k) * 3;
+      const j = o + k * 3;
+      const x = N[i];
+      const y = N[i + 1];
+      const z = N[i + 2];
+      unit(nor, j, f[0] * x + f[3] * y + f[6] * z, f[1] * x + f[4] * y + f[7] * z, f[2] * x + f[5] * y + f[8] * z);
+    }
+    return end;
+  }
+  for (let j = o; j < end; j += 9) {
+    const bx = pos[j + 3];
+    const by = pos[j + 4];
+    const bz = pos[j + 5];
+    const cx = pos[j + 6] - bx;
+    const cy = pos[j + 7] - by;
+    const cz = pos[j + 8] - bz;
+    const ax = pos[j] - bx;
+    const ay = pos[j + 1] - by;
+    const az = pos[j + 2] - bz;
+    // (through single precision before the length is taken, as three does)
+    nor[j] = cy * az - cz * ay;
+    nor[j + 1] = cz * ax - cx * az;
+    nor[j + 2] = cx * ay - cy * ax;
+    unit(nor, j, nor[j], nor[j + 1], nor[j + 2]);
+    nor.copyWithin(j + 3, j, j + 3);
+    nor.copyWithin(j + 6, j, j + 3);
+  }
+  return end;
+}
+function unit(a, j, x, y, z) {
+  const k = 1 / (Math.sqrt(x * x + y * y + z * z) || 1);
+  a[j] = x * k;
+  a[j + 1] = y * k;
+  a[j + 2] = z * k;
 }
 /** Merge the static meshes under `root` (recursively, except `skip`) into one mesh per material:
  *  a whole crossing, village or car body becomes a dozen draw calls. Sprites, instanced meshes and
@@ -988,6 +1064,7 @@ export function* buildVillage2Steps(kit, z, root, v) {
       const eaveZ = o.y + s * (Math.cos(ang) * len);
       const eaveY = pivotY - Math.sin(ang) * len;
       for (let x = -o.w / 2; x < o.w / 2; x += sr(4, 7)) icicles.push([o.x + x, eaveY - 1, eaveZ, sr(3, 9), 'h:' + hi]);
+      yield; // a roof slope (its snow) per step
     }
     // front: door with a wreath, two framed windows (lit from inside: no fake pool of light outside)
     const fz = o.y + side * (o.h / 2 + 0.3);
@@ -1028,6 +1105,7 @@ export function* buildVillage2Steps(kit, z, root, v) {
     im.userData.brkInst = tagged(icicles);
     root.add(im);
   }
+  yield;
   // chimneys: brick, snow cap, ember glow (they throw sparks) and a column of smoke
   v.smoke = [];
   v.off = new Set(); // tags of what a roll wrecked (render3d.js): no more smoke from there
@@ -1056,6 +1134,7 @@ export function* buildVillage2Steps(kit, z, root, v) {
     cg.add(glow);
     v.smoke.push([c.x, c.y + 2, 'c:' + ci]);
   }
+  yield;
   // market: wooden chalets with snowy roofs and strings of coloured lights
   kit.awning ||= new THREE.MeshStandardMaterial({ map: stripes(['#e63946', '#ffffff'], 6, 64), roughness: 0.7 });
   const bulbs = [];
@@ -1114,6 +1193,7 @@ export function* buildVillage2Steps(kit, z, root, v) {
     bm.userData.brkInst = tagged(bulbs);
     root.add(bm);
   }
+  yield;
   // street lamps at the edges of the square
   const ly = (z.y0 + z.y1) / 2;
   for (const lx of [-22, W + 22]) {
@@ -1575,13 +1655,15 @@ const BANK_ROWS = (bank) => {
 };
 
 /** A ribbon geometry along a river from x0 to x1 (absolute coordinates; uv.x along, uv.y from rows). */
-export function riverStrip(z, x0, x1, rows, step = 10) {
+/** The same, in small steps (for the build jobs, jobs.js). */
+export function* riverStripSteps(z, x0, x1, rows, step = 10) {
   const n = Math.ceil((x1 - x0) / step);
   const pos = new Float32Array((n + 1) * rows.length * 3);
   const uv = new Float32Array((n + 1) * rows.length * 2);
   const idx = [];
   const R = rows.length;
   for (let i = 0; i <= n; i++) {
+    if (i % 56 === 55) yield;
     const x = x0 + ((x1 - x0) * i) / n;
     const e = riverEdges(z, x);
     rows.forEach((r, k) => {
@@ -1664,14 +1746,16 @@ export function bridgeGroup(b, bz, shear) {
 }
 
 /** The snowy banks along a winding river, and its island (a snowy mound with a little pine). */
-export function riverBanks(kit, z, root, len, pine) {
+export function* riverBanksSteps(kit, z, root, len, pine) {
   for (const bank of [-1, 1]) {
-    const m = new THREE.Mesh(riverStrip(z, W / 2 - len / 2, W / 2 + len / 2, BANK_ROWS(bank)), kit.snowSmooth);
+    yield;
+    const m = new THREE.Mesh(yield* riverStripSteps(z, W / 2 - len / 2, W / 2 + len / 2, BANK_ROWS(bank)), kit.snowSmooth);
     m.receiveShadow = true;
     root.add(m);
   }
   const il = z.island;
   if (!il) return;
+  yield;
   const mound = add(root, kit.geo.sphere, kit.snowSmooth, il.x, -1.5, il.y, il.rx + 3, 7, il.ry + 3);
   mound.receiveShadow = true;
   const rock = std('#6f7782', { roughness: 0.9 });
@@ -1682,7 +1766,8 @@ export function riverBanks(kit, z, root, len, pine) {
   root.add(tree);
 }
 
-export function buildRiver2(kit, z, root, v, timeU) {
+/** A river (its water mesh), in small steps. */
+export function* buildRiver2Steps(kit, z, root, v, timeU) {
   const g = kit.geo;
   const h = z.y1 - z.y0;
   const cy = (z.y0 + z.y1) / 2;
@@ -1724,14 +1809,15 @@ export function buildRiver2(kit, z, root, v, timeU) {
   mat.customProgramCacheKey = () => 'river2' + (z.flow || 1);
   let water;
   if (z.shape) {
-    water = add(root, riverStrip(z, W / 2 - LEN / 2, W / 2 + LEN / 2, RIVER_WATER), mat, 0, 0.2, 0, 1, 1, 1, false);
-    riverBanks(kit, z, root, LEN, (r) => pineMesh2(kit, r, timeU));
+    water = add(root, yield* riverStripSteps(z, W / 2 - LEN / 2, W / 2 + LEN / 2, RIVER_WATER), mat, 0, 0.2, 0, 1, 1, 1, false);
+    yield* riverBanksSteps(kit, z, root, LEN, (r) => pineMesh2(kit, r, timeU));
   } else {
     water = add(root, g.plane, mat, W / 2, 0.2, cy, LEN, 1, h, false);
     // overhanging snowy banks
     for (const s of [-1, 1]) add(root, slab(LEN, 10, 4, 4, 2), kit.snowSmooth, W / 2, -0.6, cy + s * (h / 2 + 1), 1, 1, 1, false).receiveShadow = true;
   }
   water.receiveShadow = true;
+  yield;
   // drifting ice floes
   // (seeded by the river and drifting with the world clock: the same floes at the same place on every device)
   const fr = rngInt(hashStr('floes|' + z.id + '|' + z.y0));

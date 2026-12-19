@@ -222,6 +222,7 @@ function frame(now) {
   else if (app.mode !== 'dead' || now - app.deadAt < 3000) r.follow(p, dt, false, app.mode === 'dead' && app.screen !== 'dead');
   // menus and pause: the build jobs of the coming pieces get more time per frame
   r.idle = app.mode === 'menu' || app.mode === 'paused';
+  r.frameAt = now; // when this frame began: the jobs only take what it has left
   r.draw({
     sim,
     time: now,

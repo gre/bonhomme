@@ -546,13 +546,18 @@ export function* buildCarrefourSteps(kit, z, man) {
     for (const b of z.branches) {
       const left = dense(pts(b.path.offset(-lane))).reverse(); // road on the left once reversed
       const right = dense(pts(b.path.offset(lane)));
-      for (const P of [left, right]) for (const run of runs(P, (p) => !inRoad(p, b))) ribbon(shoulders, run, -8, 18, 'along', 0.5);
+      for (const P of [left, right]) {
+        for (const run of runs(P, (p) => !inRoad(p, b))) ribbon(shoulders, run, -8, 18, 'along', 0.5);
+        yield;
+      }
     }
     const ring = arcPts({ x: cx, y: cy }, ro, TAU, 0, 3); // angle decreasing: the road on the left
     for (const run of runs(ring, (p) => !z.branches.some((b) => b.path.dist2(p.x, p.y) < (lane - 1) * (lane - 1))))
       ribbon(shoulders, run, -8, 18, 'along', 0.5);
+    yield;
     // markings: centre dashes of each branch, give-way « shark teeth », painted islands
     for (const b of z.branches) {
+      yield;
       dashes(paint, b.path, 2.6, 22, 18, (x, y) => Math.hypot(x - cx, y - cy) < ro + 70);
       const right = { x: b.uy, y: -b.ux }; // right of the way in
       const tip = { x: cx + b.ux * (ro + 55), y: cy + b.uy * (ro + 55), h: MARK };
@@ -598,15 +603,17 @@ export function* buildCarrefourSteps(kit, z, man) {
     for (const rd of z.roads) {
       const o = other(rd).path;
       const keep = (p) => o.dist2(p.x, p.y) > (HW - 1) * (HW - 1);
-      for (const P of [dense(pts(rd.path.offset(-HW))).reverse(), dense(pts(rd.path.offset(HW)))])
+      for (const P of [dense(pts(rd.path.offset(-HW))).reverse(), dense(pts(rd.path.offset(HW)))]) {
         for (const run of runs(P, keep)) ribbon(shoulders, run, -8, 18, 'along', 0.5);
+        yield;
+      }
     }
     yield;
     // markings
     const feux = z.type === 'feux';
     const back = feux ? CROSSWALK + 14 : 0;
     const near = (m) => (x, y) => z.roads.every((rd) => rd.path.dist2(x, y) < (HW + m) * (HW + m));
-    for (const rd of z.roads) dashes(paint, rd.path, 2.6, 22, 18, near(back + 40));
+    for (const rd of z.roads) (dashes(paint, rd.path, 2.6, 22, 18, near(back + 40)), yield);
     const o = {};
     const routes = Object.values(z.routes);
     const lineW = feux ? 2.6 : 4;
