@@ -494,9 +494,10 @@ vec3 look(vec2 uv) {
   vec2 e2 = min(uv, 1.0 - uv) * asp;
   // distance to the border, shorter in the corners (frost grows from them)
   float edge = min(e2.x, e2.y) * (0.6 + 0.4 * smoothstep(0.0, 0.35, max(e2.x, e2.y) - 0.05));
+  float reach = 0.04 + 0.22 * uAmount;
+  if (edge > reach + 0.08) return tex(uv); // too far for any frost, whatever the noise: most of the screen
   float n = fbm(uv * asp * 4.0);
   float cr = ridged(uv * asp * 18.0 + n * 2.0);
-  float reach = 0.04 + 0.22 * uAmount;
   float m = 1.0 - smoothstep(reach * 0.45, reach, edge + (n - 0.5) * 0.1 - (cr - 0.5) * 0.05);
   vec3 o = tex(uv);
   if (m < 0.002) return o;
@@ -535,6 +536,7 @@ vec3 look(vec2 uv) {
   vec2 n = vec2(vnoise(fc * vec2(0.035, 0.07) + vec2(0.0, -t * 3.0)), vnoise(fc * vec2(0.045, 0.09) + vec2(7.1, -t * 3.7))) - 0.5;
   vec2 off = n * (1.0 + 7.0 * near) * uScale / uRes * min(1.0, uAmount * 2.0);
   vec3 c = tex(uv + off);
+  if (edge > reach * 3.0) return c; // too far for any flame, glow or ember, whatever the noise: most of the screen
   // tongues of flame: a rising noise, stretched upwards, cut by the distance to the border
   vec2 p = uv * asp;
   vec2 q = vec2(p.x * 9.0, p.y * 3.5 - t * 1.6);
@@ -615,20 +617,27 @@ vec3 look(vec2 uv) {
   vec2 dir = uv - 0.5;
   vec2 wob = vec2(sin(uv.y * 50.0 - uTime * 3.0) * 0.004, 0.0) * drip;
   float ca = k * 0.006 * (1.0 + 0.5 * beat);
-  vec3 s = vec3(0.0);
-  for (int i = 0; i < 8; i++) {
-    float t = float(i) / 7.0;
-    vec2 q = uv + wob - dir * t * k * 0.07;
-    s += vec3(tex(q + dir * ca).r, tex(q).g, tex(q - dir * ca).b);
-  }
-  vec3 c = s / 8.0;
+  vec3 c;
+  if (k > 0.0) {
+    vec3 s = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      float t = float(i) / 7.0;
+      vec2 q = uv + wob - dir * t * k * 0.07;
+      s += vec3(tex(q + dir * ca).r, tex(q).g, tex(q - dir * ca).b);
+    }
+    c = s / 8.0;
+  } else c = tex(uv + wob); // the middle: no blur
   c = mix(c, c * vec3(0.55, 0.68, 0.88), drip * 0.6); // wet, bluish
   // frost crystals creeping in from the corners
-  vec2 p = uv * asp * 9.0;
-  float f = fbm(p + fbm(p * 1.7) * 1.5);
-  float fr = smoothstep(mix(1.25, 0.55, a), 1.15, d + f * 0.35) * a;
-  c = mix(c, mix(c, vec3(0.86, 0.93, 1.0), 0.6), fr);
-  c += vec3(0.9, 0.97, 1.0) * smoothstep(0.55, 0.62, fbm(p * 3.1)) * fr * 0.35;
+  float from = mix(1.25, 0.55, a);
+  // else no frost, whatever the noise (a faint danger puts from over 1.15: the smoothstep turns round, a light veil everywhere)
+  if (d + 0.35 > from || from > 1.14) {
+    vec2 p = uv * asp * 9.0;
+    float f = fbm(p + fbm(p * 1.7) * 1.5);
+    float fr = smoothstep(from, 1.15, d + f * 0.35) * a;
+    c = mix(c, mix(c, vec3(0.86, 0.93, 1.0), 0.6), fr);
+    if (fr > 0.0) c += vec3(0.9, 0.97, 1.0) * smoothstep(0.55, 0.62, fbm(p * 3.1)) * fr * 0.35;
+  }
   // a dark tunnel vignette that breathes slowly
   float v = smoothstep(mix(1.05, 0.35, a) - 0.04 * beat * a, 1.2, d);
   return c * (1.0 - v * 0.85);
@@ -793,14 +802,15 @@ vec4 pre(vec2 uv) {
   ],
   body: /* glsl */ `
 uniform float uStrength;
-vec3 look(vec2 uv) {
+float contact(vec2 uv) {
   vec4 a = texture2D(tPre, uv);
   // depth-aware upsampling: across a silhouette the half resolution value is not ours
   float z = linDepth(uv);
   float ok = 1.0 - smoothstep(0.04, 0.12, abs(a.g - z) / z);
   float ao = mix(1.0, a.r, ok);
-  return tex(uv) * mix(1.0, ao, uStrength);
+  return mix(1.0, ao, uStrength);
 }`,
+  main: 'vec3 look(vec2 uv) { return tex(uv) * contact(uv); }',
 };
 
 L.crt = {
@@ -948,7 +958,16 @@ function shaderDef(THREE, name, opts) {
     defines: { ...defines, ...(p.defines ? p.defines(opts) : {}) },
     fragmentShader: COMMON + p.body + '\nvoid main() { gl_FragColor = pre(vUv); }\n',
   }));
-  return { def, uniforms, defines, pre, vertexShader: QUAD_VERT, fragmentShader: COMMON + def.body + MAIN, needsDepth: !!def.depth };
+  return {
+    def,
+    uniforms,
+    defines,
+    pre,
+    vertexShader: QUAD_VERT,
+    body: COMMON + def.body,
+    fragmentShader: COMMON + def.body + (def.main || '') + MAIN,
+    needsDepth: !!def.depth,
+  };
 }
 
 /** Finds the scene's main DirectionalLight and returns its direction (towards the light) in `out`. */
@@ -1045,6 +1064,7 @@ export function createLook(THREE, renderer, name, opts = {}) {
   const look = {
     name,
     def: d.def,
+    body: d.body, // the look's functions without its main(), for a pass that does more at once (finish.js)
     needsDepth: d.needsDepth,
     uniforms: d.uniforms,
     material,
@@ -1060,8 +1080,8 @@ export function createLook(THREE, renderer, name, opts = {}) {
       updateLookUniforms(THREE, d.uniforms, state);
       d.uniforms.tDiffuse.value = src;
     },
-    /** Draws with the uniforms of the last update(). */
-    draw(target) {
+    /** The pre passes alone, with the uniforms of the last update(): their result stays in tPre. */
+    drawPre() {
       // pre passes (half resolution AO, god rays…): each reads the previous one through tPre
       let prev = null;
       for (let i = 0; i < preMats.length; i++) {
@@ -1082,6 +1102,10 @@ export function createLook(THREE, renderer, name, opts = {}) {
         d.uniforms.tPre.value = prev;
         d.uniforms.uPreTexel.value.set(1 / prev.image.width, 1 / prev.image.height);
       }
+    },
+    /** Draws with the uniforms of the last update(). */
+    draw(target) {
+      look.drawPre();
       draw(material, target);
     },
     /** src: texture of the finished image; target: render target or null (screen). */
