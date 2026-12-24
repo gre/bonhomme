@@ -13,21 +13,23 @@ import { parseRoom } from '../../game/src/backend/protocol.js';
 export const ORIGIN = 'http://localhost:3000';
 const SERVER_DIR = new URL('../../server/', import.meta.url).pathname;
 
-/** The server the tests talk to: the Worker (wrangler dev), or with PROTO_HOST=node the Node host (server/node). */
-const NODE_HOST = process.env.PROTO_HOST === 'node';
+/** The server the tests talk to: the Worker (wrangler dev), or with PROTO_HOST=node (or bun) the host of
+ *  server/node, run by that runtime. */
+const PROTO_HOST = process.env.PROTO_HOST;
+if (PROTO_HOST && !['node', 'bun'].includes(PROTO_HOST)) throw new Error(`PROTO_HOST=${PROTO_HOST}: node or bun`);
 
-/** The server on `port`, ready to answer; stop() kills it. `logFile`: its output also goes there; `node`: the
- *  Node host whatever PROTO_HOST says. */
-export async function startWorker(port = 8791, { logFile, node = NODE_HOST } = {}) {
+/** The server on `port`, ready to answer; stop() kills it. `logFile`: its output also goes there; `runtime`:
+ *  the host of server/node run by it ('node', 'bun'), whatever PROTO_HOST says. */
+export async function startWorker(port = 8791, { logFile, runtime = PROTO_HOST } = {}) {
   const data = `/tmp/bonhomme-proto-${port}-${Date.now()}`;
-  const proc = node
-    ? spawn(process.execPath, ['node/serve.js', '--port', String(port), '--dir', data, '--thread'], {
+  const proc = runtime
+    ? spawn(runtime, ['node/serve.js', '--port', String(port), '--dir', data, '--thread'], {
         cwd: SERVER_DIR,
         env: { ...process.env, TEST: '1' },
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,
       })
-    : spawn('pnpm', ['exec', 'wrangler', 'dev', '--port', String(port), '--var', 'TEST:1', '--persist-to', data], {
+    : spawn('bunx', ['wrangler', 'dev', '--port', String(port), '--var', 'TEST:1', '--persist-to', data], {
         cwd: SERVER_DIR,
         stdio: ['ignore', 'pipe', 'pipe'],
         detached: true,

@@ -3,22 +3,29 @@
   "private": true,
   "description": "Bonhomme: a snowman runner. Dev tooling only: the game itself (game/) needs no build.",
   "license": "GPL-3.0-or-later",
+  "workspaces": [
+    "server"
+  ],
   "type": "module",
   "scripts": {
     "fmt": "oxfmt",
     "fmt:check": "oxfmt --check",
-    "test": "pnpm test:sim && pnpm test:server && pnpm test:protocol && pnpm test:e2e",
-    "test:sim": "node --test \"test/*.test.js\"",
-    "test:server": "pnpm -C server test",
+    "test": "bun run test:sim && bun run test:parity && bun run test:server && bun run test:protocol && bun run test:e2e",
+    "test:sim": "bun test --timeout 120000 ./test/*.test.js",
+    "test:sim:node": "node --test \"test/*.test.js\"",
+    "test:parity": "bun test/parity.js",
+    "test:server": "bun run --cwd server test",
     "test:e2e": "playwright test",
-    "test:fuzz": "node test/fuzz.js",
-    "dev:server": "pnpm -C server dev",
-    "dev:game": "serve -l 4173 --no-clipboard .",
-    "test:protocol": "node --test --test-concurrency=1 \"test/protocol/*.test.js\"",
-    "test:protocol:node": "PROTO_HOST=node node --test --test-concurrency=1 \"test/protocol/*.test.js\"",
+    "test:fuzz": "bun test/fuzz.js",
+    "test:protocol": "bun test --timeout 120000 ./test/protocol/",
+    "test:protocol:bun": "PROTO_HOST=bun bun test --timeout 120000 ./test/protocol/",
+    "test:protocol:node": "PROTO_HOST=node bun test --timeout 120000 ./test/protocol/",
+    "dev:server": "bun run --cwd server dev",
+    "dev:server:bun": "bun server/node/serve.js --port 8787",
     "dev:server:node": "node server/node/serve.js --port 8787",
-    "bench": "node server/test/bench.js",
-    "fixtures": "node server/test/make-fixtures.js"
+    "dev:game": "serve -l 4173 --no-clipboard .",
+    "bench": "bun server/test/bench.js",
+    "fixtures": "bun server/test/make-fixtures.js"
   },
   "devDependencies": {
     "@playwright/test": "1.66.0",
@@ -26,5 +33,9 @@
     "playwright": "1.66.0",
     "serve": "^14.2.4",
     "ws": "^8.18.0"
-  }
+  },
+  "trustedDependencies": [
+    "esbuild",
+    "workerd"
+  ]
 }

@@ -1,7 +1,7 @@
 // What the determinism runs meet (test/lib/coverage.js): every event of EXPECTED is met by the 20 runs of the
 // determinism test or by COVERAGE_RUNS, and no run meets an event that is neither EXPECTED nor LEFT_OUT (a new
 // kind of event: add it, and a run that meets it). When the rules change and a rare event is no longer met:
-// node test/coverage-search.js, then COVERAGE_RUNS and EXPECTED from what it prints.
+// bun test/coverage-search.js, then COVERAGE_RUNS and EXPECTED from what it prints.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cover, DETERMINISM_RUNS, COVERAGE_RUNS, EXPECTED, LEFT_OUT } from './lib/coverage.js';
@@ -20,7 +20,7 @@ const table = [
 test('every expected event is met', (t) => {
   t.diagnostic(`\n${table}`);
   const missing = EXPECTED.filter((k) => !det.counts.has(k) && !rare.counts.has(k));
-  assert.deepEqual(missing, [], `never met: ${missing.join(', ')} (node test/coverage-search.js finds runs that meet them)`);
+  assert.deepEqual(missing, [], `never met: ${missing.join(', ')} (bun test/coverage-search.js finds runs that meet them)`);
 });
 
 test('every event met is known', () => {

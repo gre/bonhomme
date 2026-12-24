@@ -1,0 +1,8 @@
+# The tools of this repository (https://mise.jdx.dev): `mise trust && mise run setup`, once per checkout.
+[tools]
+bun = "1.5.0" # packages, scripts, tests
+node = "24"   # the other engine of the parity checks (V8, as workerd), the Node host, and what wrangler, vitest and playwright run on
+
+[tasks.setup]
+description = "Packages, and the browsers of the tests"
+run = ["bun install --frozen-lockfile", "bunx playwright install"]

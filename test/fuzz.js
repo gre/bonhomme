@@ -1,11 +1,12 @@
 // Fuzz of the determinism (nightly, .github/workflows/fuzz.yml): random villages (daily and hourly seeds),
 // random start ticks, the bot with or without shopping (and pauses), longer runs than the determinism test. Each run is
-//   - played in Node (the reference: the server's workerd is V8 too), hashing the snowman (`hashes`) and the
+//   - played in Bun (the reference here), hashing the snowman (`hashes`) and the
 //     rest of the world (`world`) every 600 ticks, plus the map;
 //   - replayed by the server's verify (server/src/verify.js) from its inputs: it must give the same score;
-//   - played in Chromium, Firefox and WebKit (Playwright): the same hashes.
+//   - played in Node (V8, as the server's workerd), then in Chromium, Firefox and WebKit (Playwright): the
+//     same hashes.
 // A difference prints the fuzz seed, the run and the first tick that differs. One fuzz seed, one set of runs:
-//   pnpm test:fuzz --seed=123456 [--runs=40] [--ticks=18000] [--browsers=chromium,firefox,webkit | none]
+//   bun run test:fuzz --seed=123456 [--runs=40] [--ticks=18000] [--browsers=chromium,firefox,webkit | none]
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -14,6 +15,7 @@ import { RULES, encodeRle } from '../game/src/sim/sim.js';
 import { verifyRun } from '../server/src/verify.js';
 import { botRun } from './lib/determinism.js';
 import { eventKey } from './lib/coverage.js';
+import { RUNTIME, differences, playIn } from './lib/play.js';
 
 const arg = (name, def) => {
   const a = process.argv.find((s) => s.startsWith(`--${name}=`));
@@ -28,8 +30,9 @@ const browsers = arg('browsers', 'chromium,firefox,webkit')
 const unknown = browsers.filter((b) => !['chromium', 'firefox', 'webkit'].includes(b));
 if (unknown.length) (console.error(`unknown browser: ${unknown.join(', ')} (chromium, firefox, webkit or none)`), process.exit(2));
 
-const repro = `pnpm test:fuzz --seed=${seed} --runs=${nRuns} --ticks=${ticks}`;
-console.log(`fuzz seed ${seed}: ${nRuns} runs of up to ${ticks} ticks, rules ${RULES}, node + ${browsers.join(' + ') || 'no browser'}`);
+const other = RUNTIME === 'bun' ? 'node' : 'bun';
+const repro = `bun run test:fuzz --seed=${seed} --runs=${nRuns} --ticks=${ticks}`;
+console.log(`fuzz seed ${seed}: ${nRuns} runs of up to ${ticks} ticks, rules ${RULES}, ${[RUNTIME, other, ...browsers].join(' + ')}`);
 console.log(`reproduce: ${repro}\n`);
 
 // ── the runs of this seed ──
@@ -46,10 +49,10 @@ const label = (i) => `run ${i} ${JSON.stringify(specs[i])}`;
 const failures = [];
 const fail = (msg) => (failures.push(msg), console.log(`FAIL ${msg}`));
 
-// ── Node, and the server's replay ──
+// ── this runtime, and the server's replay ──
 const t0 = Date.now();
 const met = new Map();
-const node = specs.map((s, i) => {
+const ref = specs.map((s, i) => {
   const run = botRun(s.seed, {
     ...s,
     record: true,
@@ -68,8 +71,22 @@ const node = specs.map((s, i) => {
   delete run.inputs;
   return run;
 });
-const nTicks = node.reduce((a, x) => a + x.ticks, 0);
-console.log(`\nnode: ${nTicks} ticks in ${Date.now() - t0} ms; events met: ${[...met.keys()].sort().join(' ')}\n`);
+const nTicks = ref.reduce((a, x) => a + x.ticks, 0);
+console.log(`\n${RUNTIME}: ${nTicks} ticks in ${Date.now() - t0} ms; events met: ${[...met.keys()].sort().join(' ')}\n`);
+
+/** The runs of another engine against ours; `play(specs)` plays runs there. */
+async function compare(name, version, got, play, t1) {
+  const bad = await differences(specs, ref, got, play);
+  for (const b of bad) fail(`${name} differs from ${RUNTIME}, ${b}`);
+  console.log(`${name.padEnd(8)} ${version}: ${bad.length ? 'runs differ' : `the same ${specs.length} runs as ${RUNTIME}`} (${Date.now() - t1} ms)`);
+}
+
+// ── the other runtime ──
+{
+  const t1 = Date.now();
+  const { version, runs } = await playIn(other, specs);
+  await compare(other, version, runs, async (list) => (await playIn(other, list)).runs, t1);
+}
 
 // ── the browsers ──
 if (browsers.length) {
@@ -91,7 +108,7 @@ if (browsers.length) {
   await new Promise((ok) => server.listen(+arg('port', 0), '127.0.0.1', ok));
   const base = `http://127.0.0.1:${server.address().port}`;
 
-  const play = (page, list) =>
+  const playPage = (page, list) =>
     page.evaluate(async (list) => {
       const { botRun } = await import('/test/lib/determinism.js');
       return list.map((s) => {
@@ -100,47 +117,13 @@ if (browsers.length) {
       });
     }, list);
 
-  /** The first tick where `got` leaves `want` (checkpoint i: replayed tick by tick from the one before). */
-  async function firstTick(page, s, want, got) {
-    const n = Math.max(want.hashes.length, got.hashes.length);
-    let i = 0;
-    while (i < n && want.hashes[i] === got.hashes[i] && want.world[i] === got.world[i]) i++;
-    if (i === n) return null;
-    const upTo = Math.min(s.ticks, (i + 1) * 600);
-    const fine = { ...s, ticks: upTo, every: 1 };
-    const a = botRun(s.seed, { ...fine, world: true });
-    const [b] = await play(page, [fine]);
-    for (let k = 0; k < Math.max(a.hashes.length, b.hashes.length); k++) {
-      if (a.hashes[k] !== b.hashes[k]) return { tick: k + 1, what: 'the snowman (x, y, life, score)' };
-      if (a.world[k] !== b.world[k]) return { tick: k + 1, what: 'the world (dogs, bears, bales, cars, shots…)' };
-    }
-    return null; // the same tick by tick: what differs is not hashed (score, ticks, dead)
-  }
-
   for (const name of browsers) {
     const t1 = Date.now();
     const browser = await engines[name].launch();
     const page = await browser.newPage();
     await page.goto(`${base}/test/e2e/blank.html`);
-    const got = await play(page, specs);
-    let bad = 0;
-    for (let i = 0; i < specs.length; i++) {
-      const want = node[i];
-      const g = got[i];
-      if (
-        JSON.stringify(g) === JSON.stringify({ hashes: want.hashes, world: want.world, map: want.map, score: want.score, ticks: want.ticks, dead: want.dead })
-      )
-        continue;
-      bad++;
-      if (g.map !== want.map) fail(`${name}, ${label(i)}: the map differs from node`);
-      const at = await firstTick(page, specs[i], want, g);
-      if (at) fail(`${name}, ${label(i)}: ${at.what} differs from node first at tick ${at.tick}`);
-      else if (g.map === want.map)
-        fail(
-          `${name}, ${label(i)}: differs from node (${JSON.stringify({ score: g.score, ticks: g.ticks, dead: g.dead })} vs ${JSON.stringify({ score: want.score, ticks: want.ticks, dead: want.dead })})`,
-        );
-    }
-    console.log(`${name.padEnd(8)} ${browser.version()}: ${bad ? `${bad} runs differ` : `the same ${specs.length} runs as node`} (${Date.now() - t1} ms)`);
+    const got = await playPage(page, specs);
+    await compare(name, browser.version(), got, (list) => playPage(page, list), t1);
     await browser.close();
   }
   server.close();

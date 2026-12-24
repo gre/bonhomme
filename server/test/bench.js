@@ -1,8 +1,8 @@
-// The replay's cost: each recorded run (server/test/fixtures/*.json) replayed in Node, and in workerd
+// The replay's cost: each recorded run (server/test/fixtures/*.json) replayed in Bun (or in Node: node server/test/bench.js), and in workerd
 // (wrangler dev with BENCH=1, POST /api/bench). workerd freezes its clocks during a request, so the time is
 // taken from outside: the slope over runs of different lengths (ms per tick) leaves the request's own cost
 // out. The result, for a run of 20 minutes (MAX_TICKS), is what the Hour spends on its longest replay.
-//   pnpm bench
+//   bun run bench
 import { readdirSync, readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { verifyRun } from '../src/verify.js';
@@ -42,14 +42,14 @@ async function measure(label, one) {
 }
 
 console.log(`${runs.length} runs, the longest ${runs.at(-1).ticks} ticks\n`);
-await measure('node', async (f) => {
+await measure(process.versions.bun ? 'bun' : 'node', async (f) => {
   const t0 = performance.now();
   const r = verifyRun(f, { track: true, shared: false }); // (each replay makes its chunks: a run alone)
   if (!r.ok) throw new Error(`${f.name}: ${r.why}`);
   return performance.now() - t0;
 });
 
-const proc = spawn('pnpm', ['exec', 'wrangler', 'dev', '--port', String(PORT), '--var', 'BENCH:1', '--persist-to', `/tmp/bonhomme-bench-${Date.now()}`], {
+const proc = spawn('bunx', ['wrangler', 'dev', '--port', String(PORT), '--var', 'BENCH:1', '--persist-to', `/tmp/bonhomme-bench-${Date.now()}`], {
   cwd: new URL('..', import.meta.url).pathname,
   stdio: ['ignore', 'pipe', 'pipe'],
   detached: true,

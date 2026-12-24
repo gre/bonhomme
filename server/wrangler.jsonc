@@ -12,6 +12,6 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room", "Hour"] }],
   // BANNED: comma-separated SHA-256 of banned players' pid. TEST / BENCH: test-only hooks, never in production.
   "vars": { "BANNED": "", "TEST": "0", "BENCH": "0" },
-  // local development: `pnpm dev` (port 8787), the game on http://localhost:3000/game/?online=localhost:8787
+  // local development: `bun run dev` (port 8787), the game on http://localhost:3000/game/?online=localhost:8787
   "dev": { "port": 8787 },
 }

@@ -3,8 +3,8 @@
 // Counts only, deterministic: what each part of the scene costs in draw calls, per frame. Every feature keeps
 // or improves rendering performance: a change that draws more fails here, with what grew and what to do
 // (docs/PERF.md « Budget »). The budget: test/render-budget.json.
-//   node test/render-budget.test.js --print    the numbers measured now, against the budget
-//   node test/render-budget.test.js --write    the budget rewritten from them (measured + headroom)
+//   bun test/render-budget.test.js --print    the numbers measured now, against the budget
+//   bun test/render-budget.test.js --write    the budget rewritten from them (measured + headroom)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
@@ -29,7 +29,7 @@ const ADVICE = [
   'What to do (AGENTS.md « Performance »): merge the meshes of each rigid part, one per material (mergePivot, render3d/models.js);',
   'draw repeated things with one InstancedMesh (render3d/instanced.js); never give one material to both a Mesh and an InstancedMesh',
   '(withTwin); hide a mesh while it is empty; castShadow only',
-  'where the shadow shows. If the cost is worth it: raise the budget in the same PR (node test/render-budget.test.js --write) and justify',
+  'where the shadow shows. If the cost is worth it: raise the budget in the same PR (bun test/render-budget.test.js --write) and justify',
   'it in the PR body.',
 ].join('\n');
 
@@ -92,7 +92,7 @@ function budgetFrom() {
       'Render budget (test/render-budget.test.js, docs/PERF.md « Budget »). Each entry: [measured, budget].',
       'main / shadow: the most draw calls one category of the scene (render3d/profiler.js) made in one frame, in any situation.',
       'frames: per situation, the median GL draw calls and program switches (useProgram) per frame.',
-      'Budget = measured + 10 % (at least 1). Written by node test/render-budget.test.js --write: a raise is justified in the PR body.',
+      'Budget = measured + 10 % (at least 1). Written by bun test/render-budget.test.js --write: a raise is justified in the PR body.',
     ],
     measuredOn: 'node, fake WebGL 2, window 600x900 at device pixel ratio 1, 2 sim ticks a frame',
     tiers,
@@ -158,7 +158,7 @@ if (PRINT || WRITE) {
       for (const [id, f] of Object.entries(s.frames)) {
         t.diagnostic(`${id}: ${f.draws} draws, ${f.switches} program switches per frame (medians)`);
         const fb = b.frames[id];
-        assert.ok(fb, `${tier}: situation ${id} has no budget: node test/render-budget.test.js --write`);
+        assert.ok(fb, `${tier}: situation ${id} has no budget: bun test/render-budget.test.js --write`);
         if (f.draws > fb.draws[1])
           over.push(
             `${tier} ${id}: ${f.draws} GL draw calls per frame (median): +${f.draws - fb.draws[0]} over the ${fb.draws[0]} measured before, budget ${fb.draws[1]}`,

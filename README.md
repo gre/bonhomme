@@ -45,29 +45,30 @@ Rules:
 No build step. From the repository root:
 
 ```sh
-npx serve .
+bunx serve .
 ```
 
 Then open `/game/` on the address it prints. Opening `game/index.html` from `file://` does not work, because the game uses native ES modules.
 
 ### Online, locally
 
-The online part (rooms, the ranking of the day or the hour, runs verified by the server) is a Cloudflare Worker in `server/`. It runs on your machine with `wrangler dev`, with no Cloudflare account:
+The online part (rooms, the ranking of the day or the hour, runs verified by the server) is a Cloudflare Worker in `server/`. It runs on your machine with `wrangler dev`, with no Cloudflare account. The tools come from [mise](https://mise.jdx.dev):
 
 ```sh
-pnpm install
-pnpm dev:server   # the Worker on http://localhost:8787
-pnpm dev:game     # the game on http://localhost:4173
+mise trust && mise run setup   # Bun and Node (mise.toml), the packages, the browsers of the tests
+bun run dev:server             # the Worker on http://localhost:8787
+bun run dev:game               # the game on http://localhost:4173
 ```
 
 Then open `http://localhost:4173/game/index.html?online=localhost:8787`. Two browsers (or a private window) are two players. `&room=CODE` joins a private room, `&period=hourly` (or `daily`) opens that period, and `?offline` plays without the server. Without the `online` parameter, the game uses the host set in `game/src/backend/index.js`. If the server can't be reached, the game plays locally.
 
 ### Hosting the game
 
-The server also runs outside Cloudflare, in Node, with the same rooms and the same replay (`server/src/core`), one SQLite file per day or hour:
+The server also runs outside Cloudflare, in Node or Bun, with the same rooms and the same replay (`server/src/core`), one SQLite file per day or hour:
 
 ```sh
-pnpm dev:server:node   # http://localhost:8787, like the Worker (node server/node/serve.js --port … --dir … --thread --ghosts 8)
+bun run dev:server:node   # http://localhost:8787, like the Worker (node server/node/serve.js --port … --dir … --thread --ghosts 8)
+bun run dev:server:bun    # the same, run by Bun
 ```
 
 A site can also run it inside its own process: `createHost()` of `server/node/host.js` answers the read routes (`api()`) and takes the sockets the site accepted (`connect()`); the site may name the player itself, and is told of each verified run (`onRun`). `ghosts` keeps the trace of the best run of each of the first players, and the game shows them all.
@@ -81,15 +82,16 @@ A page that hosts the game sets `window.BONHOMME_HOST` (an object, or a promise 
 ### Tests
 
 ```sh
-pnpm test:sim        # the simulation: old rules still replay as recorded
-pnpm test:server     # the Worker's Durable Objects, in workerd (Vitest)
-pnpm test:protocol   # scripted players against a local wrangler dev (test:protocol:node: against the Node host)
-pnpm test:e2e        # the browsers: same simulation in Chromium, Firefox, WebKit; the online game
-pnpm test:fuzz       # random villages: same hashes in Node and the browsers, replayed by the server to the same score (nightly)
-pnpm bench           # what replaying a run costs the server
+bun run test:sim        # the simulation: old rules still replay as recorded (test:sim:node: the same tests in Node)
+bun run test:parity     # Bun and Node play the same runs, hash for hash
+bun run test:server     # the Worker's Durable Objects, in workerd (Vitest)
+bun run test:protocol   # scripted players against a local wrangler dev (test:protocol:node, test:protocol:bun: against server/node)
+bun run test:e2e        # the browsers: same simulation in Chromium, Firefox, WebKit; the online game
+bun run test:fuzz       # random villages: same hashes in Bun, Node and the browsers, replayed by the server to the same score (nightly)
+bun run bench           # what replaying a run costs the server
 ```
 
-`pnpm exec playwright install` fetches the browsers once.
+`mise run setup` fetched the browsers (alone: `bunx playwright install`).
 
 ## Architecture
 
@@ -109,7 +111,7 @@ game/
   styles/  assets/  vendor/three/
 server/          Room (a relay, one per room) and Hour (one per day or hour, SQLite: tickets, replay, ranking,
                  carrots, echo) in src/core, with no word of where they run; src/ wraps them as the Worker's
-                 Durable Objects (partyserver), node/ runs them in Node. Runs are replayed with game/src/sim,
+                 Durable Objects (partyserver), node/ runs them in Node or Bun. Runs are replayed with game/src/sim,
                  imported as it is
 test/            simulation, protocol and browser tests
 ```

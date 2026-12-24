@@ -3,7 +3,7 @@
     "Render budget (test/render-budget.test.js, docs/PERF.md « Budget »). Each entry: [measured, budget].",
     "main / shadow: the most draw calls one category of the scene (render3d/profiler.js) made in one frame, in any situation.",
     "frames: per situation, the median GL draw calls and program switches (useProgram) per frame.",
-    "Budget = measured + 10 % (at least 1). Written by node test/render-budget.test.js --write: a raise is justified in the PR body."
+    "Budget = measured + 10 % (at least 1). Written by bun test/render-budget.test.js --write: a raise is justified in the PR body."
   ],
   "measuredOn": "node, fake WebGL 2, window 600x900 at device pixel ratio 1, 2 sim ticks a frame",
   "tiers": {

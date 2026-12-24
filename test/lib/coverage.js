@@ -1,7 +1,7 @@
 // What the determinism runs meet: every event the sim pushes in sim.events (read after each step, the sim
 // untouched), keyed by kind and, for some, what it was (rollSmash:house, pick:gold, die:car, buy:seau…).
 // The 20 runs of the determinism test meet the common ones; COVERAGE_RUNS (a shopper bot, other villages)
-// were searched for the rare ones (node test/coverage-search.js). test/coverage.test.js fails if an event of
+// were searched for the rare ones (bun test/coverage-search.js). test/coverage.test.js fails if an event of
 // EXPECTED is met by none of them; the e2e determinism test plays COVERAGE_RUNS in every engine too.
 import { botRun, SEEDS } from './determinism.js';
 
@@ -31,7 +31,7 @@ export function eventKey(e) {
 /** The runs of the determinism test (allRuns), as specs. */
 export const DETERMINISM_RUNS = SEEDS.map((seed, i) => ({ seed, botSeed: i + 1, startTick: 4_752_000 + i * 12_345 }));
 
-/** Runs that meet the rare events (node test/coverage-search.js 2500, rules 52), played by the shopper bot. */
+/** Runs that meet the rare events (bun test/coverage-search.js 2500, rules 52), played by the shopper bot. */
 export const COVERAGE_RUNS = [
   { seed: 'jour:2026121215', botSeed: 280, startTick: 8196255, ticks: 7200, shop: true }, // 5738 ticks
   { seed: 'jour:2027020106', botSeed: 1495, startTick: 23195430, ticks: 7200, shop: true }, // 4641 ticks
