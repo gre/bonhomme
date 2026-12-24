@@ -1,5 +1,5 @@
 // Recorded runs for the replay tests and the replay benchmark (server/test/fixtures/*.json):
-//   node server/test/make-fixtures.js
+//   bun server/test/make-fixtures.js
 // The attract bot (sim/attract.js) plays; for the 20 minute run it never lives that long, so this script
 // backtracks: when he melts, his inputs are cut a few seconds earlier and another bot (another seed) takes
 // over from there. The sim being deterministic, the inputs kept always replay to the same run.

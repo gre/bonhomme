@@ -66,7 +66,7 @@ real GPU, never from a software renderer.
 
 ## Budget
 
-`test/render-budget.test.js` (run by `pnpm test:sim`, so on every PR) holds the renderer to the draw calls it
+`test/render-budget.test.js` (run by `bun run test:sim`, so on every PR) holds the renderer to the draw calls it
 makes today. It runs the real renderer (`render3d/renderer.js`, three.js and all) in Node, on a fake WebGL 2
 context that draws nothing and counts everything (`test/lib/fake-webgl.js`, `fake-dom.js`, `render-bench.js`):
 Math.random seeded, the clocks fake, the runs replayed from the recorded inputs of the determinism and coverage
@@ -106,8 +106,8 @@ shadows only where they show (AGENTS.md « Performance »). If the cost is worth
 same PR and say why in its body:
 
 ```
-node test/render-budget.test.js --print   # the numbers now, measured/budget, per level
-node test/render-budget.test.js --write   # rewrite test/render-budget.json from them (then oxfmt it)
+bun test/render-budget.test.js --print   # the numbers now, measured/budget, per level
+bun test/render-budget.test.js --write   # rewrite test/render-budget.json from them (then oxfmt it)
 ```
 
 `--write` lowers the budget too: after a change that saves draw calls, write it, so the saving is kept. A

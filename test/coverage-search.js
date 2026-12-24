@@ -1,7 +1,7 @@
 // Finds runs for COVERAGE_RUNS (test/lib/coverage.js): plays N villages of the hour with the shopper bot,
 // then picks, greedily, a few runs that together meet every event met. To run again when the rules change
 // and test/coverage.test.js no longer finds an event:
-//   node test/coverage-search.js [N = 1500] [ticks = 7200]   (about 70 ms a run)
+//   bun test/coverage-search.js [N = 1500] [ticks = 7200]   (about 70 ms a run)
 import { botRun } from './lib/determinism.js';
 import { eventKey } from './lib/coverage.js';
 

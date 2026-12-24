@@ -17,5 +17,5 @@ export default defineConfig({
     { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
   ],
-  webServer: [{ command: `pnpm exec serve -l ${STATIC_PORT} --no-clipboard .`, port: STATIC_PORT, reuseExistingServer: true }],
+  webServer: [{ command: `bunx serve -l ${STATIC_PORT} --no-clipboard .`, port: STATIC_PORT, reuseExistingServer: true }],
 });

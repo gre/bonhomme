@@ -5,10 +5,10 @@ Read `README.md` for the layout.
 ## One task, one worktree, one PR
 
 - Each task in its own git worktree, on a branch from a fresh `origin/master`. Before opening the PR, rebase on `origin/master` again (other PRs merge meanwhile).
-- In a worktree, symlink `node_modules` (and `server/node_modules`) from the main checkout. A branch that changes `package.json` or the lockfile needs its own `pnpm install` (remove the symlinks first).
-- Serve the worktree on its own port (`pnpm exec serve -l <port> --no-clipboard .`), and a local server on its own port too (`pnpm exec wrangler dev --port <port> --persist-to <tmp dir>` in `server/`). 4173 and 8787 are the main checkout's. `serve` takes another port without a word if yours is taken: check the port is free, and that the page you capture is the one you meant. Stop your servers (and any browser you launched) once the PR is open.
+- Tools come from mise (`mise.toml`: Bun, and Node for the parity checks and the CLIs). In a worktree: `mise trust && mise install && bun install` (a few seconds). Don't symlink `node_modules` from the main checkout: a `bun install` there would change the main checkout's.
+- Serve the worktree on its own port (`bunx serve -l <port> --no-clipboard .`), and a local server on its own port too (`bunx wrangler dev --port <port> --persist-to <tmp dir>` in `server/`). 4173 and 8787 are the main checkout's. `serve` takes another port without a word if yours is taken: check the port is free, and that the page you capture is the one you meant. Stop your servers (and any browser you launched) once the PR is open.
 - Before pushing: run `/code-review` on the branch's diff (or, without the skill, a review sub-agent given the diff, not your conclusions), fix what is real, say in the PR what was left and why.
-- `test:protocol` uses fixed ports, `test:e2e` too unless given `E2E_PORT` and `E2E_SERVER_PORT` (`E2E_CPU_THROTTLE=4` to see a slow CI runner): in a worktree, run `pnpm test:sim` (and `pnpm test:server`); CI runs the rest.
+- `test:protocol` uses fixed ports, `test:e2e` too unless given `E2E_PORT` and `E2E_SERVER_PORT` (`E2E_CPU_THROTTLE=4` to see a slow CI runner): in a worktree, run `bun run test:sim` (and `bun run test:server`, `bun run test:parity`); CI runs the rest.
 
 ## Every PR shows before / after
 
@@ -32,13 +32,14 @@ tablet shows it.
 - Upload only what changed (`addUpdateRange`). No allocation per frame: reuse arrays, vectors, matrices.
 - Build heavy things in steps (`render3d/jobs.js`), ahead of the view. Dispose what you build (geometries, materials, textures) when it goes.
 - A quality key must exist in `Q` (`render3d/renderer.js`): never read a key no level defines (`this.q.low` never existed, so its code never ran).
-- `test/render-budget.test.js` stays green: draw calls per part of the scene (main and shadow passes), per frame, program switches and re-selections, empty draws, at low, medium and high. A PR that adds or changes something drawn gives its draw calls (main / shadow, per level) from `node test/render-budget.test.js --print` or `?profil=1`. Raise a budget (`--write`) only in the same PR, with the reason in its body.
+- `test/render-budget.test.js` stays green: draw calls per part of the scene (main and shadow passes), per frame, program switches and re-selections, empty draws, at low, medium and high. A PR that adds or changes something drawn gives its draw calls (main / shadow, per level) from `bun test/render-budget.test.js --print` or `?profil=1`. Raise a budget (`--write`) only in the same PR, with the reason in its body.
 - Measure render work on a real device, before and after: the jeux lab's runner on the tablet, `?profil=1` ([docs/PERF.md](docs/PERF.md)). Never conclude on speed from a software renderer.
 - A perf-only change draws the same picture: compare a hash of the draw log (every draw call's object, geometry, material values, program key, instance data, on a seeded fake-GL run as `test/lib/render-bench.js` does) and the merged vertices, bit for bit, before and after. Never trade the sim's determinism for speed.
 
 ## Rules
 
-- The sim is deterministic and its runs are recorded (`RULES` in `game/src/sim/sim.js`, `test/fixtures/old-rules.json`). Prefer render-only changes; a sim change takes the next rules number and the PR says why. Record the new rules in `old-rules.json` (an entry from `allRuns({ rules })`, `test/lib/determinism.js`, as `test/sim-rules.test.js` reads it); if replays change, `node server/test/make-fixtures.js` too. If `test/coverage.test.js` then misses a rare event, `node test/coverage-search.js` finds new `COVERAGE_RUNS`.
+- The sim is deterministic and its runs are recorded (`RULES` in `game/src/sim/sim.js`, `test/fixtures/old-rules.json`). Prefer render-only changes; a sim change takes the next rules number and the PR says why. Record the new rules in `old-rules.json` (an entry from `allRuns({ rules })`, `test/lib/determinism.js`, as `test/sim-rules.test.js` reads it); if replays change, `bun server/test/make-fixtures.js` too. If `test/coverage.test.js` then misses a rare event, `bun test/coverage-search.js` finds new `COVERAGE_RUNS`.
+- Tests run in Bun (JavaScriptCore), the deployed server is V8 (workerd), and a site may run `server/node` in Node: both must play the same runs. `bun run test:parity` compares them, `bun run test:sim:node` runs the same tests in Node; CI runs both. So tests use `node:test` and `node:assert`, and shared code no `Bun.*` API. Use the `bun run test:*` scripts, not a bare `bun test` (it would also pick the Playwright and Vitest files).
 - The server stays compatible with the deployed game: additive changes only. The PR says what to deploy first.
-- Format only the files changed: `pnpm exec oxfmt <files>` (`pnpm fmt` on everything rewrites the JSON fixtures).
+- Format only the files changed: `bunx oxfmt <files>` (`bun run fmt` on everything rewrites the JSON fixtures).
 - Commits and PRs: short, plain English, no attribution lines or trailers. Credit: @greweb only.

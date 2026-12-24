@@ -7,7 +7,7 @@
  * License, or (at your option) any later version. See LICENSE.
  */
 
-// The online server as a plain Node process, for this machine and the tests (the Worker's routes, the same
+// The online server as a plain Node (or Bun) process, for this machine and the tests (the Worker's routes, the same
 // paths): node server/node/serve.js [--port 8787] [--dir <folder>] [--thread] [--ghosts <n>]
 // Then the game on http://localhost:4173/game/?online=localhost:8787. Needs Node 22.5 (node:sqlite) and the
 // `ws` package.

@@ -1,4 +1,4 @@
-// Bots playing on a local server, without end: node test/protocol/bots.js [count] [host]
+// Bots playing on a local server, without end: bun test/protocol/bots.js [count] [host]
 // How many are there drifts at random between half of `count` and `count`: bots come and go.
 // Each one joins the hour's room, plays a real run (the attract bot, in real time, so the server verifies
 // it), rests a few seconds in the menu, and plays again.

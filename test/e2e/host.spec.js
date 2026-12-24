@@ -10,7 +10,7 @@ test.describe.configure({ mode: 'serial', timeout: 300_000 }); // WebGL in softw
 const PORT = (Number(process.env.E2E_SERVER_PORT) || 8797) + 1;
 let w;
 test.beforeAll(async ({}, info) => {
-  w = await startWorker(PORT, { node: true, logFile: `test-results/node-host-${info.project.name}.log` });
+  w = await startWorker(PORT, { runtime: 'node', logFile: `test-results/node-host-${info.project.name}.log` });
 });
 test.afterAll(() => w?.stop());
 

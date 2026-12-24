@@ -258,7 +258,7 @@ export async function measureTier(tier) {
   return { tier, situations, missingQ: [...missingQ].sort(), presets };
 }
 
-// as a child process (the test runs the tiers side by side): node test/lib/render-bench.js <tier>
+// as a child process (the test runs the tiers side by side): bun test/lib/render-bench.js <tier>
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const res = await measureTier(process.argv[2] || 'low');
   if (process.send) process.send(res);

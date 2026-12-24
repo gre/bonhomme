@@ -16,53 +16,49 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test:sim
-      - run: pnpm test:server
+      - uses: jdx/mise-action@v5 # Bun and Node, as in mise.toml
+      - run: bun install --frozen-lockfile
+      - run: bun run test:sim
+      - run: bun run test:server
+
+  # Bun runs the tests, but the deployed server is V8 (workerd) and a site may run server/node in Node: the two
+  # must play the same runs, and the same tests must pass in both.
+  parity:
+    name: Bun / Node parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v5 # Bun and Node, as in mise.toml
+      - run: bun install --frozen-lockfile
+      - run: bun run test:parity
+      - run: bun run test:sim:node
 
   protocol:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm test:protocol
-      - run: pnpm test:protocol:node
+      - uses: jdx/mise-action@v5 # Bun and Node, as in mise.toml
+      - run: bun install --frozen-lockfile
+      - run: bun run test:protocol
+      - run: bun run test:protocol:node
+      - run: bun run test:protocol:bun
 
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: jdx/mise-action@v5 # Bun and Node, as in mise.toml
+      - run: bun install --frozen-lockfile
       # Browsers (~10 s) and their system deps (apt, ~30 s). Caching the browsers saves nothing (the
       # restore takes as long as the download) and the Playwright image is a 1 GB pull (seen at 6 min).
       # The runner's Microsoft apt repo isn't needed here, and once failed the job with a 403.
       - run: |
           (grep -rl packages.microsoft.com /etc/apt/sources.list.d || true) | xargs -r sudo rm -f
-          pnpm exec playwright install --with-deps
-      - run: pnpm test:e2e
+          bunx playwright install --with-deps
+      - run: bun run test:e2e
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
