@@ -2,16 +2,33 @@
 // workerd, Chromium) and JavaScriptCore (Bun, WebKit). Used by test/parity.js and test/fuzz.js.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { RULES, encodeRle } from '../../game/src/sim/sim.js';
+import { verifyRun } from '../../server/src/verify.js';
 import { botRun } from './determinism.js';
 
 /** The runtime of this process: 'bun' or 'node' (Bun also sets process.versions.node). */
 export const RUNTIME = process.versions.bun ? 'bun' : 'node';
 
-/** What two engines must agree on, for each spec (botRun's options, with its seed). */
+/** The server's replay (server/src/verify.js) of a run recorded by botRun: what it answers. */
+export function verdict(s, run) {
+  const { ok, why, score, dead } = verifyRun({
+    seed: s.seed,
+    startTick: s.startTick,
+    rules: s.rules ?? RULES,
+    rle: encodeRle(run.inputs),
+    ticks: run.ticks,
+    score: run.score,
+  });
+  return { ok: ok && dead === run.dead, why, score, dead };
+}
+
+/** What two engines must agree on, for each spec (botRun's options, with its seed and startTick): the run, and
+ *  the server's replay of it. */
 export const play = (specs) =>
   specs.map((s) => {
-    const { hashes, world, map, score, ticks, dead } = botRun(s.seed, { ...s, world: true });
-    return { hashes, world, map, score, ticks, dead };
+    const run = botRun(s.seed, { ...s, world: true, record: true });
+    const { hashes, world, map, score, ticks, dead } = run;
+    return { hashes, world, map, score, ticks, dead, verify: verdict(s, run) };
   });
 
 /** play(specs) in `runtime`: { version, runs }. Fails if another runtime answers to that name (`bun --bun`
@@ -49,7 +66,8 @@ export async function firstTick(spec, want, got, playGot) {
   return null;
 }
 
-/** Each difference between the runs of two engines, in words. */
+/** Each difference between the runs of two engines, in words, and each run the server's replay refuses in `got`
+ *  (the browsers' runs have no `verify`: the server never runs there). */
 export async function differences(specs, want, got, playGot) {
   const out = [];
   if (got.length !== specs.length || want.length !== specs.length) return [`${got.length} runs, ${want.length} expected`];
@@ -57,6 +75,7 @@ export async function differences(specs, want, got, playGot) {
     const [w, g] = [want[i], got[i]];
     const label = `run ${i} ${JSON.stringify(specs[i])}`;
     const end = ({ score, ticks, dead }) => JSON.stringify({ score, ticks, dead });
+    if (g.verify && !g.verify.ok) out.push(`${label}: the server's replay gives ${JSON.stringify(g.verify)}, the run ${end(g)}`);
     const same = w.map === g.map && end(w) === end(g) && `${w.hashes}` === `${g.hashes}` && `${w.world}` === `${g.world}`;
     if (same) continue;
     if (g.map !== w.map) out.push(`${label}: the map differs`);

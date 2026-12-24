@@ -2,7 +2,7 @@
 // random start ticks, the bot with or without shopping (and pauses), longer runs than the determinism test. Each run is
 //   - played in Bun (the reference here), hashing the snowman (`hashes`) and the
 //     rest of the world (`world`) every 600 ticks, plus the map;
-//   - replayed by the server's verify (server/src/verify.js) from its inputs: it must give the same score;
+//   - replayed by the server's verify (server/src/verify.js) from its inputs, in Bun and in Node: it must give the same score;
 //   - played in Node (V8, as the server's workerd), then in Chromium, Firefox and WebKit (Playwright): the
 //     same hashes.
 // A difference prints the fuzz seed, the run and the first tick that differs. One fuzz seed, one set of runs:
@@ -11,11 +11,10 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RULES, encodeRle } from '../game/src/sim/sim.js';
-import { verifyRun } from '../server/src/verify.js';
+import { RULES } from '../game/src/sim/sim.js';
 import { botRun } from './lib/determinism.js';
 import { eventKey } from './lib/coverage.js';
-import { RUNTIME, differences, playIn } from './lib/play.js';
+import { RUNTIME, differences, playIn, verdict } from './lib/play.js';
 
 const arg = (name, def) => {
   const a = process.argv.find((s) => s.startsWith(`--${name}=`));
@@ -59,15 +58,11 @@ const ref = specs.map((s, i) => {
     world: true,
     observe: (sim) => sim.events.forEach((e) => met.set(eventKey(e), (met.get(eventKey(e)) || 0) + 1)),
   });
-  const v = verifyRun({ seed: s.seed, startTick: s.startTick, rules: RULES, rle: encodeRle(run.inputs), ticks: run.ticks, score: run.score });
-  const ok = v.ok && v.dead === run.dead;
+  const v = verdict(s, run);
   console.log(
-    `  ${String(i).padStart(2)} ${s.seed.padEnd(16)} start ${String(s.startTick).padStart(7)} bot ${String(s.botSeed).padStart(6)}${s.shop ? ' shop' : '     '}${s.pause ? ' pause' : '      '}  ${String(run.ticks).padStart(5)} ticks ${String(run.score).padStart(5)} m ${run.dead ? 'melted' : 'alive '}  verify ${ok ? 'ok' : 'FAIL'}`,
+    `  ${String(i).padStart(2)} ${s.seed.padEnd(16)} start ${String(s.startTick).padStart(7)} bot ${String(s.botSeed).padStart(6)}${s.shop ? ' shop' : '     '}${s.pause ? ' pause' : '      '}  ${String(run.ticks).padStart(5)} ticks ${String(run.score).padStart(5)} m ${run.dead ? 'melted' : 'alive '}  verify ${v.ok ? 'ok' : 'FAIL'}`,
   );
-  if (!ok)
-    fail(
-      `${label(i)}: the server's replay gives ${JSON.stringify({ ok: v.ok, why: v.why, score: v.score, dead: v.dead })}, the run ${JSON.stringify({ score: run.score, dead: run.dead })}`,
-    );
+  if (!v.ok) fail(`${label(i)}: the server's replay gives ${JSON.stringify(v)}, the run ${JSON.stringify({ score: run.score, dead: run.dead })}`);
   delete run.inputs;
   return run;
 });
