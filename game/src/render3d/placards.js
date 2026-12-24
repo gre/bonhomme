@@ -245,7 +245,7 @@ const STYLES = {
     P.face(uv, 0, Y, Z, PW, PH);
     return { parts: [{ P, anim: (o, t, ph) => (o.position.y = Math.abs(Math.sin(t * 0.004 + ph)) * 1.6) }], foot: 36 };
   },
-  // 2. a card nailed on a stick, big black felt pen, a bit crooked: « GO YANN ! »; the stick swings as he hops
+  // 2. a card nailed on a stick, big black felt pen, a bit crooked: « GO » and the name; the stick swings as he hops
   2(A, name, r) {
     const body = new Part();
     const hand = [7, 21, 2];
@@ -289,7 +289,7 @@ const STYLES = {
       foot: 18,
     };
   },
-  // 3. side by side, one sheet each with a letter of the name (T · H · É · O · !), raised in turn like an ola
+  // 3. side by side, one sheet each with a letter of the name, raised in turn like an ola
   3(A, name, r) {
     const letters = [...name.replace(/[^\p{L}\p{N}]/gu, '')].slice(0, 5);
     if (letters.length < 5) letters.push('!');
@@ -412,7 +412,7 @@ const STYLES = {
     P.face(uv, 0, Y, 3.3, SW, SH);
     return { parts: [{ P, anim: (o, t, ph) => (o.position.y = Math.abs(Math.sin(t * 0.0055 + ph)) * 3) }], foot: 16 };
   },
-  // 6. a cut-out card, a red heart or a yellow star, the name on it: « YANN »
+  // 6. a cut-out card, a red heart or a yellow star, the name on it
   6(A, name, r) {
     const P = new Part();
     const Y = 37,
@@ -447,7 +447,7 @@ const STYLES = {
     P.face(uv, 0, Y, 2.6, SZ, SZ, TILT, 0, star ? '#b07000' : '#7a0d18'); // its thickness, darker, behind
     return { parts: [{ P, anim: (o, t, ph) => (o.position.y = Math.abs(Math.sin(t * 0.006 + ph)) * 3.5) }], foot: 16 };
   },
-  // 7. a giant foam hand, index up « N°1 », the name on the palm: « THÉO N°1 »
+  // 7. a giant foam hand, index up « N°1 », the name on the palm
   7(A, name, r) {
     const body = new Part();
     const hand = [8, 22, 2];
